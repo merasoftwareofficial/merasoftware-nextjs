@@ -124,11 +124,15 @@ export function getApplicableBaseDates(
     ? workOrList.filter((w): w is WorkItem => Boolean(w))
     : (workOrList ? [workOrList] : []);
   if (!list.length) return BASE_DATES;
-  const allowed = new Set<BaseDate>(["trigger_date"]);
+  const byId = new Map(BASE_DATES.map(item => [item.id, item]));
+  const ordered: BaseDate[] = [];
   for (const w of list) {
-    for (const d of w.baseDates || ["trigger_date"]) allowed.add(d);
+    for (const d of w.baseDates || ["trigger_date"]) {
+      if (!ordered.includes(d) && byId.has(d)) ordered.push(d);
+    }
   }
-  return BASE_DATES.filter(item => allowed.has(item.id));
+  if (!ordered.includes("trigger_date")) ordered.push("trigger_date");
+  return ordered.map(id => byId.get(id)!);
 }
 
 export function getApplicableConditions(
@@ -235,7 +239,7 @@ export const PLACEHOLDERS: { token: string; label: string }[] = [
   { token: "{{planLink}}", label: "Plan link" },
 ];
 
-const DUE_DATE_TRIGGERS = new Set(["invoice.created", "plan.started", "plan.purchased"]);
+const DUE_DATE_TRIGGERS = new Set(["invoice.created", "plan.started", "plan.purchased", "package.purchased"]);
 const FAST_REVIEW_TRIGGERS = new Set([
   "order.upi_pending",
   "comment.posted",
@@ -243,14 +247,21 @@ const FAST_REVIEW_TRIGGERS = new Set([
   "reservation.start_requested",
 ]);
 
-export function defaultReminderTiming(triggerKey?: string): {
+export function defaultReminderTiming(triggerOrWork?: string | WorkItem | null): {
   countDaysFrom: BaseDate;
   pos: TimingPos;
   amount: number;
   unit: Unit;
 } {
-  if (triggerKey === "reservation.created") {
-    return { countDaysFrom: "due_date", pos: "before", amount: 1, unit: "days" };
+  const triggerKey = typeof triggerOrWork === "string" ? triggerOrWork : triggerOrWork?.key;
+  const primaryBase = typeof triggerOrWork === "object" && triggerOrWork?.baseDates?.length
+    ? triggerOrWork.baseDates[0]
+    : undefined;
+  if (triggerKey === "reservation.created" || triggerKey === "reservation.extended") {
+    return { countDaysFrom: primaryBase && primaryBase !== "trigger_date" ? primaryBase : "due_date", pos: "before", amount: 1, unit: "days" };
+  }
+  if (primaryBase && primaryBase !== "trigger_date") {
+    return { countDaysFrom: primaryBase, pos: "before", amount: 3, unit: "days" };
   }
   if (triggerKey && DUE_DATE_TRIGGERS.has(triggerKey)) {
     return { countDaysFrom: "due_date", pos: "before", amount: 3, unit: "days" };

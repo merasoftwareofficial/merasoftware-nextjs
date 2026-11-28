@@ -107,6 +107,7 @@ type TrailForm = {
   triggers: string[];
   scope: PackageScopeMode;
   selectedPackages: string[];
+  overrideUniversal: boolean;
   instant: InstantBlockState;
   reminders: Reminder[];
   stages: TrailStage[];
@@ -211,6 +212,7 @@ const emptyForm = (): TrailForm => ({
   triggers: [],
   scope: "all",
   selectedPackages: [],
+  overrideUniversal: true,
   instant: blankInstant("client"),
   reminders: [],
   stages: [],
@@ -410,6 +412,7 @@ function normalizeTrail(raw: unknown): TrailForm {
     triggers: Array.isArray(t.triggers) ? t.triggers.filter((k): k is string => typeof k === "string" && Boolean(k)) : [],
     scope: t.scope === "monthly" || t.scope === "onetime" || t.scope === "include" || t.scope === "exclude" ? t.scope : "all",
     selectedPackages: Array.isArray(t.selectedPackages) ? t.selectedPackages.filter((s): s is string => typeof s === "string" && Boolean(s)) : [],
+    overrideUniversal: t.overrideUniversal !== false,
     instant: normalizeInstant(t.instant),
     reminders,
     stages,
@@ -897,11 +900,8 @@ function cleanSingleReminder(
   const onTimeout = repeatMode === "permanent" && rem.onTimeout?.enabled
     ? { ...rem.onTimeout, enabled: false }
     : rem.onTimeout;
-  const fixStep = (st: MessageStep): MessageStep => (
-    rem.countDaysFrom === "trigger_date" && st.pos === "before" ? { ...st, pos: "after" } : st
-  );
-  const clientSteps = rem.clientSteps.map(fixStep);
-  const adminSteps = rem.adminSteps.map(fixStep);
+  const clientSteps = rem.clientSteps;
+  const adminSteps = rem.adminSteps;
 
   const showClient = rem.audience === "client" || rem.audience === "both";
   const showAdmin = rem.audience === "admin" || rem.audience === "both";
@@ -1026,6 +1026,7 @@ function formSnapshotKey(f: TrailForm): string {
     triggers: f.triggers,
     scope: f.scope,
     selectedPackages: f.selectedPackages,
+    overrideUniversal: f.overrideUniversal !== false,
     instant: f.instant,
     reminders: f.reminders,
     stages: f.stages,
@@ -1420,7 +1421,7 @@ function MessageEditor({
   onRemove?: () => void;
 }) {
   const editorRef = useRef<VisualTextEditorHandle | null>(null);
-  const effectivePos = baseDate === "trigger_date" && step.pos === "before" ? "after" : step.pos;
+  const effectivePos = step.pos;
 
   function insertPlaceholder(token: string) {
     if (editorRef.current) {
@@ -1478,7 +1479,7 @@ function MessageEditor({
                 value={effectivePos}
                 onChange={value => onChange({ pos: value as TimingPos })}
                 options={[
-                  ...(baseDate !== "trigger_date" ? [{ value: "before", label: timingPositionLabel("before", baseDate) }] : []),
+                  { value: "before", label: timingPositionLabel("before", baseDate) },
                   { value: "on", label: timingPositionLabel("on", baseDate) },
                   { value: "after", label: timingPositionLabel("after", baseDate) },
                 ]}
@@ -2155,10 +2156,10 @@ function AudienceBlock({
               <CapsuleSelect
                 className={s.compactSelect}
                 ariaLabel="Timing position"
-                value={baseDate === "trigger_date" && slot.pos === "before" ? "after" : slot.pos}
+                value={slot.pos}
                 onChange={value => onUpdateSteps(steps.map((st, i) => i === idx ? { ...st, pos: value as TimingPos } : st))}
                 options={[
-                  ...(baseDate !== "trigger_date" ? [{ value: "before", label: timingPositionLabel("before", baseDate) }] : []),
+                  { value: "before", label: timingPositionLabel("before", baseDate) },
                   { value: "on", label: timingPositionLabel("on", baseDate) },
                   { value: "after", label: timingPositionLabel("after", baseDate) },
                 ]}
@@ -2487,16 +2488,14 @@ function ReminderCard({
     const liveNext = getApplicableConditions(targetWorks, catalogConditions, "reminder");
     const nextAllowed = liveNext.map(c => c.key);
     const nextBaseDates = getApplicableBaseDates(targetWorks);
-    const nextBase: BaseDate = nextBaseDates.some(d => d.id === reminder.countDaysFrom)
-      ? reminder.countDaysFrom
-      : (nextBaseDates[0]?.id || "trigger_date");
-    const fixPos = (st: MessageStep): MessageStep => (nextBase === "trigger_date" && st.pos === "before" ? { ...st, pos: "after" } : st);
+    const preferredBase = nextBaseDates[0]?.id || "trigger_date";
+    const nextBase: BaseDate = !nextBaseDates.some(d => d.id === reminder.countDaysFrom)
+      ? preferredBase
+      : (reminder.countDaysFrom === "trigger_date" && preferredBase !== "trigger_date" ? preferredBase : reminder.countDaysFrom);
     set({
       startTrigger: nextStart,
       countDaysFrom: nextBase,
       repeatMode: nextBase === "trigger_date" && reminder.repeatMode === "until_due" ? "off" : reminder.repeatMode,
-      clientSteps: reminder.clientSteps.map(fixPos),
-      adminSteps: reminder.adminSteps.map(fixPos),
       condition: nextAllowed.includes(reminder.condition) ? reminder.condition : "any",
       stopOn: reminder.stopOn.filter(k => !targetKeys.includes(k)),
     });
@@ -2504,12 +2503,9 @@ function ReminderCard({
 
   function handleBaseDateChange(nextBase: BaseDate) {
     if (nextBase === "trigger_date") {
-      const fixPos = (st: MessageStep): MessageStep => (st.pos === "before" ? { ...st, pos: "after" } : st);
       set({
         countDaysFrom: nextBase,
         repeatMode: reminder.repeatMode === "until_due" ? "off" : reminder.repeatMode,
-        clientSteps: reminder.clientSteps.map(fixPos),
-        adminSteps: reminder.adminSteps.map(fixPos),
       });
       return;
     }
@@ -3458,18 +3454,16 @@ function FormDialog({
     const liveNext = getApplicableConditions(nextWorks, catalogConditions, "reminder");
     const nextAllowed = liveNext.map(c => c.key);
     const nextBaseDates = getApplicableBaseDates(nextWorks);
+    const preferredBase = nextBaseDates[0]?.id || "trigger_date";
     const nextReminders = form.reminders.map(rem => {
       if (rem.startTrigger !== "__main__") return rem;
-      const nextBase: BaseDate = nextBaseDates.some(d => d.id === rem.countDaysFrom)
-        ? rem.countDaysFrom
-        : (nextBaseDates[0]?.id || "trigger_date");
-      const fixPos = (st: MessageStep): MessageStep => (nextBase === "trigger_date" && st.pos === "before" ? { ...st, pos: "after" } : st);
+      const nextBase: BaseDate = !nextBaseDates.some(d => d.id === rem.countDaysFrom)
+        ? preferredBase
+        : (rem.countDaysFrom === "trigger_date" && preferredBase !== "trigger_date" ? preferredBase : rem.countDaysFrom);
       return {
         ...rem,
         countDaysFrom: nextBase,
         repeatMode: nextBase === "trigger_date" && rem.repeatMode === "until_due" ? "off" : rem.repeatMode,
-        clientSteps: rem.clientSteps.map(fixPos),
-        adminSteps: rem.adminSteps.map(fixPos),
         condition: nextAllowed.includes(rem.condition) ? rem.condition : "any",
         stopOn: rem.stopOn.filter(k => !nextTriggers.includes(k)),
       };
@@ -3529,16 +3523,14 @@ function FormDialog({
       const liveNext = getApplicableConditions(nextWorks, catalogConditions, "reminder");
       const nextAllowed = liveNext.map(c => c.key);
       const nextBaseDates = getApplicableBaseDates(nextWorks);
-      const nextBase: BaseDate = nextBaseDates.some(d => d.id === rem.countDaysFrom)
-        ? rem.countDaysFrom
-        : (nextBaseDates[0]?.id || "trigger_date");
-      const fixPos = (st: MessageStep): MessageStep => (nextBase === "trigger_date" && st.pos === "before" ? { ...st, pos: "after" } : st);
+      const preferredBase = nextBaseDates[0]?.id || "trigger_date";
+      const nextBase: BaseDate = !nextBaseDates.some(d => d.id === rem.countDaysFrom)
+        ? preferredBase
+        : (rem.countDaysFrom === "trigger_date" && preferredBase !== "trigger_date" ? preferredBase : rem.countDaysFrom);
       nextReminder = {
         ...rem,
         countDaysFrom: nextBase,
         repeatMode: nextBase === "trigger_date" && rem.repeatMode === "until_due" ? "off" : rem.repeatMode,
-        clientSteps: rem.clientSteps.map(fixPos),
-        adminSteps: rem.adminSteps.map(fixPos),
         condition: nextAllowed.includes(rem.condition) ? rem.condition : "any",
         stopOn: rem.stopOn.filter(k => !nextTriggers.includes(k)),
       };
@@ -4194,6 +4186,49 @@ function FormDialog({
                   onChange={selectedPackages => set({ selectedPackages })}
                 />
               )}
+
+              {hasPackageScope && (form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (() => {
+                const prioOf = (sc: PackageScopeMode) => (sc === "include" ? 3 : (sc === "monthly" || sc === "onetime") ? 2 : 1);
+                const curPrio = prioOf(form.scope);
+                const curTrigs = new Set(allTrailTriggerKeys(form));
+                const broader = existingTrails.filter(t => {
+                  if (t._id && form._id && t._id === form._id) return false;
+                  if (t.enabled === false) return false;
+                  if (prioOf(t.scope) >= curPrio) return false;
+                  const tTrigs = allTrailTriggerKeys(t);
+                  return tTrigs.some(k => curTrigs.has(k) && byKey.get(k)?.supportsScope);
+                });
+                const broaderNames = broader.slice(0, 3).map(t => {
+                  const lbl = t.triggers.map(k => workLabel(k, byKey)).join(" + ");
+                  const sc = PACKAGE_SCOPES.find(p => p.id === t.scope)?.label || t.scope;
+                  return `${lbl} (${sc})`;
+                });
+                const moreCount = Math.max(0, broader.length - broaderNames.length);
+                return (
+                  <div className={s.stackField}>
+                    <label className={s.stackLabel}>When a broader / universal trail also exists</label>
+                    <CapsuleSelect
+                      className={s.select}
+                      ariaLabel="Universal trail override"
+                      value={form.overrideUniversal !== false ? "replace" : "both"}
+                      onChange={value => set({ overrideUniversal: value === "replace" })}
+                      options={[
+                        { value: "replace", label: "Replace universal / broader trail (Recommended)" },
+                        { value: "both", label: "Run both (this trail + universal trail)" },
+                      ]}
+                    />
+                    <span className={s.stackHint}>
+                      {broader.length > 0
+                        ? (form.overrideUniversal !== false
+                          ? `Replaces ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""} for these packages (no manual exclusion needed).`
+                          : `Will run alongside ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""}.`)
+                        : (form.overrideUniversal !== false
+                          ? "Any broader/universal trail on these packages will be skipped automatically."
+                          : "Will run together with any broader/universal trail on these packages.")}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -5048,6 +5083,9 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
                   <div className={s.listTitleRow}>
                     <strong>{title}</strong>
                     {hasScope && scopeLabel && <span className={s.badge}>{scopeLabel}</span>}
+                    {hasScope && (trail.scope === "monthly" || trail.scope === "onetime" || trail.scope === "include") && (
+                      <span className={s.badge}>{trail.overrideUniversal !== false ? "Replaces universal" : "Runs with universal"}</span>
+                    )}
                     {(trail.control === "review" || trail.adminActionControl === "review" || trail.userActionControl === "review") && <span className={s.reviewBadge}>Review</span>}
                     <span className={s.liveTag} data-live={isOn}>
                       <span className={s.liveDot} aria-hidden="true" />
