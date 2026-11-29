@@ -323,7 +323,7 @@
   font-weight: 700;
   flex-shrink: 0;
 }
-.cardTitle h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--pn-text); letter-spacing: -0.01em; }
+.cardTitle h3 { margin: 0; font-size: var(--fs-text); font-weight: 650; color: var(--pn-text); }
 .cardSub { font-size: var(--fs-meta); color: var(--pn-muted); }
 .sectionDivider {
   display: flex;
@@ -368,7 +368,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  font-size: var(--fs-ui);
+  font-size: var(--fs-label);
   font-weight: 600;
   color: var(--pn-soft);
 }
@@ -396,6 +396,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: left;
+  font-weight: 500;
   flex: 1;
 }
 .dialog :global(.capsule-panel) {
@@ -1272,8 +1273,8 @@
 }
 .stackLabel {
   font-size: var(--fs-label);
-  font-weight: 700;
-  color: var(--pn-text);
+  font-weight: 600;
+  color: var(--pn-soft);
 }
 .stackHint {
   font-size: var(--fs-meta);
@@ -1563,17 +1564,16 @@
   gap: 8px;
 }
 .sectionTitle {
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: var(--fs-ui);
+  font-weight: 600;
   color: var(--pn-text);
-  letter-spacing: -0.005em;
 }
 .audienceTag {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
-  font-weight: 700;
+  font-size: var(--fs-ui);
+  font-weight: 600;
   color: var(--pn-text);
   padding-left: 8px;
   border-left: 3px solid var(--pn-accent);
@@ -1601,6 +1601,10 @@
   padding: 7px 10px;
   border-radius: 7px;
   background: var(--pn-raised);
+}
+.remHeaderBar strong {
+  font-size: var(--fs-ui);
+  font-weight: 600;
 }
 .remBodyFlat {
   display: grid;
@@ -1804,8 +1808,8 @@
   flex-wrap: wrap;
 }
 .subStageTitle {
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: var(--fs-ui);
+  font-weight: 600;
   color: var(--pn-ink);
 }
 .subStageSub {
