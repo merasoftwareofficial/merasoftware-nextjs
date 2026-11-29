@@ -270,11 +270,11 @@
 }
 
 .dialogBody {
-  padding: 16px 20px 24px;
+  padding: 12px 16px 20px;
   overflow-y: auto;
   background: var(--pn-bg);
   display: grid;
-  gap: 14px;
+  gap: 10px;
   align-content: start;
 }
 .dialogFoot {
@@ -294,8 +294,8 @@
 /* Compact Stage Cards */
 .card {
   display: grid;
-  gap: 12px;
-  padding: 16px 18px;
+  gap: 10px;
+  padding: 14px 16px;
   border: 1px solid var(--pn-line);
   border-radius: 10px;
   background: var(--pn-card);
@@ -323,7 +323,7 @@
   font-weight: 700;
   flex-shrink: 0;
 }
-.cardTitle h3 { margin: 0; font-size: var(--fs-text); font-weight: 700; color: var(--pn-text); }
+.cardTitle h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--pn-text); letter-spacing: -0.01em; }
 .cardSub { font-size: var(--fs-meta); color: var(--pn-muted); }
 .sectionDivider {
   display: flex;
@@ -388,9 +388,29 @@
   box-shadow: 0 1px 2px rgb(0 0 0 / .04);
   transition: border-color .12s, box-shadow .12s;
 }
+.dialog :global(.capsule-select) { min-width: 0; max-width: 100%; }
+.dialog :global(.capsule-trigger) { min-width: 0; max-width: 100%; }
+.dialog :global(.capsule-trigger) b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  flex: 1;
+}
+.dialog :global(.capsule-panel) {
+  min-width: 100%;
+  width: max-content;
+  max-width: min(380px, 88vw);
+}
+.dialog :global(.capsule-panel) button {
+  white-space: normal;
+  text-align: left;
+}
 .select { width: 100%; }
 .select :global(.capsule-trigger) { width: 100%; justify-content: space-between; }
-.compactSelect { max-width: 100%; }
+.compactSelect { width: 220px; max-width: 100%; }
+.compactSelect :global(.capsule-trigger) { width: 100%; justify-content: space-between; }
 .varSelect { padding: 5px 9px; font-size: var(--fs-meta); font-weight: 600; color: var(--pn-accent); }
 .numInput { width: 70px; text-align: center; }
 .textInput { width: 100%; }
@@ -835,9 +855,8 @@
   display: grid;
   gap: 8px;
   padding: 9px 11px;
-  border: 1px solid var(--pn-line);
-  border-radius: 8px;
-  background: var(--pn-card);
+  border-radius: 7px;
+  background: var(--pn-raised);
 }
 .tplBarRow {
   display: flex;
@@ -1274,14 +1293,15 @@
 }
 .timingFields {
   display: grid;
-  grid-template-columns: 64px auto minmax(0, 1fr);
+  grid-template-columns: 64px 86px minmax(0, 1fr);
   gap: 8px;
   align-items: center;
 }
+.timingFields .compactSelect { width: 100%; }
 .timingFields .numInput { width: 100%; }
 .gridTemplateChannel {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   align-items: start;
 }
@@ -1347,17 +1367,22 @@
   border-left: 2px dashed var(--pn-line);
 }
 .outlineCard {
-  background: var(--pn-card);
-  border: 1px solid var(--pn-line);
-  border-radius: 10px;
-  padding: 9px 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-left: 2px solid transparent;
+  border-radius: 7px;
+  padding: 7px 9px;
   display: grid;
-  gap: 6px;
-  transition: border-color .14s, box-shadow .14s;
+  gap: 5px;
+  transition: background-color .14s, border-color .14s;
+}
+.outlineCard:hover {
+  background: var(--pn-card);
 }
 .outlineCard[data-active="true"] {
-  border-color: var(--pn-accent);
-  box-shadow: 0 2px 10px rgb(0 0 0 / .07);
+  background: var(--pn-card);
+  border-color: var(--pn-line);
+  border-left: 3px solid var(--pn-accent);
 }
 .outlineCardHead {
   display: flex;
@@ -1477,14 +1502,113 @@
   .outlineRail { display: none; }
 }
 
-/* Document-Style Single-Box Sections (Zero Nested Boxes) */
-.docBox {
-  background: var(--pn-card);
-  border: 1px solid var(--pn-line);
-  border-radius: 10px;
-  padding: 16px 18px;
+/* Amazon-Style Flat Sections, Hairline Dividers & Smart Message Boxes */
+.scopeStrip {
   display: grid;
-  gap: 14px;
+  gap: 8px;
+  padding: 2px 2px 10px;
+  border-bottom: 1px solid var(--pn-line);
+}
+.scopeStripRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.scopeStripLabel {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--pn-text);
+}
+.scopeStripMuted {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--pn-muted);
+}
+.outlineMetaBtn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  margin-bottom: 4px;
+  border: 0;
+  border-bottom: 1px solid var(--pn-line);
+  background: transparent;
+  color: var(--pn-muted);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.outlineMetaBtn strong {
+  color: var(--pn-text);
+  font-weight: 600;
+}
+.outlineMetaBtn[data-active="true"] strong {
+  color: var(--pn-accent);
+}
+.stageSection {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--pn-line);
+}
+.flatSection {
+  display: grid;
+  gap: 8px;
+}
+.sectionTitle {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--pn-text);
+  letter-spacing: -0.005em;
+}
+.audienceTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--pn-text);
+  padding-left: 8px;
+  border-left: 3px solid var(--pn-accent);
+}
+.controlBand {
+  padding: 9px 11px;
+  border-radius: 7px;
+  background: var(--pn-raised);
+  border-left: 2px solid var(--pn-accent);
+}
+.tplEditorBody {
+  display: grid;
+  gap: 9px;
+}
+.remSection {
+  display: grid;
+  gap: 10px;
+}
+.remHeaderBar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--pn-raised);
+}
+.remBodyFlat {
+  display: grid;
+  gap: 10px;
+}
+.docBox {
+  display: grid;
+  gap: 10px;
 }
 .docDivider {
   height: 1px;
@@ -1494,19 +1618,19 @@
 .docMsgItem {
   position: relative;
   display: grid;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 8px;
+  padding: 11px 13px;
   background: var(--pn-bg);
-  border: 1.5px solid var(--pn-control-line);
-  border-radius: 10px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / .04);
-  transition: background-color 0.6s ease, border-color 0.6s ease, box-shadow 0.6s ease, opacity 0.36s ease;
+  border: 1px solid var(--pn-line);
+  border-left: 2.5px solid var(--pn-control-line);
+  border-radius: 8px;
+  transition: background-color 0.6s ease, border-color 0.6s ease, opacity 0.36s ease;
 }
 .docMsgItem[data-just-moved="true"] {
   z-index: 2;
   background: var(--pn-card);
   border-color: var(--pn-accent);
-  box-shadow: 0 6px 18px rgb(0 107 128 / .16), inset 3px 0 0 var(--pn-accent);
+  box-shadow: 0 4px 14px rgb(0 107 128 / .14), inset 3px 0 0 var(--pn-accent);
 }
 .docMsgItem[data-just-displaced="true"] {
   z-index: 1;
@@ -1517,50 +1641,7 @@
 }
 .docFlatGroup {
   display: grid;
-  gap: 12px;
-}
-
-/* Document-Style Single-Box Sections (Zero Nested Boxes) */
-.docBox {
-  background: var(--pn-card);
-  border: 1px solid var(--pn-line);
-  border-radius: 10px;
-  padding: 16px 18px;
-  display: grid;
-  gap: 14px;
-}
-.docDivider {
-  height: 1px;
-  background: var(--pn-line);
-  margin: 2px 0;
-}
-.docMsgItem {
-  position: relative;
-  display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  background: var(--pn-bg);
-  border: 1.5px solid var(--pn-control-line);
-  border-radius: 10px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / .04);
-  transition: background-color 0.6s ease, border-color 0.6s ease, box-shadow 0.6s ease, opacity 0.36s ease;
-}
-.docMsgItem[data-just-moved="true"] {
-  z-index: 2;
-  background: var(--pn-card);
-  border-color: var(--pn-accent);
-  box-shadow: 0 6px 18px rgb(0 107 128 / .16), inset 3px 0 0 var(--pn-accent);
-}
-.docMsgItem[data-just-displaced="true"] {
-  z-index: 1;
-  opacity: 0.45;
-}
-@media (prefers-reduced-motion: reduce) {
-  .docMsgItem { transition: none; }
-}
-.docFlatGroup {
-  display: grid;
-  gap: 12px;
+  gap: 9px;
 }
 
 /* Phase 3: Inline Base Date + Condition -> System Action Escalation & Stage Start Controls */
@@ -1587,16 +1668,16 @@
 }
 .timeoutBox {
   display: grid;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px dashed var(--pn-control-line);
-  background: var(--pn-bg);
+  gap: 8px;
+  padding: 8px 0 2px;
+  border-top: 1px solid var(--pn-line);
 }
 .timeoutBox[data-enabled="true"] {
-  border-style: solid;
-  border-color: var(--pn-accent);
-  background: color-mix(in srgb, var(--pn-accent) 4%, var(--pn-card));
+  padding: 10px 12px;
+  border-top: 0;
+  border-radius: 7px;
+  border-left: 3px solid var(--pn-accent);
+  background: color-mix(in srgb, var(--pn-accent) 4%, var(--pn-raised));
 }
 .timeoutHead {
   display: flex;
@@ -1631,13 +1712,16 @@
   display: grid;
   gap: 8px;
 }
-.actionItemCard {
+.actionItemCard,
+.actionItemRow {
   display: grid;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--pn-line);
-  background: var(--pn-card);
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid var(--pn-line);
+}
+.actionItemRow:first-child {
+  border-top: 0;
+  padding-top: 2px;
 }
 .actionItemHead {
   display: flex;
@@ -1671,11 +1755,11 @@
 }
 .stageStartBox {
   display: grid;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--pn-line);
-  background: var(--pn-bg);
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 7px;
+  border-left: 2px solid var(--pn-accent);
+  background: var(--pn-raised);
 }
 .stageStartHead {
   display: flex;

@@ -1861,8 +1861,8 @@ function TemplateEditorBlock({
   const textSnippet = activeTpl.text.trim() ? activeTpl.text.trim().replace(/\s+/g, " ") : "Not written yet";
 
   const bodyContent = (
-    <div className={s.docMsgItem}>
-      <div className={s.docFlatGroup}>
+    <div className={s.tplEditorBody}>
+      <div className={s.tplBar}>
         <div className={s.gridTemplateChannel}>
           <div className={s.stackField}>
             <label className={s.stackLabel}>Saved template</label>
@@ -1873,7 +1873,7 @@ function TemplateEditorBlock({
               onChange={value => { setSelectedId(value); setPromptMode(""); setPromptError(""); setSavedNotice(""); }}
               options={list.map(t => ({ value: t.id, label: `${t.name}${t.isDefault ? " ★ Default" : ""}` }))}
             />
-            <span className={s.stackHint}>Automatic sending always uses the ★ Default template</span>
+            <span className={s.stackHint}>Auto sending uses ★ Default</span>
           </div>
 
           <div className={s.stackField}>
@@ -1950,9 +1950,11 @@ function TemplateEditorBlock({
   );
 
   return (
-    <div className={s.docBox}>
+    <div className={s.flatSection}>
       <div className={s.blockHead}>
-        <span className={s.audienceBadge}>{label}</span>
+        <div className={s.inlineGroup}>
+          <span className={s.audienceTag}>{label}</span>
+        </div>
         <span className={s.cardSub}>
           {list.length > 1
             ? `${list.length} templates · Auto sends ★ Default`
@@ -1999,10 +2001,10 @@ function InstantAutoMsgBlock({
   const showAdmin = state.audience === "admin" || state.audience === "both";
 
   return (
-    <div style={{ display: "grid", gap: "10px" }} data-outline-section={`${stagePrefix}-instant`}>
+    <div className={s.stageSection} data-outline-section={`${stagePrefix}-instant`}>
       <div className={s.blockHead}>
         <div className={s.blockTitle}>
-          <span className={s.stageBadge}>Instant auto message</span>
+          <span className={s.sectionTitle}>Instant Auto Message</span>
         </div>
         <div className={s.inlineGroup}>
           <CapsuleSelect
@@ -2029,48 +2031,50 @@ function InstantAutoMsgBlock({
       </div>
 
       {onChangeAdminControl && onChangeUserControl && state.audience !== "off" && (
-        <div className={s.grid2}>
-          <div className={s.stackField}>
-            <label className={s.stackLabel}>When Admin does it</label>
-            <CapsuleSelect
-              className={s.select}
-              ariaLabel="When Admin performs this trigger"
-              value={adminActionControl || "auto"}
-              onChange={value => onChangeAdminControl(value as "auto" | "review" | "off")}
-              options={[
-                { value: "auto", label: "Auto (send immediately)" },
-                { value: "review", label: "Show live Send popup" },
-                { value: "off", label: "Off" },
-              ]}
-            />
-            <span className={s.cardSub}>
-              {(adminActionControl || "auto") === "review"
-                ? "Opens Send / Edit / Don't send popup right on Admin's screen — never sent to Review queue."
-                : (adminActionControl || "auto") === "off"
-                  ? "No instant message when Admin performs this action."
-                  : "Sends immediately without popup when Admin performs this action."}
-            </span>
-          </div>
-          <div className={s.stackField}>
-            <label className={s.stackLabel}>When Client / System does it</label>
-            <CapsuleSelect
-              className={s.select}
-              ariaLabel="When Client or System triggers this automatically"
-              value={userActionControl || "auto"}
-              onChange={value => onChangeUserControl(value as "auto" | "review" | "off")}
-              options={[
-                { value: "auto", label: "Auto (send immediately)" },
-                { value: "review", label: "Hold in Review & delivery" },
-                { value: "off", label: "Off" },
-              ]}
-            />
-            <span className={s.cardSub}>
-              {(userActionControl || "auto") === "review"
-                ? "Holds in Review & delivery for Admin to Send or Don't send (since Admin isn't on screen)."
-                : (userActionControl || "auto") === "off"
-                  ? "No instant message when triggered automatically by Client or System."
-                  : "Sends automatically when triggered by Client or System."}
-            </span>
+        <div className={s.controlBand}>
+          <div className={s.grid2}>
+            <div className={s.stackField}>
+              <label className={s.stackLabel}>When Admin does it</label>
+              <CapsuleSelect
+                className={s.select}
+                ariaLabel="When Admin performs this trigger"
+                value={adminActionControl || "auto"}
+                onChange={value => onChangeAdminControl(value as "auto" | "review" | "off")}
+                options={[
+                  { value: "auto", label: "Auto (send immediately)" },
+                  { value: "review", label: "Show live Send popup" },
+                  { value: "off", label: "Off" },
+                ]}
+              />
+              <span className={s.stackHint}>
+                {(adminActionControl || "auto") === "review"
+                  ? "Opens live Send / Edit popup on Admin's screen."
+                  : (adminActionControl || "auto") === "off"
+                    ? "No instant message on Admin action."
+                    : "Sends immediately on Admin action."}
+              </span>
+            </div>
+            <div className={s.stackField}>
+              <label className={s.stackLabel}>When Client / System does it</label>
+              <CapsuleSelect
+                className={s.select}
+                ariaLabel="When Client or System triggers this automatically"
+                value={userActionControl || "auto"}
+                onChange={value => onChangeUserControl(value as "auto" | "review" | "off")}
+                options={[
+                  { value: "auto", label: "Auto (send immediately)" },
+                  { value: "review", label: "Hold in Review & delivery" },
+                  { value: "off", label: "Off" },
+                ]}
+              />
+              <span className={s.stackHint}>
+                {(userActionControl || "auto") === "review"
+                  ? "Holds in Review & delivery for Admin approval."
+                  : (userActionControl || "auto") === "off"
+                    ? "No instant message on Client / System trigger."
+                    : "Sends automatically on Client / System trigger."}
+              </span>
+            </div>
           </div>
         </div>
       )}
@@ -2096,7 +2100,7 @@ function InstantAutoMsgBlock({
         </div>
       )}
 
-      {showClient && showAdmin && <div className={s.subDivider} role="separator" />}
+      {showClient && showAdmin && <div className={s.docDivider} role="separator" />}
 
       {showAdmin && (
         <div data-outline-section={`${stagePrefix}-tpl-admin`}>
@@ -2227,9 +2231,9 @@ function AudienceBlock({
   }
 
   return (
-    <div className={s.docBox}>
+    <div className={s.flatSection}>
       <div className={s.blockHead}>
-        {!hideHeaderTitle ? <span className={s.audienceBadge}>{title}</span> : <span />}
+        {!hideHeaderTitle ? <span className={s.audienceTag}>{title}</span> : <span />}
         {who === "admin" && (
           <div className={s.inlineGroup}>
             {canCopyClient && mode === "separate" && onCopyClient && (
@@ -2462,7 +2466,7 @@ function SystemActionsEditor({
       {actions.map((item, idx) => {
         const def = byActionKey.get(item.key);
         return (
-          <div key={`${item.key}-${idx}`} className={s.actionItemCard}>
+          <div key={`${item.key}-${idx}`} className={s.actionItemRow}>
             <div className={s.actionItemHead}>
               <span className={s.actionItemTitle}>{def?.label || item.key}</span>
               <button type="button" className={s.miniDangerBtn} onClick={() => removeAction(idx)}>
@@ -2631,10 +2635,10 @@ function ReminderCard({
     set({ countDaysFrom: nextBase });
   }
 
-  return <div className={s.remCard} data-depth={Math.min(depth, 3)}>
-    <header className={s.remHeader}>
+  return <div className={s.remSection} data-depth={Math.min(depth, 3)}>
+    <header className={s.remHeaderBar}>
       <div className={s.remHeaderInfo}>
-        <strong>Reminder {index + 1}</strong>
+        <strong>{index === 0 ? "Follow-up Reminder" : `Follow-up Reminder ${index + 1}`}</strong>
         <span className={s.summaryMeta}>
           {audienceShort(reminder.audience)} · {msgCount} msg{msgCount === 1 ? "" : "s"} · {repeatSummary} · {stopSummary}
         </span>
@@ -2651,10 +2655,10 @@ function ReminderCard({
       </div>
     </header>
 
-    <div className={s.remBody}>
-      {/* 1. Start trigger + Send to + Count days from (3-column compact header row) */}
-      <div className={s.grid3}>
-        <div className={s.field}>
+    <div className={s.remBodyFlat}>
+      {/* 1. Start trigger (full-width) + Send to & Count days from (2 equal columns below) */}
+      <div className={s.grid2}>
+        <div className={`${s.field} ${s.fieldFull}`}>
           <label className={s.labelRow}><span>Start when</span></label>
           <MultiTriggerSelect
             single
@@ -3042,6 +3046,7 @@ function TrailStageBlock({
   currentTrailId,
   currentStages,
   duplicateWarningItems,
+  triggerExtras,
   onCreateTimeoutStage,
   onChangeTriggers,
   onChangeInstant,
@@ -3077,6 +3082,7 @@ function TrailStageBlock({
   currentTrailId?: string;
   currentStages?: TrailStage[];
   duplicateWarningItems?: TriggerCoverageInfo[];
+  triggerExtras?: React.ReactNode;
   onCreateTimeoutStage?: (parentStageId: number, parentTriggers: string[], parentStopOn: string[]) => number;
   onChangeTriggers?: (next: string[]) => void;
   onChangeInstant: (next: InstantBlockState) => void;
@@ -3192,6 +3198,7 @@ function TrailStageBlock({
               })}
             </div>
           )}
+          {triggerExtras}
         </div>
       )}
 
@@ -3213,20 +3220,16 @@ function TrailStageBlock({
         onChange={onChangeInstant}
       />
 
-      <div className={s.sectionDivider} role="separator" aria-label="End of Template, start of Follow-up Reminder">
-        <span>Follow-up Reminder</span>
-      </div>
+      <div className={s.docDivider} role="separator" aria-label="End of Instant Auto Message, start of Follow-up Reminder" />
 
       {/* 2. Follow-up Reminder */}
       <div style={{ display: "grid", gap: "8px" }} data-outline-section={`${stagePrefix}-reminder`}>
-        <div className={s.blockHead}>
-          <div className={s.blockTitle}>
-            <span className={s.stageBadge}>Follow-up reminder</span>
+        {reminders.length === 0 && (
+          <div className={s.blockHead}>
+            <span className={s.sectionTitle}>Follow-up Reminder</span>
+            <span className={s.cardSub}>Optional — send scheduled follow-ups</span>
           </div>
-          <span className={s.cardSub}>
-            {reminders.length > 0 ? "Set Stop when inside, then continue trail below" : "Optional — send scheduled follow-ups"}
-          </span>
-        </div>
+        )}
 
         {reminders.map((rem, idx) => (
           <ReminderCard
@@ -4085,23 +4088,15 @@ function FormDialog({
           <aside className={s.outlineRail} aria-label="Trail outline">
             <div className={s.outlineHeading}>Trail outline</div>
 
-            <div className={s.outlineCard} data-active={activeOutline === "trigger"}>
-              <div className={s.outlineCardHead}>
-                <button
-                  type="button"
-                  className={s.outlineCardBtn}
-                  onClick={() => jumpToOutline("trigger")}
-                >
-                  <span className={s.outlineNum}>1</span>
-                  <span className={s.outlineText}>
-                    <span className={s.outlineTitle}>Trigger &amp; scope</span>
-                    <span className={s.outlineSub}>
-                      {rootTrigLabel ? rootTrigLabel.split("(")[0].trim() : "Select trigger"}
-                    </span>
-                  </span>
-                </button>
-              </div>
-            </div>
+            <button
+              type="button"
+              className={s.outlineMetaBtn}
+              data-active={activeOutline === "trigger"}
+              onClick={() => jumpToOutline("trigger")}
+            >
+              <span>Applies to</span>
+              <strong>{hasPackageScope ? (focusScopeLabel || "All packages") : "All triggers"}</strong>
+            </button>
 
             {(() => {
               const { triggerStages, subStagesByRoot } = buildStageHierarchy(form.stages);
@@ -4109,7 +4104,7 @@ function FormDialog({
                 {
                   rootId: 0,
                   prefix: "s0",
-                  num: 2,
+                  num: 1,
                   title: "Stage 1",
                   sub: rootTrigLabel ? rootTrigLabel.split("(")[0].trim() : "Primary stage",
                   instant: form.instant,
@@ -4120,14 +4115,14 @@ function FormDialog({
                   return {
                     rootId: stage.id,
                     prefix: `st${stage.id}`,
-                    num: idx + 3,
+                    num: idx + 2,
                     title: `Stage ${idx + 2}`,
                     sub: lbl ? lbl.split("(")[0].trim() : "Follow-up stage",
                     instant: stage.instant,
                     rem: stageRemindersOf(stage)[0] || null,
                   };
                 }),
-              ].map(item => {
+              ].map((item, stageIdx) => {
                 const subItems = subStagesByRoot.get(item.rootId) || [];
                 const stageActive = activeOutline === item.prefix || activeOutline.startsWith(`${item.prefix}-`);
                 const folded = Boolean(collapsedOutline[item.prefix]);
@@ -4138,7 +4133,7 @@ function FormDialog({
 
                 return (
                   <div key={item.prefix}>
-                    <div className={s.outlineConnector} aria-hidden="true" />
+                    {stageIdx > 0 && <div className={s.outlineConnector} aria-hidden="true" />}
                     <div className={s.outlineCard} data-active={stageActive}>
                       <div className={s.outlineCardHead}>
                         <button
@@ -4351,52 +4346,44 @@ function FormDialog({
           </section>
         ) : (
         <>
-        {/* CARD 1: Trigger & Package Scope */}
-        <section className={s.card} data-outline-section="trigger">
-          <div className={s.cardHead}>
-            <div className={s.cardTitle}>
-              <span className={s.stepNum}>1</span>
-              <h3>Trigger &amp; scope</h3>
+        {/* Trail-wide Package Scope Strip (no box, no step number) */}
+        <div className={s.scopeStrip} data-outline-section="trigger">
+          {!hasPackageScope ? (
+            <div className={s.scopeStripMuted}>
+              <span className={s.scopeStripLabel}>Applies to:</span>
+              <span>All triggers — package filter activates when a package/order trigger is selected</span>
             </div>
-            <span className={s.cardSub}>Searchable multi-select</span>
-          </div>
+          ) : (
+            <>
+              <div className={s.grid2}>
+                <div className={s.stackField}>
+                  <label className={s.stackLabel}>Applies to</label>
+                  <CapsuleSelect
+                    className={s.select}
+                    ariaLabel="Package scope"
+                    value={form.scope}
+                    onChange={value => set({ scope: value as PackageScopeMode, selectedPackages: [] })}
+                    options={PACKAGE_SCOPES.map(item => ({ value: item.id, label: item.label }))}
+                  />
+                </div>
+                {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (
+                  <div className={s.stackField}>
+                    <label className={s.stackLabel}>When a broader / universal trail also exists</label>
+                    <CapsuleSelect
+                      className={s.select}
+                      ariaLabel="Universal trail override"
+                      value={form.overrideUniversal !== false ? "replace" : "both"}
+                      onChange={value => set({ overrideUniversal: value === "replace" })}
+                      options={[
+                        { value: "replace", label: "Replace universal / broader trail (Recommended)" },
+                        { value: "both", label: "Run both (this trail + universal trail)" },
+                      ]}
+                    />
+                  </div>
+                )}
+              </div>
 
-          <div className={s.grid2}>
-            <div className={s.field}>
-              <label className={s.labelRow}>
-                <span>Trigger point</span>
-                <span className={s.labelMuted}>{form.triggers.length} selected</span>
-              </label>
-              <MultiTriggerSelect
-                ariaLabel="Primary trigger point"
-                emptyPlaceholder="Search & select trigger point…"
-                addPlaceholder="Add another trigger…"
-                values={form.triggers}
-                folders={folders}
-                byKey={byKey}
-                triggerBadges={triggerBadges}
-                showHint={true}
-                onChange={changeRootTriggers}
-              />
-            </div>
-
-            <div className={s.field} data-disabled={!hasPackageScope}>
-              <label className={s.labelRow}>
-                <span>Packages</span>
-                <span className={s.labelMuted}>
-                  {hasPackageScope ? "Applies to selected triggers" : "Available for package/order triggers"}
-                </span>
-              </label>
-              <CapsuleSelect
-                className={s.select}
-                ariaLabel="Package scope"
-                disabled={!hasPackageScope}
-                value={form.scope}
-                onChange={value => set({ scope: value as PackageScopeMode, selectedPackages: [] })}
-                options={PACKAGE_SCOPES.map(item => ({ value: item.id, label: item.label }))}
-              />
-
-              {hasPackageScope && (form.scope === "include" || form.scope === "exclude") && (
+              {(form.scope === "include" || form.scope === "exclude") && (
                 <SearchableMultiSelect
                   ariaLabel="Pick packages"
                   placeholder={packages.length ? `Select packages to ${form.scope}…` : "No live packages loaded"}
@@ -4407,7 +4394,7 @@ function FormDialog({
                 />
               )}
 
-              {hasPackageScope && (form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (() => {
+              {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (() => {
                 const prioOf = (sc: PackageScopeMode) => (sc === "include" ? 3 : (sc === "monthly" || sc === "onetime") ? 2 : 1);
                 const curPrio = prioOf(form.scope);
                 const curTrigs = new Set(allTrailTriggerKeys(form));
@@ -4425,137 +4412,20 @@ function FormDialog({
                 });
                 const moreCount = Math.max(0, broader.length - broaderNames.length);
                 return (
-                  <div className={s.stackField}>
-                    <label className={s.stackLabel}>When a broader / universal trail also exists</label>
-                    <CapsuleSelect
-                      className={s.select}
-                      ariaLabel="Universal trail override"
-                      value={form.overrideUniversal !== false ? "replace" : "both"}
-                      onChange={value => set({ overrideUniversal: value === "replace" })}
-                      options={[
-                        { value: "replace", label: "Replace universal / broader trail (Recommended)" },
-                        { value: "both", label: "Run both (this trail + universal trail)" },
-                      ]}
-                    />
-                    <span className={s.stackHint}>
-                      {broader.length > 0
-                        ? (form.overrideUniversal !== false
-                          ? `Replaces ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""} for these packages (no manual exclusion needed).`
-                          : `Will run alongside ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""}.`)
-                        : (form.overrideUniversal !== false
-                          ? "Any broader/universal trail on these packages will be skipped automatically."
-                          : "Will run together with any broader/universal trail on these packages.")}
-                    </span>
-                  </div>
+                  <span className={s.stackHint}>
+                    {broader.length > 0
+                      ? (form.overrideUniversal !== false
+                        ? `Replaces ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""} for these packages.`
+                        : `Will run alongside ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""}.`)
+                      : (form.overrideUniversal !== false
+                        ? "Broader/universal trails on these packages will be skipped."
+                        : "Runs together with broader/universal trails.")}
+                  </span>
                 );
               })()}
-            </div>
-          </div>
-
-          {legacyData && (
-            <div className={s.legacyBanner} data-pulled={legacyPulled} role="status">
-              <div className={s.noticeText}>
-                <strong>
-                  {legacyPulled
-                    ? "Legacy templates loaded into this form"
-                    : (() => {
-                        const cCount = legacyData.clientTemplates?.length || 0;
-                        const aCount = legacyData.adminTemplates?.length || 0;
-                        const totalTpl = cCount + aCount;
-                        const remCount = legacyData.reminders?.length || 0;
-                        const parts: string[] = [];
-                        if (totalTpl > 0) {
-                          const split = [cCount ? `${cCount} Client` : "", aCount ? `${aCount} Admin` : ""].filter(Boolean).join(", ");
-                          parts.push(`${totalTpl} legacy template${totalTpl === 1 ? "" : "s"} (${split})`);
-                        }
-                        if (remCount > 0) parts.push(`${remCount} reminder${remCount === 1 ? "" : "s"}`);
-                        return `${parts.join(" & ")} found for this trigger`;
-                      })()}
-                </strong>
-                <span>
-                  {legacyPulled
-                    ? "Review or edit below. Old system stays untouched until you click Save."
-                    : "Pull existing templates & reminders into this form as-is. Old system stays safe until Save."}
-                </span>
-              </div>
-              {!legacyPulled && (
-                <button type="button" className={s.primaryBtn} onClick={applyLegacyPull}>
-                  Get Legacy
-                </button>
-              )}
-            </div>
+            </>
           )}
-
-          {autoLoadedFromTrigger && (
-            <div className={s.legacyBanner} data-pulled={true} role="status">
-              <div className={s.noticeText}>
-                <strong>Existing trail loaded for this trigger</strong>
-                <span>You are editing the saved trail (templates, reminders &amp; settings loaded as-is).</span>
-              </div>
-              <button
-                type="button"
-                className={s.ghostBtn}
-                onClick={() => {
-                  const keepTriggers = [...form.triggers];
-                  setLocalError("");
-                  setLegacyPulled(false);
-                  setAutoLoadedFromTrigger(false);
-                  setAutoLoadedDirty(false);
-                  setSkipAutoLoad(true);
-                  setForm({ ...emptyForm(), triggers: keepTriggers });
-                  setPullSeq(v => v + 1);
-                  accordion.openOnly("s0-tpl-client");
-                }}
-              >
-                Create separate instead
-              </button>
-            </div>
-          )}
-
-          {relatedTrails.length > 0 && (
-            <div className={s.relatedBox} role="status">
-              <div className={s.relatedHead}>
-                <strong>Already configured on this trigger ({relatedTrails.length})</strong>
-                <span>Edit an existing trail below instead of creating a duplicate, or continue for a different package scope.</span>
-              </div>
-              <div className={s.relatedList}>
-                {relatedTrails.map(match => {
-                  const title = match.trail.triggers.map(k => workLabel(k, byKey)).join(" + ");
-                  const tplPreview = match.templateSummaries.length
-                    ? `Templates: ${match.templateSummaries.slice(0, 3).join(", ")}${match.templateSummaries.length > 3 ? ` +${match.templateSummaries.length - 3} more` : ""}`
-                    : "No templates";
-                  const remPreview = match.reminderCount > 0
-                    ? `${match.reminderCount} reminder${match.reminderCount === 1 ? "" : "s"}`
-                    : "No reminders";
-                  return (
-                    <div key={match.trail._id} className={s.relatedItem} data-exact={match.isExactMatch}>
-                      <div className={s.relatedMain}>
-                        <div className={s.listTitleRow}>
-                          <strong>{title}</strong>
-                          {match.isExactMatch && <span className={s.exactTag}>Exact match</span>}
-                          {match.whereLabels.map(lbl => <span key={lbl} className={s.badge}>{lbl}</span>)}
-                          {match.scopeLabel && <span className={s.badge}>{match.scopeLabel}</span>}
-                          <span className={s.liveTag} data-live={match.isOn}>
-                            <span className={s.liveDot} aria-hidden="true" />
-                            {match.isOn ? "Active" : "Paused"}
-                          </span>
-                        </div>
-                        <span className={s.relatedMeta}>{tplPreview} · {remPreview}</span>
-                      </div>
-                      <button
-                        type="button"
-                        className={match.isExactMatch ? s.primaryBtn : s.ghostBtn}
-                        onClick={() => loadExistingIntoForm(match.trail, false)}
-                      >
-                        Load &amp; Edit here
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </section>
+        </div>
 
         {(() => {
           const { triggerStages, subStagesByRoot } = buildStageHierarchy(form.stages);
@@ -4650,11 +4520,11 @@ function FormDialog({
 
           return (
             <>
-              {/* CARD 2: Stage 1 (Template + Reminder + nested timeout sub-stages) */}
+              {/* CARD 1: Stage 1 (Template + Reminder + nested timeout sub-stages) */}
               <section className={s.card} data-outline-section="s0">
                 <div className={s.cardHead}>
                   <div className={s.cardTitle}>
-                    <span className={s.stepNum}>2</span>
+                    <span className={s.stepNum}>1</span>
                     <h3>Stage 1 — Messages &amp; reminder</h3>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
@@ -4679,6 +4549,7 @@ function FormDialog({
                   stageTriggers={form.triggers}
                   stageTriggersLabel={rootTrigLabel}
                   depth={0}
+                  showTriggerSelect={true}
                   instant={form.instant}
                   adminActionControl={form.adminActionControl || (form.control === "review" ? "review" : "auto")}
                   userActionControl={form.userActionControl || (form.control === "review" ? "review" : "auto")}
@@ -4698,7 +4569,115 @@ function FormDialog({
                   existingTrails={existingTrails}
                   currentTrailId={form._id}
                   currentStages={form.stages}
+                  triggerExtras={(
+                    <>
+                      {legacyData && (
+                        <div className={s.legacyBanner} data-pulled={legacyPulled} role="status">
+                          <div className={s.noticeText}>
+                            <strong>
+                              {legacyPulled
+                                ? "Legacy templates loaded into this form"
+                                : (() => {
+                                    const cCount = legacyData.clientTemplates?.length || 0;
+                                    const aCount = legacyData.adminTemplates?.length || 0;
+                                    const totalTpl = cCount + aCount;
+                                    const remCount = legacyData.reminders?.length || 0;
+                                    const parts: string[] = [];
+                                    if (totalTpl > 0) {
+                                      const split = [cCount ? `${cCount} Client` : "", aCount ? `${aCount} Admin` : ""].filter(Boolean).join(", ");
+                                      parts.push(`${totalTpl} legacy template${totalTpl === 1 ? "" : "s"} (${split})`);
+                                    }
+                                    if (remCount > 0) parts.push(`${remCount} reminder${remCount === 1 ? "" : "s"}`);
+                                    return `${parts.join(" & ")} found for this trigger`;
+                                  })()}
+                            </strong>
+                            <span>
+                              {legacyPulled
+                                ? "Review or edit below. Old system stays untouched until you click Save."
+                                : "Pull existing templates & reminders into this form as-is. Old system stays safe until Save."}
+                            </span>
+                          </div>
+                          {!legacyPulled && (
+                            <button type="button" className={s.primaryBtn} onClick={applyLegacyPull}>
+                              Get Legacy
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {autoLoadedFromTrigger && (
+                        <div className={s.legacyBanner} data-pulled={true} role="status">
+                          <div className={s.noticeText}>
+                            <strong>Existing trail loaded for this trigger</strong>
+                            <span>You are editing the saved trail (templates, reminders &amp; settings loaded as-is).</span>
+                          </div>
+                          <button
+                            type="button"
+                            className={s.ghostBtn}
+                            onClick={() => {
+                              const keepTriggers = [...form.triggers];
+                              setLocalError("");
+                              setLegacyPulled(false);
+                              setAutoLoadedFromTrigger(false);
+                              setAutoLoadedDirty(false);
+                              setSkipAutoLoad(true);
+                              setForm({ ...emptyForm(), triggers: keepTriggers });
+                              setPullSeq(v => v + 1);
+                              accordion.openOnly("s0-tpl-client");
+                            }}
+                          >
+                            Create separate instead
+                          </button>
+                        </div>
+                      )}
+
+                      {relatedTrails.length > 0 && (
+                        <div className={s.relatedBox} role="status">
+                          <div className={s.relatedHead}>
+                            <strong>Already configured on this trigger ({relatedTrails.length})</strong>
+                            <span>Edit an existing trail below instead of creating a duplicate, or continue for a different package scope.</span>
+                          </div>
+                          <div className={s.relatedList}>
+                            {relatedTrails.map(match => {
+                              const title = match.trail.triggers.map(k => workLabel(k, byKey)).join(" + ");
+                              const tplPreview = match.templateSummaries.length
+                                ? `Templates: ${match.templateSummaries.slice(0, 3).join(", ")}${match.templateSummaries.length > 3 ? ` +${match.templateSummaries.length - 3} more` : ""}`
+                                : "No templates";
+                              const remPreview = match.reminderCount > 0
+                                ? `${match.reminderCount} reminder${match.reminderCount === 1 ? "" : "s"}`
+                                : "No reminders";
+                              return (
+                                <div key={match.trail._id} className={s.relatedItem} data-exact={match.isExactMatch}>
+                                  <div className={s.relatedMain}>
+                                    <div className={s.listTitleRow}>
+                                      <strong>{title}</strong>
+                                      {match.isExactMatch && <span className={s.exactTag}>Exact match</span>}
+                                      {match.whereLabels.map(lbl => <span key={lbl} className={s.badge}>{lbl}</span>)}
+                                      {match.scopeLabel && <span className={s.badge}>{match.scopeLabel}</span>}
+                                      <span className={s.liveTag} data-live={match.isOn}>
+                                        <span className={s.liveDot} aria-hidden="true" />
+                                        {match.isOn ? "Active" : "Paused"}
+                                      </span>
+                                    </div>
+                                    <span className={s.relatedMeta}>{tplPreview} · {remPreview}</span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className={match.isExactMatch ? s.primaryBtn : s.ghostBtn}
+                                    onClick={() => loadExistingIntoForm(match.trail, false)}
+                                  >
+                                    Load &amp; Edit here
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
                   onCreateTimeoutStage={createTimeoutStage}
+                  onChangeTriggers={changeRootTriggers}
                   onChangeInstant={instant => set({ instant })}
                   onChangeReminders={updateRootReminders}
                 />
@@ -4706,9 +4685,9 @@ function FormDialog({
                 {renderSubStages(0)}
               </section>
 
-              {/* CARD 3..N: Independent Trigger Stages (each with its own nested timeout sub-stages) */}
+              {/* CARD 2..N: Independent Trigger Stages (each with its own nested timeout sub-stages) */}
               {triggerStages.map((stage, idx) => {
-                const stageNum = idx + 3;
+                const stageNum = idx + 2;
                 const stageLabel = triggersLabel(stage.triggers, byKey);
                 const stageDupWarn = describeTriggerCoverage(
                   stage.triggers,
