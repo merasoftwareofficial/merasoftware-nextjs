@@ -23,16 +23,19 @@ export type EmailDraft = {
   templateDoc?: JSONContent; templateSubjectDoc?: JSONContent; selectedTemplateId?: string; templateRevision?: string; templateLabel?: string;
   templatePreviewHtml?: string; templatePreviewSubject?: string;
   channelOptions?: { id: string; label: string; enabled: boolean; reason: string }[]; defaultChannel?: string;
-  delivery?: { channels?: string[]; lockedAt?: string; emailStatus?: string; whatsappStatus?: string };
+  plannedChannel?: EmailChannel; whatsappTo?: string;
+  delivery?: { channels?: string[]; lockedAt?: string; emailStatus?: string; whatsappStatus?: string; recipients?: { email?: string; phone?: string; alt?: boolean }[] };
   // The review as an editor document, and the chips it may use.
   doc?: JSONContent; editorFields?: { variables: TemplateVariable[]; blocks: TemplateVariable[] };
   // Set when this draft belongs to an Automated Message System trail.
-  trailId?: string; trailAudience?: "client" | "admin";
+  trailId?: string; trailAudience?: "client" | "admin"; trailTrigger?: string; triggerLabel?: string;
 };
 export type EmailHistory = {
   _id: string; draftId: string; event: string; to: string[]; subject: string; status: string;
   expiresAt: string; updatedAt: string; sentAt?: string; failure?: string;
   sender?: string; templateName?: string; source?: string; providerId?: string;
+  whatsappTo?: string; plannedChannel?: EmailChannel; trailTrigger?: string; triggerLabel?: string;
+  delivery?: { channels?: string[]; emailStatus?: string; whatsappStatus?: string; failure?: string; recipients?: { email?: string; phone?: string; alt?: boolean }[] };
   attemptCount?: number; lastAttemptAt?: string;
   attempts?: { at: string; status: string; failure?: string }[];
 };

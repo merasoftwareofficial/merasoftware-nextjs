@@ -53,9 +53,9 @@ const PANELS: Record<PanelId, Panel> = {
   "email-templates": { group: "Email", title: "Automatic messages", whatsapp: false, tabs: [],
     description: "Every automatic message template from Actions, plus any remaining built-in templates." },
   "actions": { group: "Email", title: "Actions", whatsapp: false, tabs: [], description: "Every action that changes data, grouped by the part of the website or portal it belongs to." },
-  "email-review": { group: "Email", title: "Email Review", whatsapp: false,
+  "email-review": { group: "Email", title: "Message Review", whatsapp: false,
     tabs: [{ id: "review", label: "Review" }, { id: "outbox", label: "Outbox" }, { id: "history", label: "History" }],
-    description: "Mails waiting for Send / Don’t send, the Outbox and every decision." },
+    description: "Messages waiting for Send / Don’t send, the Outbox and every decision." },
 };
 const IDS = Object.keys(PANELS) as PanelId[];
 type View = { panel: PanelId | null; tab: string; app: Application; show: HistoryGroup | null; event: string | null };
@@ -173,7 +173,7 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "" }: { por
   const attention: { text: string; link: string; open: HubState }[] = [];
   for (const app of apps) {
     const count = summary[app]?.review ?? 0;
-    if (count) attention.push({ text: `${count} ${portalAdmin ? `${app} ` : ""}${count === 1 ? "email" : "emails"} waiting for review`, link: "Review", open: { panel: "email-review", tab: "review", app } });
+    if (count) attention.push({ text: `${count} ${portalAdmin ? `${app} ` : ""}${count === 1 ? "message" : "messages"} waiting for review`, link: "Review", open: { panel: "email-review", tab: "review", app } });
   }
   if (portalAdmin && status) {
     const connection: HubState = { panel: "whatsapp-connection", tab: null, app: null };
@@ -283,7 +283,7 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "" }: { por
       {open && view.panel && <>
         <header className={s.workspaceHeader}><div><h2>{open.title}</h2><p>{open.description}</p></div></header>
         {(["email-review", "whatsapp-queue", "business-activity", "reminder-history"].includes(view.panel) && !(view.panel === "whatsapp-queue" && view.tab === "rules")) && <div className={s.subNav} aria-label="Review and delivery sections">
-          <button type="button" aria-pressed={view.panel === "email-review"} onClick={() => go({ panel: "email-review", tab: null, app: null })}>Email review & history</button>
+          <button type="button" aria-pressed={view.panel === "email-review"} onClick={() => go({ panel: "email-review", tab: null, app: null })}>Message review & history</button>
           {portalAdmin && <><button type="button" aria-pressed={view.panel === "whatsapp-queue"} onClick={() => go({ panel: "whatsapp-queue", tab: null, app: null })}>WhatsApp queue & history</button><button type="button" aria-pressed={view.panel === "business-activity"} onClick={() => go({ panel: "business-activity", tab: null, app: null })}>Business activity</button><button type="button" aria-pressed={view.panel === "reminder-history"} onClick={() => go({ panel: "reminder-history", tab: null, app: null })}>Reminder activity</button></>}
         </div>}
         {(["whatsapp-connection", "auto-reply", "final-message", "reservation"].includes(view.panel) || (view.panel === "whatsapp-queue" && view.tab === "rules")) && <div className={s.subNav} aria-label="Workflows and settings sections">

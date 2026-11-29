@@ -20,12 +20,12 @@ export function EmailOutbox({ application, revision, active = true }: { applicat
     .then(data => { if (!signal.aborted) { setResult({ key: requestKey, data }); setError(null); } })
     .catch(err => { if (!signal.aborted) setError({ key: requestKey, message: err instanceof Error ? err.message : "Could not load Outbox." }); }), active, 0, requestKey);
 
-  const data = result?.key === requestKey ? result.data : null;
+  const data = result?.data ?? null;
   const failure = error?.key === requestKey ? error.message : null;
   const loading = !data && !failure;
   return <section className={styles.section} aria-labelledby="outbox-title">
     <div className={styles.toolbar}><h2 id="outbox-title">Outbox</h2><button className="admin-action" disabled={loading} onClick={() => setRetry(value => value + 1)}>Refresh Outbox</button></div>
-    <p className={styles.muted}>Sent mail and sending attempts for {application === "website" ? "Website" : "Portal"}. All times are IST. Sent means accepted by the email provider.</p>
+    <p className={styles.muted}>Sent messages and delivery attempts for {application === "website" ? "Website" : "Portal"}. All times are IST.</p>
     {data && <dl className={styles.summary}>
       {[["Total sent", data.summary.sent], ["Today sent (IST)", data.summary.todaySent], ["Sent recipients", data.summary.sentRecipients], ["Failed", data.summary.failed], ["Sending", data.summary.sending]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{Number(value).toLocaleString("en-IN")}</dd></div>)}
     </dl>}
@@ -41,22 +41,51 @@ export function EmailOutbox({ application, revision, active = true }: { applicat
     {loading && <p role="status">Loading Outbox…</p>}
     {failure && <p className={styles.error} role="alert">{failure} <button onClick={() => setRetry(value => value + 1)}>Retry Outbox</button></p>}
     {data && <>
-      <p>{data.total.toLocaleString("en-IN")} matching {data.total === 1 ? "mail" : "mails"}</p>
-      {!data.rows.length ? <p>No matching outgoing mail records.</p> : <div className={styles.tableWrap}><table className={styles.table}>
-        <thead><tr><th>Recipient / subject</th><th>Status</th><th>Sent at (IST)</th><th>Details</th></tr></thead>
-        <tbody>{data.rows.map(row => <tr key={row._id}>
-          <td><strong>{row.subject}</strong><p>{row.to.join(", ")}</p><small>{row.event}</small></td>
-          <td>{row.status}{row.failure && <p className={styles.error}>{row.failure}</p>}</td>
-          <td>{row.sentAt ? formatIndiaDateTime(row.sentAt) : row.status === "sent" ? "Time unavailable" : "Not sent"}</td>
-          <td><details><summary>Mail details</summary>
-            <p>From: {row.sender || "Unavailable for this record"}</p>
-            <p>Template: {row.templateName || "Unavailable for this record"}</p>
-            <p>Provider ID: {row.providerId || "Unavailable"}</p>
-            <p>Attempts: {row.attemptCount ?? "Unavailable"}</p>
-            {row.lastAttemptAt && <p>Last attempt: {formatIndiaDateTime(row.lastAttemptAt)}</p>}
-            {row.attempts?.map((attempt, index) => <p key={index}>{index + 1}. {formatIndiaDateTime(attempt.at)} · {attempt.status}{attempt.failure ? ` · ${attempt.failure}` : ""}</p>)}
-          </details></td>
-        </tr>)}</tbody>
+      <p>{data.total.toLocaleString("en-IN")} matching {data.total === 1 ? "message" : "messages"}</p>
+      {!data.rows.length ? <p>No matching outgoing message records.</p> : <div className={styles.tableWrap}><table className={styles.table}>
+        <thead><tr><th>Recipient / message</th><th>Status</th><th>Sent at (IST)</th><th>Details</th></tr></thead>
+        <tbody>{data.rows.map(row => {
+          const ch = row.plannedChannel
+            || (row.delivery?.channels?.length ? (row.delivery.channels.length === 2 ? "both" : row.delivery.channels[0]) : null);
+          const rawPhone = row.whatsappTo || row.delivery?.recipients?.find(r => r.phone)?.phone || "";
+          const phoneLabel = rawPhone ? (rawPhone.startsWith("+") ? rawPhone : `+${rawPhone}`) : "";
+          const emailLabel = row.to.length ? row.to.join(", ") : "";
+          const recipient = ch === "whatsapp"
+            ? (phoneLabel || emailLabel || "—")
+            : ch === "email"
+              ? (emailLabel || "—")
+              : ([phoneLabel, emailLabel].filter(Boolean).join(" · ") || "—");
+          const badge = ch === "whatsapp"
+            ? { label: "WhatsApp only", bg: "#e8f8ee", color: "#146c38", border: "#b7e4c7" }
+            : ch === "email"
+              ? { label: "Email only", bg: "#eef4ff", color: "#1d4ed8", border: "#bfdbfe" }
+              : ch === "both"
+                ? { label: "WhatsApp + Email", bg: "#f3e8ff", color: "#6b21a8", border: "#d8b4fe" }
+                : null;
+          const workLabel = row.triggerLabel || (row.event === "reminder.automated" ? "Automated message" : row.event);
+          return (
+            <tr key={row._id}>
+              <td>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                  {badge && <span style={{ fontSize: "11px", fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: badge.bg, color: badge.color, border: `1px solid ${badge.border}` }}>{badge.label}</span>}
+                  <strong>{ch === "whatsapp" ? workLabel : row.subject}</strong>
+                </div>
+                <p>{recipient}</p>
+                <small>{workLabel}</small>
+              </td>
+              <td>{row.status}{row.failure && <p className={styles.error}>{row.failure}</p>}</td>
+              <td>{row.sentAt ? formatIndiaDateTime(row.sentAt) : row.status === "sent" ? "Time unavailable" : "Not sent"}</td>
+              <td><details><summary>Delivery details</summary>
+                <p>From: {row.sender || "Unavailable for this record"}</p>
+                <p>Template: {row.templateName || "Unavailable for this record"}</p>
+                <p>Provider ID: {row.providerId || "Unavailable"}</p>
+                <p>Attempts: {row.attemptCount ?? "Unavailable"}</p>
+                {row.lastAttemptAt && <p>Last attempt: {formatIndiaDateTime(row.lastAttemptAt)}</p>}
+                {row.attempts?.map((attempt, index) => <p key={index}>{index + 1}. {formatIndiaDateTime(attempt.at)} · {attempt.status}{attempt.failure ? ` · ${attempt.failure}` : ""}</p>)}
+              </details></td>
+            </tr>
+          );
+        })}</tbody>
       </table></div>}
       <div className={styles.toolbar}><button className="admin-action" disabled={query.page <= 1} onClick={() => setQuery({ ...query, page: query.page - 1 })}>Previous</button><span>Page {data.page} of {Math.max(1, data.pages)}</span><button className="admin-action" disabled={query.page >= data.pages} onClick={() => setQuery({ ...query, page: query.page + 1 })}>Next</button></div>
     </>}

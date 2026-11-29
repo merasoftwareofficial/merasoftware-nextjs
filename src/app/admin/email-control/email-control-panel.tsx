@@ -74,17 +74,33 @@ export function EmailControlPanel({ initialApplication, canManagePortal, active 
   const editorInitial = useRef("");
   const setupInitial = useRef("null");
   const generation = useRef(0);
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const lastLoadedAt = useRef(0);
+  const hasDataRef = useRef(false);
+  const load = useCallback(async (signal?: AbortSignal, opts?: { silent?: boolean; force?: boolean }) => {
+    const silent = Boolean(opts?.silent && hasDataRef.current);
+    if (silent && !opts?.force && Date.now() - lastLoadedAt.current < 15000) return;
     const current = ++generation.current;
-    try { const result = await request<EmailControlData>("", "GET", undefined, signal); if (current === generation.current) { setData(result); setObservedAt(result.serverNow); setRevision(value => value + 1); setError(""); } }
+    try {
+      const result = silent
+        ? await api<EmailControlData>(application, "", "GET", undefined, signal)
+        : await request<EmailControlData>("", "GET", undefined, signal);
+      if (current === generation.current) {
+        hasDataRef.current = true;
+        lastLoadedAt.current = Date.now();
+        setData(result);
+        setObservedAt(result.serverNow);
+        if (!silent) setRevision(value => value + 1);
+        setError("");
+      }
+    }
     catch (err) { if (!signal?.aborted && current === generation.current) setError(reason(err)); }
     finally { if (current === generation.current) setLoading(false); }
-  }, [request]);
-  useCommunicationRefresh(signal => load(signal), active, 0, application);
+  }, [application, request]);
+  useCommunicationRefresh(signal => load(signal, { silent: true }), active, 0, application);
   function changeTab(next: Application) {
     // The open tab again: nothing to change (clearing the data here would never reload it).
     if (busy || next === application || (next === "portal" && !canManagePortal)) return;
-    generation.current++; setData(null); setLoading(true); setError(""); setApplication(next); setNotice(""); setHistoryFilter("all"); setSectionFilter(""); setNewAction(""); setNewActionSearch("");
+    generation.current++; hasDataRef.current = false; lastLoadedAt.current = 0; setData(null); setLoading(true); setError(""); setApplication(next); setNotice(""); setHistoryFilter("all"); setSectionFilter(""); setNewAction(""); setNewActionSearch("");
     const url = new URL(window.location.href); url.searchParams.set("tab", next); window.history.replaceState(null, "", url);
   }
   async function policy(event: string, mode: EmailPolicyMode, defaultTemplate: string | null, channel?: EmailChannel) {
@@ -404,7 +420,7 @@ export function EmailControlPanel({ initialApplication, canManagePortal, active 
       <button role="tab" aria-selected={application === "portal"} disabled={busy || !canManagePortal} onClick={() => changeTab("portal")}>Portal</button>
     </div>}
     {showTabs && !canManagePortal && <p className={styles.muted}>Portal email management requires portal admin access.</p>}
-    <div className={styles.toolbar}><h2>{appName} {actions ? "email rules" : "email review and history"}</h2><button className="admin-action" disabled={busy || loading} onClick={() => { setLoading(true); void load(); }}>Refresh</button></div>
+    <div className={styles.toolbar}><h2>{appName} {actions ? "message rules" : "message review and history"}</h2><button className="admin-action" disabled={busy || loading} onClick={() => { setLoading(true); void load(undefined, { force: true }); }}>Refresh</button></div>
     {notice && <p className={styles.notice} role="status">{notice}</p>}
     {error && <p className={styles.error} role="alert">{error} <button onClick={() => void load()} disabled={busy}>Retry</button></p>}
     {actions && !data && !error && <Loader label="Loading messages…" />}
@@ -455,19 +471,40 @@ export function EmailControlPanel({ initialApplication, canManagePortal, active 
       {application === "website" && !search && <p className={styles.muted}>Contact and callback mails are ready for when those forms start sending.</p>}
       {application === "portal" && !search && <p className={styles.muted}>Offer payment reminders run only for saved agreements with reminder days set; their switch here can turn them off for everyone.</p>}
     </>}
-    {showReview && <section className={styles.section}><h2>Pending email review</h2><p className={styles.muted}>Drafts expire after 23 hours. Delivery failures can be retried without repeating the original action.</p>
-      {!data ? !error && <Loader label="Loading mails to review…" /> : <>
-        {!drafts.length && <p>No emails awaiting review.</p>}
+    {showReview && <section className={styles.section}><h2>Pending message review</h2><p className={styles.muted}>Drafts expire after 23 hours. Delivery failures can be retried without repeating the original action.</p>
+      {!data ? !error && <Loader label="Loading messages to review…" /> : <>
+        {!drafts.length && <p>No messages awaiting review.</p>}
         {drafts.map(row => {
           const snippet = String(row.text || "").replace(/\s+/g, " ").trim().slice(0, 120);
-          const recipient = row.to.length ? row.to.join(", ") : "—";
+          const ch: EmailChannel | null = row.plannedChannel
+            || (row.delivery?.channels?.length ? (row.delivery.channels.length === 2 ? "both" : row.delivery.channels[0] as EmailChannel) : null)
+            || (row.defaultChannel === "whatsapp" || row.defaultChannel === "email" || row.defaultChannel === "both" ? row.defaultChannel : null);
+          const rawPhone = row.whatsappTo || row.delivery?.recipients?.find(r => r.phone)?.phone || "";
+          const phoneLabel = rawPhone ? (rawPhone.startsWith("+") ? rawPhone : `+${rawPhone}`) : "";
+          const emailLabel = row.to.length ? row.to.join(", ") : "";
+          const recipient = ch === "whatsapp"
+            ? (phoneLabel || emailLabel || "—")
+            : ch === "email"
+              ? (emailLabel || "—")
+              : ([phoneLabel, emailLabel].filter(Boolean).join(" · ") || "—");
+          const badge = ch === "whatsapp"
+            ? { label: "WhatsApp only", bg: "#e8f8ee", color: "#146c38", border: "#b7e4c7" }
+            : ch === "email"
+              ? { label: "Email only", bg: "#eef4ff", color: "#1d4ed8", border: "#bfdbfe" }
+              : ch === "both"
+                ? { label: "WhatsApp + Email", bg: "#f3e8ff", color: "#6b21a8", border: "#d8b4fe" }
+                : null;
+          const workLabel = row.triggerLabel || data.events.find(event => event.key === row.event)?.label || (row.event === "reminder.automated" ? "Automated message" : row.event);
           const locked = busy || row.status === "sending";
           return (
             <article className={styles.card} key={row._id} style={{ padding: "10px 12px", gap: 10 }}>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <strong>{row.subject}</strong>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                  {badge && <span style={{ fontSize: "11px", fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: badge.bg, color: badge.color, border: `1px solid ${badge.border}` }}>{badge.label}</span>}
+                  <strong>{ch === "whatsapp" ? workLabel : row.subject}</strong>
+                </div>
                 <p style={{ margin: "2px 0", fontSize: "var(--fs-ui)" }}>{recipient}{snippet ? ` — ${snippet}${row.text && row.text.length > 120 ? "…" : ""}` : ""}</p>
-                <small>{data.events.find(event => event.key === row.event)?.label || row.event} · {row.status}</small>
+                <small>{workLabel} · {row.status}</small>
                 {row.failure && <p className={styles.error}>{row.failure}</p>}
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
@@ -487,10 +524,42 @@ export function EmailControlPanel({ initialApplication, canManagePortal, active 
       </>}
     </section>}
     {showOutbox && <EmailOutbox key={application} application={application} revision={revision} active={active} />}
-    {showHistory && <section className={styles.section}><div className={styles.toolbar}><h2>Email history</h2><CapsuleSelect prefix="Status:" ariaLabel="Status" align="right" value={historyFilter} onChange={setHistoryFilter} options={["all", "pending", "sent", "skipped", "failed", "expired"].map(value => ({ value, label: value }))} /></div><p className={styles.muted}>Decision records remain available after draft content expires. Showing the latest 100 records.</p>
+    {showHistory && <section className={styles.section}><div className={styles.toolbar}><h2>Message history</h2><CapsuleSelect prefix="Status:" ariaLabel="Status" align="right" value={historyFilter} onChange={setHistoryFilter} options={["all", "pending", "sent", "skipped", "failed", "expired"].map(value => ({ value, label: value }))} /></div><p className={styles.muted}>Decision records remain available after draft content expires. Showing the latest 100 records.</p>
       {!data ? !error && <Loader label="Loading history…" /> : <>
-        {!history.length && <p>No matching email records.</p>}
-        {history.map(row => <article className={styles.card} key={row._id}><div><strong>{row.subject}</strong><p>{row.to.join(", ")}</p><small>{status(row)} · {row.status === "sent" ? `Sent: ${row.sentAt ? formatIndiaDateTime(row.sentAt) : "Time unavailable"}` : `Updated: ${formatIndiaDateTime(row.updatedAt)}`}</small>{row.status === "skipped" && row.failure && <p className={styles.muted}>{row.failure}</p>}</div></article>)}
+        {!history.length && <p>No matching message records.</p>}
+        {history.map(row => {
+          const ch: EmailChannel | null = row.plannedChannel
+            || (row.delivery?.channels?.length ? (row.delivery.channels.length === 2 ? "both" : row.delivery.channels[0] as EmailChannel) : null);
+          const rawPhone = row.whatsappTo || row.delivery?.recipients?.find(r => r.phone)?.phone || "";
+          const phoneLabel = rawPhone ? (rawPhone.startsWith("+") ? rawPhone : `+${rawPhone}`) : "";
+          const emailLabel = row.to.length ? row.to.join(", ") : "";
+          const recipient = ch === "whatsapp"
+            ? (phoneLabel || emailLabel || "—")
+            : ch === "email"
+              ? (emailLabel || "—")
+              : ([phoneLabel, emailLabel].filter(Boolean).join(" · ") || "—");
+          const badge = ch === "whatsapp"
+            ? { label: "WhatsApp only", bg: "#e8f8ee", color: "#146c38", border: "#b7e4c7" }
+            : ch === "email"
+              ? { label: "Email only", bg: "#eef4ff", color: "#1d4ed8", border: "#bfdbfe" }
+              : ch === "both"
+                ? { label: "WhatsApp + Email", bg: "#f3e8ff", color: "#6b21a8", border: "#d8b4fe" }
+                : null;
+          const workLabel = row.triggerLabel || data.events.find(event => event.key === row.event)?.label || (row.event === "reminder.automated" ? "Automated message" : row.event);
+          return (
+            <article className={styles.card} key={row._id}>
+              <div>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                  {badge && <span style={{ fontSize: "11px", fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: badge.bg, color: badge.color, border: `1px solid ${badge.border}` }}>{badge.label}</span>}
+                  <strong>{ch === "whatsapp" ? workLabel : row.subject}</strong>
+                </div>
+                <p>{recipient}</p>
+                <small>{workLabel} · {status(row)} · {row.status === "sent" ? `Sent: ${row.sentAt ? formatIndiaDateTime(row.sentAt) : "Time unavailable"}` : `Updated: ${formatIndiaDateTime(row.updatedAt)}`}</small>
+                {row.status === "skipped" && row.failure && <p className={styles.muted}>{row.failure}</p>}
+              </div>
+            </article>
+          );
+        })}
       </>}
     </section>}
     </div>

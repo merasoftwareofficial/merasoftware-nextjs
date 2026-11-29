@@ -1938,16 +1938,23 @@ function InstantAutoMsgBlock({
               onChange={value => onChangeAdminControl(value as "auto" | "review" | "off")}
               options={[
                 { value: "auto", label: "Auto (send immediately)" },
-                { value: "review", label: "Review popup" },
+                { value: "review", label: "Show live Send popup" },
                 { value: "off", label: "Off" },
               ]}
             />
+            <span className={s.cardSub}>
+              {(adminActionControl || "auto") === "review"
+                ? "Opens Send / Edit / Don't send popup right on Admin's screen — never sent to Review queue."
+                : (adminActionControl || "auto") === "off"
+                  ? "No instant message when Admin performs this action."
+                  : "Sends immediately without popup when Admin performs this action."}
+            </span>
           </div>
           <div className={s.stackField}>
-            <label className={s.stackLabel}>When User / Client does it</label>
+            <label className={s.stackLabel}>When Client / System does it</label>
             <CapsuleSelect
               className={s.select}
-              ariaLabel="When User or Client performs this trigger"
+              ariaLabel="When Client or System triggers this automatically"
               value={userActionControl || "auto"}
               onChange={value => onChangeUserControl(value as "auto" | "review" | "off")}
               options={[
@@ -1956,6 +1963,13 @@ function InstantAutoMsgBlock({
                 { value: "off", label: "Off" },
               ]}
             />
+            <span className={s.cardSub}>
+              {(userActionControl || "auto") === "review"
+                ? "Holds in Review & delivery for Admin to Send or Don't send (since Admin isn't on screen)."
+                : (userActionControl || "auto") === "off"
+                  ? "No instant message when triggered automatically by Client or System."
+                  : "Sends automatically when triggered by Client or System."}
+            </span>
           </div>
         </div>
       )}
