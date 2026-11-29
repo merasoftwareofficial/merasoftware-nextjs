@@ -232,6 +232,7 @@ export const PLACEHOLDERS: { token: string; label: string }[] = [
   { token: "{{graceDays}}", label: "Grace days" },
   { token: "{{progress}}", label: "Progress %" },
   { token: "{{remainingLimit}}", label: "Upload limit left" },
+  { token: "{{rejectionReason}}", label: "Rejection reason" },
   { token: "{{deactivationDays}}", label: "Deactivation days left" },
   { token: "{{deactivationDate}}", label: "Deactivation date" },
   { token: "{{invoiceLink}}", label: "Invoice link" },
