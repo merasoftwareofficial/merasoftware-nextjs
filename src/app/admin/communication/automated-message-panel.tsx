@@ -82,9 +82,95 @@ type TrailStage = {
   triggers: string[];
   onStartActions?: SystemActionItem[];
   instant: InstantBlockState;
+  reminders?: Reminder[];
   reminder: Reminder | null;
   migratedLegacy?: MigratedLegacyMeta;
 };
+
+function stageRemindersOf(stage: Pick<TrailStage, "reminders" | "reminder"> | null | undefined): Reminder[] {
+  if (!stage) return [];
+  if (Array.isArray(stage.reminders)) return stage.reminders;
+  return stage.reminder ? [stage.reminder] : [];
+}
+
+type SubStageEntry = {
+  stage: TrailStage;
+  code: string;
+  label: string;
+  siblingIndex: number;
+  siblingCount: number;
+};
+
+/**
+ * SSOT Stage Hierarchy Builder:
+ * - Main stages = Stage 1 (rootId 0) + independent trigger stages (`source !== "previous_timeout"`).
+ * - Sub-stages = `previous_timeout` stages grouped recursively under their owning main stage (`1.1`, `1.2`, `2.1`...).
+ * Used consistently by the form cards, left Outline sidebar, and "Target stage" dropdown.
+ */
+function buildStageHierarchy(stages: TrailStage[] = []): {
+  triggerStages: TrailStage[];
+  subStagesByRoot: Map<number, SubStageEntry[]>;
+  labelById: Map<number, string>;
+} {
+  const triggerStages = stages.filter(st => st.source !== "previous_timeout");
+  const timeoutStages = stages.filter(st => st.source === "previous_timeout");
+  const rootIdSet = new Set<number>([0, ...triggerStages.map(st => st.id)]);
+  const stageById = new Map<number, TrailStage>(stages.map(st => [st.id, st]));
+
+  const resolveRootId = (st: TrailStage): number => {
+    const visited = new Set<number>([st.id]);
+    let currParent = st.parentStageId ?? 0;
+    while (!rootIdSet.has(currParent)) {
+      if (visited.has(currParent)) return 0;
+      visited.add(currParent);
+      const parentObj = stageById.get(currParent);
+      if (!parentObj) return 0;
+      currParent = parentObj.parentStageId ?? 0;
+    }
+    return currParent;
+  };
+
+  const mainNumberByRoot = new Map<number, number>([[0, 1]]);
+  triggerStages.forEach((st, idx) => mainNumberByRoot.set(st.id, idx + 2));
+
+  const siblingsByParent = new Map<number, TrailStage[]>();
+  for (const st of timeoutStages) {
+    const pid = st.parentStageId ?? 0;
+    const list = siblingsByParent.get(pid) || [];
+    list.push(st);
+    siblingsByParent.set(pid, list);
+  }
+
+  const subStagesByRoot = new Map<number, SubStageEntry[]>();
+  const labelById = new Map<number, string>();
+  const buckets = new Map<number, TrailStage[]>();
+  for (const st of timeoutStages) {
+    const rId = resolveRootId(st);
+    const list = buckets.get(rId) || [];
+    list.push(st);
+    buckets.set(rId, list);
+  }
+
+  for (const [rId, list] of buckets.entries()) {
+    const mainNum = mainNumberByRoot.get(rId) ?? 1;
+    const entries: SubStageEntry[] = list.map((st, idx) => {
+      const code = `${mainNum}.${idx + 1}`;
+      const label = `Sub-stage ${code}`;
+      labelById.set(st.id, label);
+      const sibs = siblingsByParent.get(st.parentStageId ?? 0) || [st];
+      return {
+        stage: st,
+        code,
+        label,
+        siblingIndex: sibs.findIndex(item => item.id === st.id),
+        siblingCount: sibs.length,
+      };
+    });
+    subStagesByRoot.set(rId, entries);
+  }
+
+  return { triggerStages, subStagesByRoot, labelById };
+}
 
 type QuickSaveResult = { ok: boolean; message?: string };
 
@@ -201,12 +287,16 @@ const newReminder = (defaultStops: string[] = [], triggerKey?: string): Reminder
   };
 };
 
-const newTrailStage = (mode: "template" | "reminder", prefillTriggers: string[], defaultStops: string[] = []): TrailStage => ({
-  id: nextId++,
-  triggers: [...prefillTriggers],
-  instant: blankInstant(mode === "template" ? "client" : "off"),
-  reminder: mode === "reminder" ? newReminder(defaultStops, prefillTriggers[0]) : null,
-});
+const newTrailStage = (mode: "template" | "reminder", prefillTriggers: string[], defaultStops: string[] = []): TrailStage => {
+  const firstRem = mode === "reminder" ? newReminder(defaultStops, prefillTriggers[0]) : null;
+  return {
+    id: nextId++,
+    triggers: [...prefillTriggers],
+    instant: blankInstant(mode === "template" ? "client" : "off"),
+    reminders: firstRem ? [firstRem] : [],
+    reminder: firstRem,
+  };
+};
 
 const emptyForm = (): TrailForm => ({
   triggers: [],
@@ -392,6 +482,9 @@ function normalizeTrail(raw: unknown): TrailForm {
       const stageTriggers = Array.isArray(st.triggers) && st.triggers.length
         ? st.triggers.filter((k): k is string => typeof k === "string" && Boolean(k))
         : (typeof st.trigger === "string" && st.trigger ? [st.trigger] : []);
+      const stageRems = Array.isArray(st.reminders)
+        ? st.reminders.map(r => normalizeReminder(r, 0))
+        : (st.reminder ? [normalizeReminder(st.reminder, 0)] : []);
       return {
         id,
         source: st.source === "previous_timeout" ? "previous_timeout" : "trigger",
@@ -399,7 +492,8 @@ function normalizeTrail(raw: unknown): TrailForm {
         triggers: [...new Set(stageTriggers)],
         onStartActions: normalizeSystemActions(st.onStartActions),
         instant: normalizeInstant(st.instant),
-        reminder: st.reminder ? normalizeReminder(st.reminder, 0) : null,
+        reminders: stageRems,
+        reminder: stageRems[0] || null,
       };
     });
   if (stages.length === 0) {
@@ -544,15 +638,16 @@ function findRelatedTrails(form: TrailForm, trails: TrailForm[], byKey: Map<stri
     }
 
     t.stages.forEach((st, idx) => {
+      const stRems = stageRemindersOf(st);
       const stMatches = st.triggers.some(k => selected.has(k));
-      const stCustomRem = st.reminder?.startTrigger && st.reminder.startTrigger !== "__main__" && selected.has(st.reminder.startTrigger);
-      if (stMatches || stCustomRem) {
+      const stCustomRems = stRems.filter(rem => rem.startTrigger && rem.startTrigger !== "__main__" && selected.has(rem.startTrigger));
+      if (stMatches || stCustomRems.length > 0) {
         whereLabels.push(`Stage ${idx + 2}`);
         if (stMatches) {
           templateSummaries.push(...summarizeInstantNames(st.instant));
-          if (st.reminder && (!st.reminder.startTrigger || st.reminder.startTrigger === "__main__")) reminderCount += 1;
+          reminderCount += stRems.filter(rem => !rem.startTrigger || rem.startTrigger === "__main__").length;
         }
-        if (stCustomRem) reminderCount += 1;
+        reminderCount += stCustomRems.length;
       }
     });
 
@@ -616,11 +711,12 @@ function describeTriggerCoverage(
       }
       tRem += t.reminders.filter(rem => rem.startTrigger === key).length;
       for (const st of t.stages) {
+        const stRems = stageRemindersOf(st);
         if (st.triggers.includes(key)) {
           tTpl += countInstantTemplates(st.instant);
-          if (st.reminder && (!st.reminder.startTrigger || st.reminder.startTrigger === "__main__")) tRem += 1;
+          tRem += stRems.filter(rem => !rem.startTrigger || rem.startTrigger === "__main__").length;
         }
-        if (st.reminder?.startTrigger === key) tRem += 1;
+        tRem += stRems.filter(rem => rem.startTrigger === key).length;
       }
       if (tTpl === 0 && tRem === 0) continue;
 
@@ -671,14 +767,16 @@ function allTrailTriggerKeys(form: Pick<TrailForm, "triggers" | "reminders" | "s
   }
   for (const st of form.stages) {
     keys.push(...st.triggers);
-    if (st.reminder?.startTrigger && st.reminder.startTrigger !== "__main__") keys.push(st.reminder.startTrigger);
+    for (const rem of stageRemindersOf(st)) {
+      if (rem.startTrigger && rem.startTrigger !== "__main__") keys.push(rem.startTrigger);
+    }
   }
   return keys;
 }
 
 function countReminders(reminders: Reminder[], stages: TrailStage[] = []): number {
   const rootCount = reminders.length;
-  const stageCount = stages.reduce((sum, st) => sum + (st.reminder ? 1 : 0), 0);
+  const stageCount = stages.reduce((sum, st) => sum + stageRemindersOf(st).length, 0);
   return rootCount + stageCount;
 }
 
@@ -861,7 +959,7 @@ function collectVisibleBoxIds(form: TrailForm, focus: EditFocus): string[] {
     if (focus.stageIndex === 0) form.reminders.forEach(rem => pushReminder("s0", rem));
     else {
       const st = form.stages[focus.stageIndex - 1];
-      if (st?.reminder) pushReminder(`st${st.id}`, st.reminder);
+      if (st) stageRemindersOf(st).forEach(rem => pushReminder(`st${st.id}`, rem));
     }
     return ids;
   }
@@ -870,7 +968,7 @@ function collectVisibleBoxIds(form: TrailForm, focus: EditFocus): string[] {
   form.reminders.forEach(rem => pushReminder("s0", rem));
   for (const st of form.stages) {
     pushInstant(`st${st.id}`, st.instant);
-    if (st.reminder) pushReminder(`st${st.id}`, st.reminder);
+    stageRemindersOf(st).forEach(rem => pushReminder(`st${st.id}`, rem));
   }
   return ids;
 }
@@ -1076,15 +1174,15 @@ function prepareTrailForSave(form: TrailForm, byKey: Map<string, WorkItem>, cata
     const stInstant = cleanInstantForSave(st.instant);
     const stSubErr = checkInstantSubjects(stInstant, `Stage ${stageNum}`, `st${st.id}`);
     if (stSubErr) return { trail: form, error: stSubErr.error, errorBoxId: stSubErr.errorBoxId };
-    let stReminder: Reminder | null = null;
-    if (st.reminder) {
-      const effTriggers = st.reminder.startTrigger !== "__main__" ? [st.reminder.startTrigger] : effStageTriggers;
-      const res = cleanSingleReminder(st.reminder, effTriggers, `Stage ${stageNum}`, `st${st.id}`, byKey, catalogConditions);
+    const stReminders: Reminder[] = [];
+    for (const rem of stageRemindersOf(st)) {
+      const effTriggers = rem.startTrigger !== "__main__" ? [rem.startTrigger] : effStageTriggers;
+      const res = cleanSingleReminder(rem, effTriggers, `Stage ${stageNum}`, `st${st.id}`, byKey, catalogConditions);
       if (res.error || !res.reminder) return { trail: form, error: res.error || "Invalid reminder.", errorBoxId: res.errorBoxId };
-      stReminder = res.reminder;
+      stReminders.push(res.reminder);
     }
     const cleanStartActions = normalizeSystemActions(st.onStartActions);
-    if (stInstant.audience === "off" && !stReminder && cleanStartActions.length === 0) {
+    if (stInstant.audience === "off" && stReminders.length === 0 && cleanStartActions.length === 0) {
       return { trail: form, error: `Stage ${stageNum} (${isTimeoutStage ? "After timeout" : triggersLabel(effStageTriggers, byKey)}) is empty — write a Template, add a Reminder, select a Start Action, or remove Stage ${stageNum}.` };
     }
     cleanStages.push({
@@ -1094,7 +1192,8 @@ function prepareTrailForSave(form: TrailForm, byKey: Map<string, WorkItem>, cata
       triggers: effStageTriggers,
       onStartActions: cleanStartActions,
       instant: stInstant,
-      reminder: stReminder,
+      reminders: stReminders,
+      reminder: stReminders[0] || null,
     });
   }
 
@@ -1130,9 +1229,9 @@ function buildFlowTokens(form: TrailForm, byKey: Map<string, WorkItem>): string[
   form.stages.forEach((st, idx) => {
     const label = triggersLabel(st.triggers, byKey) || `Stage ${idx + 2}`;
     if (st.instant.audience !== "off") out.push(`${label}: Instant`);
-    if (st.reminder) {
+    for (const rem of stageRemindersOf(st)) {
       out.push(`${label}: Reminder`);
-      if (st.reminder.stopOn.length) out.push(`Stop: ${triggersLabel(st.reminder.stopOn, byKey)}`);
+      if (rem.stopOn.length) out.push(`Stop: ${triggersLabel(rem.stopOn, byKey)}`);
     }
   });
   return out;
@@ -2877,13 +2976,16 @@ function ReminderCard({
                       ariaLabel="Target timeout stage"
                       value={timeoutCfg.nextStageId !== null && timeoutCfg.nextStageId !== undefined ? String(timeoutCfg.nextStageId) : ""}
                       onChange={value => setTimeoutCfg({ nextStageId: value ? Number(value) : null })}
-                      options={[
-                        { value: "", label: "Select linked stage…" },
-                        ...timeoutStages.map(st => {
-                          const idxPos = (currentStages || []).findIndex(item => item.id === st.id);
-                          return { value: String(st.id), label: `Stage ${idxPos >= 0 ? idxPos + 2 : st.id} (After timeout)` };
-                        }),
-                      ]}
+                      options={(() => {
+                        const { labelById } = buildStageHierarchy(currentStages || []);
+                        return [
+                          { value: "", label: "Select linked sub-stage…" },
+                          ...timeoutStages.map(st => ({
+                            value: String(st.id),
+                            label: `${labelById.get(st.id) || `Sub-stage ${st.id}`} (After timeout)`,
+                          })),
+                        ];
+                      })()}
                     />
                     {onCreateTimeoutStage && (currentStages?.length || 0) < MAX_CHAIN_DEPTH && (
                       <button
@@ -3536,26 +3638,25 @@ function FormDialog({
   }
 
   function changeStageTriggers(stage: TrailStage, nextTriggers: string[]) {
-    let nextReminder = stage.reminder;
-    if (nextReminder && nextReminder.startTrigger === "__main__") {
-      const rem = nextReminder;
-      const nextWorks = nextTriggers.map(k => byKey.get(k));
-      const liveNext = getApplicableConditions(nextWorks, catalogConditions, "reminder");
-      const nextAllowed = liveNext.map(c => c.key);
-      const nextBaseDates = getApplicableBaseDates(nextWorks);
-      const preferredBase = nextBaseDates[0]?.id || "trigger_date";
+    const nextWorks = nextTriggers.map(k => byKey.get(k));
+    const liveNext = getApplicableConditions(nextWorks, catalogConditions, "reminder");
+    const nextAllowed = liveNext.map(c => c.key);
+    const nextBaseDates = getApplicableBaseDates(nextWorks);
+    const preferredBase = nextBaseDates[0]?.id || "trigger_date";
+    const nextReminders = stageRemindersOf(stage).map(rem => {
+      if (rem.startTrigger !== "__main__") return rem;
       const nextBase: BaseDate = !nextBaseDates.some(d => d.id === rem.countDaysFrom)
         ? preferredBase
         : (rem.countDaysFrom === "trigger_date" && preferredBase !== "trigger_date" ? preferredBase : rem.countDaysFrom);
-      nextReminder = {
+      return {
         ...rem,
         countDaysFrom: nextBase,
         repeatMode: nextBase === "trigger_date" && rem.repeatMode === "until_due" ? "off" : rem.repeatMode,
         condition: nextAllowed.includes(rem.condition) ? rem.condition : "any",
         stopOn: rem.stopOn.filter(k => !nextTriggers.includes(k)),
       };
-    }
-    updateStage(stage.id, { triggers: nextTriggers, reminder: nextReminder, migratedLegacy: undefined });
+    });
+    updateStage(stage.id, { triggers: nextTriggers, reminders: nextReminders, reminder: nextReminders[0] || null, migratedLegacy: undefined });
   }
 
   function applyStageLegacyPull(stageId: number, payload: LegacyPullPayload) {
@@ -3575,25 +3676,11 @@ function FormDialog({
     else if (hasClient) nextAudience = (nextAudience === "admin" || nextAudience === "both") ? "both" : "client";
     else if (hasAdmin) nextAudience = (nextAudience === "client" || nextAudience === "both") ? "both" : "admin";
 
-    let nextReminder = stage.reminder;
+    const existingRems = stageRemindersOf(stage);
     const pulledRems = Array.isArray(payload.reminders) && payload.reminders.length > 0
       ? payload.reminders.map(r => normalizeReminder(r, 0))
       : [];
-    if (!nextReminder && pulledRems.length > 0) {
-      let mergedRem = pulledRems[0];
-      if (pulledRems.length > 1) {
-        const other = pulledRems.find(r => r.audience !== mergedRem.audience);
-        if (other && mergedRem.audience !== "both" && other.audience !== "both") {
-          mergedRem = {
-            ...mergedRem,
-            audience: "both",
-            clientSteps: mergedRem.audience === "client" ? mergedRem.clientSteps : other.clientSteps,
-            adminSteps: mergedRem.audience === "admin" ? mergedRem.adminSteps : other.adminSteps,
-          };
-        }
-      }
-      nextReminder = mergedRem;
-    }
+    const nextReminders = existingRems.length === 0 && pulledRems.length > 0 ? pulledRems : existingRems;
 
     const nextMeta = mergeLegacyMeta([
       stage.migratedLegacy,
@@ -3606,13 +3693,14 @@ function FormDialog({
 
     updateStage(stageId, {
       instant: { audience: nextAudience, client: nextClient, admin: nextAdmin },
-      reminder: nextReminder,
+      reminders: nextReminders,
+      reminder: nextReminders[0] || null,
       migratedLegacy: nextMeta,
     });
     setStagePullSeq(curr => ({ ...curr, [stageId]: (curr[stageId] || 0) + 1 }));
     if (hasClient) accordion.openOnly(`st${stageId}-tpl-client`);
     else if (hasAdmin) accordion.openOnly(`st${stageId}-tpl-admin`);
-    else if (nextReminder) accordion.openOnly(`st${stageId}-r${nextReminder.id}-client-0`);
+    else if (nextReminders[0]) accordion.openOnly(`st${stageId}-r${nextReminders[0].id}-client-0`);
   }
 
   function flashStatus(labelText: string) {
@@ -3745,6 +3833,7 @@ function FormDialog({
       triggers: [...parentTriggers],
       onStartActions: [],
       instant: blankInstant("client"),
+      reminders: [rem],
       reminder: rem,
     };
     set({ stages: [...form.stages, created] });
@@ -3752,16 +3841,101 @@ function FormDialog({
     return newId;
   }
 
+  function makeStagePrimary(stageId: number) {
+    const idx = form.stages.findIndex(st => st.id === stageId);
+    if (idx < 0) return;
+    const target = form.stages[idx];
+    if (target.source === "previous_timeout") return;
+    const demotedRoot: TrailStage = {
+      id: target.id,
+      source: "trigger",
+      parentStageId: 0,
+      triggers: [...form.triggers],
+      onStartActions: [],
+      instant: form.instant,
+      reminders: [...form.reminders],
+      reminder: form.reminders[0] || null,
+      migratedLegacy: form.migratedLegacy,
+    };
+    const nextStages = form.stages.map((st, i) => {
+      if (i === idx) return demotedRoot;
+      if (st.source === "previous_timeout") {
+        if ((st.parentStageId ?? 0) === 0) return { ...st, parentStageId: target.id };
+        if (st.parentStageId === target.id) return { ...st, parentStageId: 0 };
+      }
+      return st;
+    });
+    const promotedRems = stageRemindersOf(target);
+    set({
+      triggers: [...target.triggers],
+      instant: target.instant,
+      reminders: [...promotedRems],
+      migratedLegacy: target.migratedLegacy,
+      stages: nextStages,
+    });
+    setPullSeq(n => n + 1);
+  }
+
+  function moveStage(stageId: number, dir: -1 | 1) {
+    const triggerStages = form.stages.filter(st => st.source !== "previous_timeout");
+    const tIdx = triggerStages.findIndex(st => st.id === stageId);
+    if (tIdx < 0) return;
+    if (dir === -1 && tIdx === 0) {
+      makeStagePrimary(stageId);
+      return;
+    }
+    const targetTrigger = triggerStages[tIdx + dir];
+    if (!targetTrigger) return;
+    const idxA = form.stages.findIndex(st => st.id === stageId);
+    const idxB = form.stages.findIndex(st => st.id === targetTrigger.id);
+    if (idxA < 0 || idxB < 0) return;
+    const nextStages = [...form.stages];
+    nextStages[idxA] = form.stages[idxB];
+    nextStages[idxB] = form.stages[idxA];
+    set({ stages: nextStages });
+  }
+
+  function moveSubStage(subStageId: number, dir: -1 | 1) {
+    const sub = form.stages.find(st => st.id === subStageId && st.source === "previous_timeout");
+    if (!sub) return;
+    const pid = sub.parentStageId ?? 0;
+    const siblings = form.stages.filter(st => st.source === "previous_timeout" && (st.parentStageId ?? 0) === pid);
+    const sIdx = siblings.findIndex(st => st.id === subStageId);
+    const neighbor = siblings[sIdx + dir];
+    if (!neighbor) return;
+    const idxA = form.stages.findIndex(st => st.id === subStageId);
+    const idxB = form.stages.findIndex(st => st.id === neighbor.id);
+    if (idxA < 0 || idxB < 0) return;
+    const nextStages = [...form.stages];
+    nextStages[idxA] = form.stages[idxB];
+    nextStages[idxB] = form.stages[idxA];
+    set({ stages: nextStages });
+  }
+
   function removeStage(stageId: number) {
+    const removeIds = new Set<number>([stageId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const st of form.stages) {
+        if (st.source === "previous_timeout" && !removeIds.has(st.id) && removeIds.has(st.parentStageId ?? 0)) {
+          removeIds.add(st.id);
+          added = true;
+        }
+      }
+    }
     const clearDangling = (r: Reminder): Reminder => (
-      r.onTimeout?.nextStageId === stageId
+      r.onTimeout?.nextStageId !== null && r.onTimeout?.nextStageId !== undefined && removeIds.has(r.onTimeout.nextStageId)
         ? { ...r, onTimeout: { ...r.onTimeout, nextStageId: null } }
         : r
     );
     const nextReminders = form.reminders.map(clearDangling);
     const nextStages = form.stages
-      .filter(st => st.id !== stageId)
-      .map(st => (st.reminder ? { ...st, reminder: clearDangling(st.reminder) } : st));
+      .filter(st => !removeIds.has(st.id))
+      .map(st => {
+        const cleaned = stageRemindersOf(st).map(clearDangling);
+        return { ...st, reminders: cleaned, reminder: cleaned[0] || null };
+      });
     const stillSupportsScope = supportsScopeFor({ ...form, reminders: nextReminders, stages: nextStages });
     set({
       reminders: nextReminders,
@@ -3929,55 +4103,58 @@ function FormDialog({
               </div>
             </div>
 
-            {[
-              {
-                prefix: "s0",
-                num: 2,
-                title: "Stage 1",
-                sub: rootTrigLabel ? rootTrigLabel.split("(")[0].trim() : "Primary stage",
-                instant: form.instant,
-                rem: form.reminders[0] || null,
-              },
-              ...form.stages.map((stage, idx) => {
-                const lbl = triggersLabel(stage.triggers, byKey);
-                return {
-                  prefix: `st${stage.id}`,
-                  num: idx + 3,
-                  title: `Stage ${idx + 2}`,
-                  sub: stage.source === "previous_timeout"
-                    ? "After timeout"
-                    : (lbl ? lbl.split("(")[0].trim() : "Follow-up stage"),
-                  instant: stage.instant,
-                  rem: stage.reminder,
-                };
-              }),
-            ].map(item => {
-              const stageActive = activeOutline === item.prefix || activeOutline.startsWith(`${item.prefix}-`);
-              const folded = Boolean(collapsedOutline[item.prefix]);
-              const showInstClient = item.instant.audience === "client" || item.instant.audience === "both";
-              const showInstAdmin = item.instant.audience === "admin" || item.instant.audience === "both";
-              const showRemClient = Boolean(item.rem && (item.rem.audience === "client" || item.rem.audience === "both"));
-              const showRemAdmin = Boolean(item.rem && (item.rem.audience === "admin" || item.rem.audience === "both"));
+            {(() => {
+              const { triggerStages, subStagesByRoot } = buildStageHierarchy(form.stages);
+              return [
+                {
+                  rootId: 0,
+                  prefix: "s0",
+                  num: 2,
+                  title: "Stage 1",
+                  sub: rootTrigLabel ? rootTrigLabel.split("(")[0].trim() : "Primary stage",
+                  instant: form.instant,
+                  rem: form.reminders[0] || null,
+                },
+                ...triggerStages.map((stage, idx) => {
+                  const lbl = triggersLabel(stage.triggers, byKey);
+                  return {
+                    rootId: stage.id,
+                    prefix: `st${stage.id}`,
+                    num: idx + 3,
+                    title: `Stage ${idx + 2}`,
+                    sub: lbl ? lbl.split("(")[0].trim() : "Follow-up stage",
+                    instant: stage.instant,
+                    rem: stageRemindersOf(stage)[0] || null,
+                  };
+                }),
+              ].map(item => {
+                const subItems = subStagesByRoot.get(item.rootId) || [];
+                const stageActive = activeOutline === item.prefix || activeOutline.startsWith(`${item.prefix}-`);
+                const folded = Boolean(collapsedOutline[item.prefix]);
+                const showInstClient = item.instant.audience === "client" || item.instant.audience === "both";
+                const showInstAdmin = item.instant.audience === "admin" || item.instant.audience === "both";
+                const showRemClient = Boolean(item.rem && (item.rem.audience === "client" || item.rem.audience === "both"));
+                const showRemAdmin = Boolean(item.rem && (item.rem.audience === "admin" || item.rem.audience === "both"));
 
-              return (
-                <div key={item.prefix}>
-                  <div className={s.outlineConnector} aria-hidden="true" />
-                  <div className={s.outlineCard} data-active={stageActive}>
-                    <div className={s.outlineCardHead}>
-                      <button
-                        type="button"
-                        className={s.outlineCardBtn}
-                        onClick={() => jumpToOutline(item.prefix)}
-                      >
-                        <span className={s.outlineNum}>{item.num}</span>
-                        <span className={s.outlineText}>
-                          <span className={s.outlineTitle}>{item.title}</span>
-                          <span className={s.outlineSub}>{item.sub}</span>
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className={s.outlineFoldBtn}
+                return (
+                  <div key={item.prefix}>
+                    <div className={s.outlineConnector} aria-hidden="true" />
+                    <div className={s.outlineCard} data-active={stageActive}>
+                      <div className={s.outlineCardHead}>
+                        <button
+                          type="button"
+                          className={s.outlineCardBtn}
+                          onClick={() => jumpToOutline(item.prefix)}
+                        >
+                          <span className={s.outlineNum}>{item.num}</span>
+                          <span className={s.outlineText}>
+                            <span className={s.outlineTitle}>{item.title}</span>
+                            <span className={s.outlineSub}>{item.sub}</span>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className={s.outlineFoldBtn}
                         aria-label={folded ? `Expand ${item.title} outline` : `Collapse ${item.title} outline`}
                         onClick={() => toggleOutlineFold(item.prefix)}
                       >
@@ -4053,9 +4230,30 @@ function FormDialog({
                       </div>
                     )}
                   </div>
+                  {subItems.length > 0 && (
+                    <div className={s.outlineSubList}>
+                      {subItems.map(sub => {
+                        const subPrefix = `st${sub.stage.id}`;
+                        const subActive = activeOutline === subPrefix || activeOutline.startsWith(`${subPrefix}-`);
+                        return (
+                          <button
+                            key={sub.stage.id}
+                            type="button"
+                            className={s.outlineSubBtn}
+                            data-active={subActive}
+                            onClick={() => jumpToOutline(subPrefix)}
+                          >
+                            <span>↳ {sub.label}</span>
+                            <span style={{ opacity: 0.7 }}>Timeout</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
-            })}
+            });
+            })()}
           </aside>
         )}
 
@@ -4105,7 +4303,7 @@ function FormDialog({
             {(() => {
               const stageRems = focusStageIdx === 0
                 ? form.reminders
-                : (focusStageObj?.reminder ? [focusStageObj.reminder] : []);
+                : stageRemindersOf(focusStageObj);
               return (
                 <div style={{ display: "grid", gap: "10px" }}>
                   {stageRems.map((rem, idx) => (
@@ -4128,14 +4326,16 @@ function FormDialog({
                         if (focusStageIdx === 0) {
                           updateRootReminders(form.reminders.map(item => item.id === rem.id ? next : item));
                         } else if (focusStageObj) {
-                          updateStage(focusStageObj.id, { reminder: next });
+                          const updated = stageRemindersOf(focusStageObj).map(item => item.id === rem.id ? next : item);
+                          updateStage(focusStageObj.id, { reminders: updated, reminder: updated[0] || null });
                         }
                       }}
                       onRemove={() => {
                         if (focusStageIdx === 0) {
                           updateRootReminders(form.reminders.filter(item => item.id !== rem.id));
                         } else if (focusStageObj) {
-                          updateStage(focusStageObj.id, { reminder: null });
+                          const updated = stageRemindersOf(focusStageObj).filter(item => item.id !== rem.id);
+                          updateStage(focusStageObj.id, { reminders: updated, reminder: updated[0] || null });
                         }
                       }}
                     />
@@ -4357,132 +4557,251 @@ function FormDialog({
           )}
         </section>
 
-        {/* CARD 2: Stage 1 (Template + Reminder) */}
-        <section className={s.card} data-outline-section="s0">
-          <div className={s.cardHead}>
-            <div className={s.cardTitle}>
-              <span className={s.stepNum}>2</span>
-              <h3>Stage 1 — Messages &amp; reminder</h3>
-            </div>
-            <span className={s.cardSub}>{rootTrigLabel ? `On: ${rootTrigLabel}` : "Waiting for trigger…"}</span>
-          </div>
-
-          <TrailStageBlock
-            key={`root-${pullSeq}`}
-            stagePrefix="s0"
-            accordion={accordion}
-            stageTriggers={form.triggers}
-            stageTriggersLabel={rootTrigLabel}
-            depth={0}
-            instant={form.instant}
-            adminActionControl={form.adminActionControl || (form.control === "review" ? "review" : "auto")}
-            userActionControl={form.userActionControl || (form.control === "review" ? "review" : "auto")}
-            saving={saving}
-            syncSnapSeq={syncSnapSeq}
-            stageLegacyPulled={Boolean(form.migratedLegacy)}
-            onQuickSaveAudience={quickSaveRootAudience}
-            onChangeAdminControl={adminActionControl => set({ adminActionControl })}
-            onChangeUserControl={userActionControl => set({ userActionControl })}
-            reminders={form.reminders}
-            folders={folders}
-            byKey={byKey}
-            triggerBadges={triggerBadges}
-            stageId={0}
-            catalogConditions={catalogConditions}
-            catalogActions={catalogActions}
-            existingTrails={existingTrails}
-            currentTrailId={form._id}
-            currentStages={form.stages}
-            onCreateTimeoutStage={createTimeoutStage}
-            onChangeInstant={instant => set({ instant })}
-            onChangeReminders={updateRootReminders}
-          />
-        </section>
-
-        {/* CARD 3..N: Linear Follow-up Stages */}
-        {form.stages.map((stage, idx) => {
-          const stageNum = idx + 3;
-          const isTimeoutStage = stage.source === "previous_timeout";
-          const stageLabel = triggersLabel(stage.triggers, byKey);
-          const stageWorks = stage.triggers.map(k => byKey.get(k));
-          const stageStartActionsAvail = getApplicableSystemActions(stageWorks, catalogActions, "stage_start");
-          const stageDupWarn = isTimeoutStage
-            ? []
-            : describeTriggerCoverage(
-                stage.triggers,
-                existingTrails,
-                form._id,
-                [],
-                byKey,
-              ).filter(c => c.activeCount > 0);
-          return (
-            <div key={stage.id} data-outline-section={`st${stage.id}`} style={{ display: "grid", gap: "14px" }}>
-              <div className={s.sectionDivider} role="separator" aria-label={`Start of Stage ${idx + 2}`}>
-                <span>
-                  Stage {idx + 2}{isTimeoutStage ? " — After previous stage timeout" : (stageLabel ? ` — ${stageLabel}` : "")}
-                </span>
-              </div>
-              <section className={s.card} data-stage="followup">
-                <div className={s.cardHead}>
-                  <div className={s.cardTitle}>
-                    <span className={s.stepNum}>{stageNum}</span>
-                    <h3>
-                      Stage {idx + 2}{isTimeoutStage ? " — After timeout (Grace / Follow-up)" : (stageLabel ? ` — On “${stageLabel}”` : "")}
-                    </h3>
+        {(() => {
+          const { triggerStages, subStagesByRoot } = buildStageHierarchy(form.stages);
+          const renderSubStages = (rootId: number) => {
+            const subs = subStagesByRoot.get(rootId) || [];
+            if (!subs.length) return null;
+            return subs.map(sub => {
+              const st = sub.stage;
+              const subWorks = st.triggers.map(k => byKey.get(k));
+              const subStartActionsAvail = getApplicableSystemActions(subWorks, catalogActions, "stage_start");
+              return (
+                <div key={st.id} data-outline-section={`st${st.id}`} className={s.subStageSection}>
+                  <div className={s.subStageHead}>
+                    <div className={s.subStageTitleWrap}>
+                      <span className={s.subStageTitle}>↳ {sub.label}</span>
+                      <span className={s.subStageSub}>After timeout (Grace / Follow-up)</span>
+                    </div>
+                    <div className={s.subStageActions}>
+                      {sub.siblingCount > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            className={s.ghostBtn}
+                            title="Move sub-stage up"
+                            disabled={sub.siblingIndex <= 0}
+                            onClick={() => moveSubStage(st.id, -1)}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            className={s.ghostBtn}
+                            title="Move sub-stage down"
+                            disabled={sub.siblingIndex >= sub.siblingCount - 1}
+                            onClick={() => moveSubStage(st.id, 1)}
+                          >
+                            ↓
+                          </button>
+                        </>
+                      )}
+                      <button type="button" className={s.miniDangerBtn} onClick={() => removeStage(st.id)}>Remove</button>
+                    </div>
                   </div>
-                  <button type="button" className={s.miniDangerBtn} onClick={() => removeStage(stage.id)}>Remove stage</button>
-                </div>
 
-                {isTimeoutStage && (
                   <div className={s.stageStartBox}>
                     <div className={s.stageStartHead}>
-                      <strong>On Stage {idx + 2} Start — System Action (Optional)</strong>
-                      <span className={s.stackHint}>Runs automatically the moment this stage begins (e.g. Start Deactivation Countdown)</span>
+                      <strong>On {sub.label} Start — System Action (Optional)</strong>
+                      <span className={s.stackHint}>Runs automatically the moment this sub-stage begins (e.g. Start Deactivation Countdown)</span>
                     </div>
                     <SystemActionsEditor
-                      actions={stage.onStartActions || []}
-                      availableActions={stageStartActionsAvail}
+                      actions={st.onStartActions || []}
+                      availableActions={subStartActionsAvail}
                       emptyLabel="+ Add start action (e.g. Plan Deactivation Countdown)…"
-                      onChange={onStartActions => updateStage(stage.id, { onStartActions })}
+                      onChange={onStartActions => updateStage(st.id, { onStartActions })}
                     />
                   </div>
-                )}
+
+                  <TrailStageBlock
+                    key={`st-${st.id}-${pullSeq}-${stagePullSeq[st.id] || 0}`}
+                    stagePrefix={`st${st.id}`}
+                    stageId={st.id}
+                    accordion={accordion}
+                    stageTriggers={st.triggers}
+                    stageTriggersLabel={triggersLabel(st.triggers, byKey)}
+                    depth={1}
+                    showTriggerSelect={false}
+                    instant={st.instant}
+                    saving={saving}
+                    legacyRefreshSeq={legacyRefreshSeq}
+                    syncSnapSeq={syncSnapSeq}
+                    stageLegacyPulled={Boolean(st.migratedLegacy)}
+                    onApplyStageLegacy={payload => applyStageLegacyPull(st.id, payload)}
+                    onQuickSaveAudience={(who, nextMsg) => quickSaveStageAudience(st.id, who, nextMsg)}
+                    reminders={stageRemindersOf(st)}
+                    folders={folders}
+                    byKey={byKey}
+                    catalogConditions={catalogConditions}
+                    catalogActions={catalogActions}
+                    triggerBadges={triggerBadges}
+                    existingTrails={existingTrails}
+                    currentTrailId={form._id}
+                    currentStages={form.stages}
+                    onCreateTimeoutStage={createTimeoutStage}
+                    onChangeTriggers={next => changeStageTriggers(st, next)}
+                    onChangeInstant={instant => updateStage(st.id, { instant })}
+                    onChangeReminders={rems => updateStage(st.id, { reminders: rems, reminder: rems[0] || null })}
+                  />
+                </div>
+              );
+            });
+          };
+
+          return (
+            <>
+              {/* CARD 2: Stage 1 (Template + Reminder + nested timeout sub-stages) */}
+              <section className={s.card} data-outline-section="s0">
+                <div className={s.cardHead}>
+                  <div className={s.cardTitle}>
+                    <span className={s.stepNum}>2</span>
+                    <h3>Stage 1 — Messages &amp; reminder</h3>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <span className={s.cardSub}>{rootTrigLabel ? `On: ${rootTrigLabel}` : "Waiting for trigger…"}</span>
+                    {triggerStages.length > 0 && (
+                      <button
+                        type="button"
+                        className={s.ghostBtn}
+                        title="Swap Stage 1 with Stage 2"
+                        onClick={() => makeStagePrimary(triggerStages[0].id)}
+                      >
+                        ↓ Move down
+                      </button>
+                    )}
+                  </div>
+                </div>
 
                 <TrailStageBlock
-                  key={`st-${stage.id}-${pullSeq}-${stagePullSeq[stage.id] || 0}`}
-                  stagePrefix={`st${stage.id}`}
-                  stageId={stage.id}
+                  key={`root-${pullSeq}`}
+                  stagePrefix="s0"
                   accordion={accordion}
-                  stageTriggers={stage.triggers}
-                  stageTriggersLabel={stageLabel}
-                  depth={idx + 1}
-                  showTriggerSelect={!isTimeoutStage}
-                  instant={stage.instant}
+                  stageTriggers={form.triggers}
+                  stageTriggersLabel={rootTrigLabel}
+                  depth={0}
+                  instant={form.instant}
+                  adminActionControl={form.adminActionControl || (form.control === "review" ? "review" : "auto")}
+                  userActionControl={form.userActionControl || (form.control === "review" ? "review" : "auto")}
                   saving={saving}
-                  legacyRefreshSeq={legacyRefreshSeq}
                   syncSnapSeq={syncSnapSeq}
-                  stageLegacyPulled={Boolean(stage.migratedLegacy)}
-                  onApplyStageLegacy={payload => applyStageLegacyPull(stage.id, payload)}
-                  onQuickSaveAudience={(who, nextMsg) => quickSaveStageAudience(stage.id, who, nextMsg)}
-                  reminders={stage.reminder ? [stage.reminder] : []}
+                  stageLegacyPulled={Boolean(form.migratedLegacy)}
+                  onQuickSaveAudience={quickSaveRootAudience}
+                  onChangeAdminControl={adminActionControl => set({ adminActionControl })}
+                  onChangeUserControl={userActionControl => set({ userActionControl })}
+                  reminders={form.reminders}
                   folders={folders}
                   byKey={byKey}
+                  triggerBadges={triggerBadges}
+                  stageId={0}
                   catalogConditions={catalogConditions}
                   catalogActions={catalogActions}
-                  triggerBadges={triggerBadges}
                   existingTrails={existingTrails}
                   currentTrailId={form._id}
                   currentStages={form.stages}
-                  duplicateWarningItems={stageDupWarn}
                   onCreateTimeoutStage={createTimeoutStage}
-                  onChangeTriggers={next => changeStageTriggers(stage, next)}
-                  onChangeInstant={instant => updateStage(stage.id, { instant })}
-                  onChangeReminders={rems => updateStage(stage.id, { reminder: rems[0] || null })}
+                  onChangeInstant={instant => set({ instant })}
+                  onChangeReminders={updateRootReminders}
                 />
+
+                {renderSubStages(0)}
               </section>
-            </div>
+
+              {/* CARD 3..N: Independent Trigger Stages (each with its own nested timeout sub-stages) */}
+              {triggerStages.map((stage, idx) => {
+                const stageNum = idx + 3;
+                const stageLabel = triggersLabel(stage.triggers, byKey);
+                const stageDupWarn = describeTriggerCoverage(
+                  stage.triggers,
+                  existingTrails,
+                  form._id,
+                  [],
+                  byKey,
+                ).filter(c => c.activeCount > 0);
+                return (
+                  <div key={stage.id} data-outline-section={`st${stage.id}`} style={{ display: "grid", gap: "14px" }}>
+                    <div className={s.sectionDivider} role="separator" aria-label={`Start of Stage ${idx + 2}`}>
+                      <span>
+                        Stage {idx + 2}{stageLabel ? ` — ${stageLabel}` : ""}
+                      </span>
+                    </div>
+                    <section className={s.card} data-stage="followup">
+                      <div className={s.cardHead}>
+                        <div className={s.cardTitle}>
+                          <span className={s.stepNum}>{stageNum}</span>
+                          <h3>
+                            Stage {idx + 2}{stageLabel ? ` — On “${stageLabel}”` : ""}
+                          </h3>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className={s.ghostBtn}
+                            title="Promote this stage to Stage 1 (Primary)"
+                            onClick={() => makeStagePrimary(stage.id)}
+                          >
+                            Make Stage 1
+                          </button>
+                          <button
+                            type="button"
+                            className={s.ghostBtn}
+                            title="Move stage up"
+                            onClick={() => moveStage(stage.id, -1)}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            className={s.ghostBtn}
+                            title="Move stage down"
+                            disabled={idx === triggerStages.length - 1}
+                            onClick={() => moveStage(stage.id, 1)}
+                          >
+                            ↓
+                          </button>
+                          <button type="button" className={s.miniDangerBtn} onClick={() => removeStage(stage.id)}>Remove stage</button>
+                        </div>
+                      </div>
+
+                      <TrailStageBlock
+                        key={`st-${stage.id}-${pullSeq}-${stagePullSeq[stage.id] || 0}`}
+                        stagePrefix={`st${stage.id}`}
+                        stageId={stage.id}
+                        accordion={accordion}
+                        stageTriggers={stage.triggers}
+                        stageTriggersLabel={stageLabel}
+                        depth={idx + 1}
+                        showTriggerSelect={true}
+                        instant={stage.instant}
+                        saving={saving}
+                        legacyRefreshSeq={legacyRefreshSeq}
+                        syncSnapSeq={syncSnapSeq}
+                        stageLegacyPulled={Boolean(stage.migratedLegacy)}
+                        onApplyStageLegacy={payload => applyStageLegacyPull(stage.id, payload)}
+                        onQuickSaveAudience={(who, nextMsg) => quickSaveStageAudience(stage.id, who, nextMsg)}
+                        reminders={stageRemindersOf(stage)}
+                        folders={folders}
+                        byKey={byKey}
+                        catalogConditions={catalogConditions}
+                        catalogActions={catalogActions}
+                        triggerBadges={triggerBadges}
+                        existingTrails={existingTrails}
+                        currentTrailId={form._id}
+                        currentStages={form.stages}
+                        duplicateWarningItems={stageDupWarn}
+                        onCreateTimeoutStage={createTimeoutStage}
+                        onChangeTriggers={next => changeStageTriggers(stage, next)}
+                        onChangeInstant={instant => updateStage(stage.id, { instant })}
+                        onChangeReminders={rems => updateStage(stage.id, { reminders: rems, reminder: rems[0] || null })}
+                      />
+
+                      {renderSubStages(stage.id)}
+                    </section>
+                  </div>
+                );
+              })}
+            </>
           );
-        })}
+        })()}
 
         {/* Bottom "+ Continue trail" Bar (fixed slot when under max depth) */}
         {form.stages.length < MAX_CHAIN_DEPTH && (
@@ -4691,8 +5010,8 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
         if (hasInstantContent(st.instant)) {
           for (const k of st.triggers) mark(k, "hasTemplate");
         }
-        if (st.reminder) {
-          const eff = st.reminder.startTrigger && st.reminder.startTrigger !== "__main__" ? [st.reminder.startTrigger] : st.triggers;
+        for (const rem of stageRemindersOf(st)) {
+          const eff = rem.startTrigger && rem.startTrigger !== "__main__" ? [rem.startTrigger] : st.triggers;
           for (const k of eff) mark(k, "hasReminder");
         }
       }
@@ -4785,7 +5104,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
       };
       trail.reminders.forEach((rem, idx) => pushRem(rem, trail.triggers, 1, idx));
       trail.stages.forEach((st, idx) => {
-        if (st.reminder) pushRem(st.reminder, st.triggers, idx + 2, 0);
+        stageRemindersOf(st).forEach((rem, rIdx) => pushRem(rem, st.triggers, idx + 2, rIdx));
       });
     }
     return out;
@@ -4820,7 +5139,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
       const matchesRem = (rem: Reminder) => rem.audience === filterAudience || rem.audience === "both";
       const ok = matchesInstant(trail.instant)
         || trail.reminders.some(matchesRem)
-        || trail.stages.some(st => matchesInstant(st.instant) || (st.reminder ? matchesRem(st.reminder) : false));
+        || trail.stages.some(st => matchesInstant(st.instant) || stageRemindersOf(st).some(matchesRem));
       if (!ok) return false;
     }
     if (filterChannel) {
@@ -4832,7 +5151,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
         || ((rem.audience === "admin" || rem.audience === "both") && rem.adminSteps.some(st => st.channel === filterChannel));
       const ok = hasInstCh(trail.instant)
         || trail.reminders.some(hasRemCh)
-        || trail.stages.some(st => hasInstCh(st.instant) || (st.reminder ? hasRemCh(st.reminder) : false));
+        || trail.stages.some(st => hasInstCh(st.instant) || stageRemindersOf(st).some(hasRemCh));
       if (!ok) return false;
     }
     return true;
