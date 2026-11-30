@@ -34,7 +34,15 @@ type TimingSlot = { amount: number; unit: Unit; pos: TimingPos };
 type MessageStep = TimingSlot & { channel: Channel; subject: string; text: string };
 type TemplateItem = { id: string; name: string; channel: Channel; subject: string; text: string; isDefault: boolean };
 type SingleMsg = { channel: Channel; subject: string; text: string; templates: TemplateItem[] };
-type InstantBlockState = { audience: InstantAudience; client: SingleMsg; admin: SingleMsg };
+type InstantBlockState = {
+  audience: InstantAudience;
+  client: SingleMsg;
+  admin: SingleMsg;
+  condition?: string;
+  conditionValue?: number;
+  conditions?: string[];
+  conditionValues?: Record<string, number>;
+};
 
 type StopChain = {
   instant: InstantBlockState;
@@ -70,6 +78,8 @@ type Reminder = {
   countDaysFrom: BaseDate;
   condition: string;
   conditionValue: number;
+  conditions?: string[];
+  conditionValues?: Record<string, number>;
   stopOn: string[];
   onTimeout?: TimeoutConfig;
   stopChains: Record<string, StopChain>;
@@ -254,6 +264,49 @@ const blankInstant = (audience: InstantAudience = "off"): InstantBlockState => (
   audience, client: blankMsg(), admin: blankMsg(),
 });
 
+const CONFLICTING_PAID_CONDS = new Set(["unpaid", "pending_approval", "installment_due"]);
+
+function normalizeConditionsList(rawConditions: unknown, fallbackCondition = "any"): string[] {
+  const arr = Array.isArray(rawConditions)
+    ? rawConditions.filter((k): k is string => typeof k === "string" && Boolean(k.trim())).map(k => k.trim())
+    : [];
+  const base = arr.length ? arr : [typeof fallbackCondition === "string" && fallbackCondition.trim() ? fallbackCondition.trim() : "any"];
+  const specific = [...new Set(base.filter(k => k !== "any" && k !== "anytime"))];
+  return specific.length ? specific : ["any"];
+}
+
+function normalizeConditionValues(
+  rawValues: unknown,
+  primaryCondition: string,
+  primaryValue: number,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (rawValues && typeof rawValues === "object") {
+    for (const [k, v] of Object.entries(rawValues as Record<string, unknown>)) {
+      if (typeof v === "number" && Number.isFinite(v)) out[k] = Math.max(0, v);
+    }
+  }
+  if (primaryCondition && primaryCondition !== "any" && out[primaryCondition] === undefined) {
+    out[primaryCondition] = Math.max(0, primaryValue);
+  }
+  return out;
+}
+
+function mergeMultiConditions(prev: string[], nextRaw: string[]): string[] {
+  const cleaned = [...new Set(nextRaw.map(k => k.trim()).filter(Boolean))];
+  if (!cleaned.length) return ["any"];
+  const added = cleaned.filter(k => !prev.includes(k));
+  if (added.includes("any")) return ["any"];
+  let specific = cleaned.filter(k => k !== "any");
+  if (!specific.length) return ["any"];
+  if (added.includes("paid")) {
+    specific = specific.filter(k => !CONFLICTING_PAID_CONDS.has(k));
+  } else if (added.some(k => CONFLICTING_PAID_CONDS.has(k))) {
+    specific = specific.filter(k => k !== "paid");
+  }
+  return specific.length ? specific : ["any"];
+}
+
 let nextId = 1;
 const newReminder = (defaultStops: string[] = [], triggerKey?: string): Reminder => {
   const timing = defaultReminderTiming(triggerKey);
@@ -274,6 +327,8 @@ const newReminder = (defaultStops: string[] = [], triggerKey?: string): Reminder
     countDaysFrom: timing.countDaysFrom,
     condition: isPaymentDue ? "unpaid" : "any",
     conditionValue: 50,
+    conditions: [isPaymentDue ? "unpaid" : "any"],
+    conditionValues: {},
     stopOn: [...defaultStops],
     onTimeout: {
       enabled: false,
@@ -332,10 +387,18 @@ function normalizeMsg(raw: Partial<SingleMsg> | null | undefined): SingleMsg {
 
 function normalizeInstant(raw: Partial<InstantBlockState> | null | undefined): InstantBlockState {
   const aud = raw?.audience;
+  const condStr = typeof raw?.condition === "string" && raw.condition ? raw.condition : "any";
+  const condVal = typeof raw?.conditionValue === "number" && Number.isFinite(raw.conditionValue) ? Math.max(0, raw.conditionValue) : 50;
+  const conditions = normalizeConditionsList(raw?.conditions, condStr);
+  const conditionValues = normalizeConditionValues(raw?.conditionValues, condStr, condVal);
   return {
     audience: aud === "client" || aud === "admin" || aud === "both" ? aud : "off",
     client: normalizeMsg(raw?.client),
     admin: normalizeMsg(raw?.admin),
+    condition: conditions[0] || "any",
+    conditionValue: conditionValues[conditions[0]] ?? condVal,
+    conditions,
+    conditionValues,
   };
 }
 
@@ -430,6 +493,10 @@ function normalizeReminder(raw: unknown, depth = 0): Reminder {
     ? r.repeatMode
     : (r.repeatMode === "until_due" && countDaysFrom !== "trigger_date" ? "until_due" : "off");
   const timeoutFallback = countDaysFrom === "trigger_date" ? safeForDays : 0;
+  const condStr = typeof r.condition === "string" && r.condition ? r.condition : "any";
+  const condVal = typeof r.conditionValue === "number" && Number.isFinite(r.conditionValue) ? Math.max(0, r.conditionValue) : 50;
+  const conditions = normalizeConditionsList(r.conditions, condStr);
+  const conditionValues = normalizeConditionValues(r.conditionValues, condStr, condVal);
   return {
     id,
     startTrigger: typeof r.startTrigger === "string" && r.startTrigger ? r.startTrigger : "__main__",
@@ -443,8 +510,10 @@ function normalizeReminder(raw: unknown, depth = 0): Reminder {
     repeatEveryDays: typeof r.repeatEveryDays === "number" && Number.isFinite(r.repeatEveryDays) ? Math.max(1, r.repeatEveryDays) : 2,
     repeatPerDay: typeof r.repeatPerDay === "number" && Number.isFinite(r.repeatPerDay) ? Math.min(4, Math.max(1, r.repeatPerDay)) : 1,
     countDaysFrom,
-    condition: typeof r.condition === "string" && r.condition ? r.condition : "any",
-    conditionValue: typeof r.conditionValue === "number" && Number.isFinite(r.conditionValue) ? Math.max(0, r.conditionValue) : 50,
+    condition: conditions[0] || "any",
+    conditionValue: conditionValues[conditions[0]] ?? condVal,
+    conditions,
+    conditionValues,
     stopOn: Array.isArray(r.stopOn) ? r.stopOn.filter((k): k is string => typeof k === "string" && Boolean(k)) : [],
     onTimeout: normalizeTimeoutConfig(r.onTimeout, timeoutFallback),
     stopChains,
@@ -540,16 +609,32 @@ function hasInstantContent(inst: InstantBlockState): boolean {
   return hasMsgContent(inst.client) || hasMsgContent(inst.admin);
 }
 
-function cleanInstantForSave(inst: InstantBlockState): InstantBlockState {
-  if (inst.audience === "off") return inst;
-  const hasClient = hasMsgContent(inst.client);
-  const hasAdmin = hasMsgContent(inst.admin);
-  if (inst.audience === "client") return hasClient ? inst : { ...inst, audience: "off" };
-  if (inst.audience === "admin") return hasAdmin ? inst : { ...inst, audience: "off" };
-  if (hasClient && hasAdmin) return inst;
-  if (hasClient) return { ...inst, audience: "client" };
-  if (hasAdmin) return { ...inst, audience: "admin" };
-  return { ...inst, audience: "off" };
+function cleanInstantForSave(
+  inst: InstantBlockState,
+  effTriggers: string[] = [],
+  byKey?: Map<string, WorkItem>,
+  catalogConditions: ConditionCatalogItem[] = [],
+): InstantBlockState {
+  const allowedConds = byKey
+    ? getApplicableConditions(effTriggers.map(k => byKey.get(k)), catalogConditions, "reminder").map(c => c.key)
+    : null;
+  const rawConds = normalizeConditionsList(inst.conditions, inst.condition || "any");
+  const filteredConds = allowedConds ? rawConds.filter(k => allowedConds.includes(k)) : rawConds;
+  const conditions = filteredConds.length ? filteredConds : ["any"];
+  const condition = conditions[0] || "any";
+  const conditionValues = normalizeConditionValues(inst.conditionValues, inst.condition || "any", inst.conditionValue ?? 50);
+  const conditionValue = conditionValues[condition] ?? inst.conditionValue ?? 50;
+  const base: InstantBlockState = { ...inst, conditions, condition, conditionValues, conditionValue };
+
+  if (base.audience === "off") return base;
+  const hasClient = hasMsgContent(base.client);
+  const hasAdmin = hasMsgContent(base.admin);
+  if (base.audience === "client") return hasClient ? base : { ...base, audience: "off" };
+  if (base.audience === "admin") return hasAdmin ? base : { ...base, audience: "off" };
+  if (hasClient && hasAdmin) return base;
+  if (hasClient) return { ...base, audience: "client" };
+  if (hasAdmin) return { ...base, audience: "admin" };
+  return { ...base, audience: "off" };
 }
 
 function countMsgTemplates(msg: SingleMsg): number {
@@ -999,7 +1084,12 @@ function cleanSingleReminder(
   const effWorks = effTriggers.map(k => byKey.get(k));
   const liveConds = getApplicableConditions(effWorks, catalogConditions, "reminder");
   const allowedConds = liveConds.map(c => c.key);
-  const condition = allowedConds.includes(rem.condition) ? rem.condition : "any";
+  const rawConds = normalizeConditionsList(rem.conditions, rem.condition);
+  const filteredConds = rawConds.filter(k => allowedConds.includes(k));
+  const conditions = filteredConds.length ? filteredConds : ["any"];
+  const condition = conditions[0] || "any";
+  const conditionValues = normalizeConditionValues(rem.conditionValues, rem.condition, rem.conditionValue);
+  const conditionValue = conditionValues[condition] ?? rem.conditionValue ?? 50;
   const repeatMode: RepeatMode = rem.countDaysFrom === "trigger_date" && rem.repeatMode === "until_due" ? "off" : rem.repeatMode;
   const onTimeout = repeatMode === "permanent" && rem.onTimeout?.enabled
     ? { ...rem.onTimeout, enabled: false }
@@ -1062,6 +1152,9 @@ function cleanSingleReminder(
       repeatMode,
       onTimeout,
       condition,
+      conditionValue,
+      conditions,
+      conditionValues,
       stopOn: cleanStopOn,
       clientSteps,
       adminSteps,
@@ -1158,7 +1251,7 @@ function prepareTrailForSave(form: TrailForm, byKey: Map<string, WorkItem>, cata
     };
   }
 
-  const cleanInstant = cleanInstantForSave(form.instant);
+  const cleanInstant = cleanInstantForSave(form.instant, form.triggers, byKey, catalogConditions);
   const rootSubErr = checkInstantSubjects(cleanInstant, "Stage 1", "s0");
   if (rootSubErr) return { trail: form, error: rootSubErr.error, errorBoxId: rootSubErr.errorBoxId };
   const cleanReminders: Reminder[] = [];
@@ -1177,7 +1270,7 @@ function prepareTrailForSave(form: TrailForm, byKey: Map<string, WorkItem>, cata
     const isTimeoutStage = st.source === "previous_timeout";
     const effStageTriggers = st.triggers.length ? st.triggers : (isTimeoutStage ? form.triggers : []);
     if (!effStageTriggers.length) return { trail: form, error: `Choose at least one trigger point for Stage ${stageNum}.` };
-    const stInstant = cleanInstantForSave(st.instant);
+    const stInstant = cleanInstantForSave(st.instant, effStageTriggers, byKey, catalogConditions);
     const stSubErr = checkInstantSubjects(stInstant, `Stage ${stageNum}`, `st${st.id}`);
     if (stSubErr) return { trail: form, error: stSubErr.error, errorBoxId: stSubErr.errorBoxId };
     const stReminders: Reminder[] = [];
@@ -1256,6 +1349,7 @@ function SearchableMultiSelect({
   options,
   values,
   single = false,
+  tone,
   onChange,
 }: {
   ariaLabel: string;
@@ -1264,6 +1358,7 @@ function SearchableMultiSelect({
   options: ComboOption[];
   values: string[];
   single?: boolean;
+  tone?: "start" | "stop";
   onChange: (next: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -1355,6 +1450,7 @@ function SearchableMultiSelect({
         ref={boxRef}
         className={s.comboBox}
         data-open={open}
+        data-tone={tone}
         onClick={() => { setOpen(true); inputRef.current?.focus(); }}
       >
         {values.map(k => {
@@ -1450,6 +1546,7 @@ function MultiTriggerSelect({
   triggerBadges,
   showHint = false,
   single = false,
+  tone = "start",
   defaultOption,
   onChange,
 }: {
@@ -1463,6 +1560,7 @@ function MultiTriggerSelect({
   triggerBadges?: Map<string, TriggerBadgeInfo>;
   showHint?: boolean;
   single?: boolean;
+  tone?: "start" | "stop";
   defaultOption?: { key: string; label: string };
   onChange: (next: string[]) => void;
 }) {
@@ -1498,6 +1596,7 @@ function MultiTriggerSelect({
       options={options}
       values={values}
       single={single}
+      tone={tone}
       onChange={onChange}
     />
     {showHint && <p className={s.whenHint}>{hintText}</p>}
@@ -1974,9 +2073,96 @@ function TemplateEditorBlock({
   );
 }
 
+function ConditionsField({
+  visibleConditions,
+  conditions,
+  conditionValues,
+  fallbackValue = 50,
+  onChange,
+}: {
+  visibleConditions: { id: string; label: string; group: string; valueConfig?: { min: number; max: number; defaultVal: number } }[];
+  conditions: string[];
+  conditionValues: Record<string, number>;
+  fallbackValue?: number;
+  onChange: (next: {
+    conditions: string[];
+    condition: string;
+    conditionValues: Record<string, number>;
+    conditionValue: number;
+  }) => void;
+}) {
+  if (visibleConditions.length <= 1) return null;
+  const allowed = visibleConditions.map(c => c.id);
+  const valid = conditions.filter(k => allowed.includes(k));
+  const safeConditions = valid.length ? valid : ["any"];
+  const numericDefs = safeConditions
+    .map(k => visibleConditions.find(item => item.id === k))
+    .filter((def): def is (typeof visibleConditions)[number] & { valueConfig: NonNullable<(typeof visibleConditions)[number]["valueConfig"]> } => Boolean(def?.valueConfig));
+
+  return (
+    <div className={`${s.field} ${s.fieldFull}`}>
+      <label className={s.labelRow}><span>Send only if</span></label>
+      <SearchableMultiSelect
+        ariaLabel="Send only if conditions"
+        placeholder="Add condition (default: Always run)…"
+        addPlaceholder="Add another condition…"
+        options={visibleConditions.map(item => ({ key: item.id, label: item.label, group: item.group }))}
+        values={safeConditions}
+        onChange={nextRaw => {
+          const nextConds = mergeMultiConditions(safeConditions, nextRaw);
+          const nextVals = { ...conditionValues };
+          for (const k of nextConds) {
+            const def = visibleConditions.find(c => c.id === k);
+            if (def?.valueConfig && nextVals[k] === undefined) nextVals[k] = def.valueConfig.defaultVal;
+          }
+          onChange({
+            conditions: nextConds,
+            condition: nextConds[0] || "any",
+            conditionValues: nextVals,
+            conditionValue: nextVals[nextConds[0]] ?? fallbackValue,
+          });
+        }}
+      />
+      {numericDefs.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 14px", marginTop: "6px" }}>
+          {numericDefs.map(def => {
+            const curVal = conditionValues[def.id] ?? def.valueConfig.defaultVal;
+            return (
+              <label key={def.id} className={s.inlineRow} style={{ fontSize: "12px", color: "var(--pn-muted)" }}>
+                <span>{def.label}:</span>
+                <NumberInput
+                  className={s.numInput}
+                  min={def.valueConfig.min}
+                  max={def.valueConfig.max}
+                  aria-label={`${def.label} value`}
+                  value={curVal}
+                  emptyOnBlur="zero"
+                  onValueChange={n => {
+                    const safe = Math.max(0, n);
+                    const nextVals = { ...conditionValues, [def.id]: safe };
+                    onChange({
+                      conditions: safeConditions,
+                      condition: safeConditions[0] || "any",
+                      conditionValues: nextVals,
+                      conditionValue: safeConditions[0] === def.id ? safe : (nextVals[safeConditions[0]] ?? fallbackValue),
+                    });
+                  }}
+                />
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function InstantAutoMsgBlock({
   state,
   stagePrefix = "s0",
+  stageTriggers = [],
+  byKey,
+  catalogConditions = [],
   accordion,
   adminActionControl,
   userActionControl,
@@ -1992,6 +2178,9 @@ function InstantAutoMsgBlock({
 }: {
   state: InstantBlockState;
   stagePrefix?: string;
+  stageTriggers?: string[];
+  byKey?: Map<string, WorkItem>;
+  catalogConditions?: ConditionCatalogItem[];
   accordion?: AccordionCtrl;
   adminActionControl?: "auto" | "review" | "off";
   userActionControl?: "auto" | "review" | "off";
@@ -2090,6 +2279,26 @@ function InstantAutoMsgBlock({
       {state.audience === "off" && (
         <span className={s.cardSub}>Instant auto message is off for this stage.</span>
       )}
+
+      {state.audience !== "off" && byKey && (() => {
+        const works = stageTriggers.map(k => byKey.get(k));
+        const liveConds = getApplicableConditions(works, catalogConditions, "reminder");
+        const visibleConditions = liveConds.map(c => ({ id: c.key, label: c.label, group: c.group || "Conditions", valueConfig: c.valueConfig }));
+        if (visibleConditions.length <= 1) return null;
+        const conditions = normalizeConditionsList(state.conditions, state.condition || "any");
+        const conditionValues = normalizeConditionValues(state.conditionValues, state.condition || "any", state.conditionValue ?? 50);
+        return (
+          <div className={s.grid2}>
+            <ConditionsField
+              visibleConditions={visibleConditions}
+              conditions={conditions}
+              conditionValues={conditionValues}
+              fallbackValue={state.conditionValue ?? 50}
+              onChange={next => onChange({ ...state, ...next })}
+            />
+          </div>
+        );
+      })()}
 
       {showClient && (
         <div data-outline-section={`${stagePrefix}-tpl-client`}>
@@ -2567,9 +2776,13 @@ function ReminderCard({
     [effectiveWorks, catalogActions],
   );
   const allowedConds = liveReminderConds.map(c => c.key);
-  const visibleConditions = liveReminderConds.map(c => ({ id: c.key, label: c.label, valueConfig: c.valueConfig }));
-  const safeCondition = allowedConds.includes(reminder.condition) ? reminder.condition : "any";
-  const conditionDef = visibleConditions.find(item => item.id === safeCondition);
+  const visibleConditions = liveReminderConds.map(c => ({ id: c.key, label: c.label, group: c.group || "Conditions", valueConfig: c.valueConfig }));
+  const rawConditions = normalizeConditionsList(reminder.conditions, reminder.condition);
+  const safeConditions = (() => {
+    const valid = rawConditions.filter(k => allowedConds.includes(k));
+    return valid.length ? valid : ["any"];
+  })();
+  const conditionValues = normalizeConditionValues(reminder.conditionValues, reminder.condition, reminder.conditionValue);
 
   const visibleBaseDates = useMemo(
     () => getApplicableBaseDates(effectiveWorks),
@@ -2623,11 +2836,14 @@ function ReminderCard({
     const nextBase: BaseDate = !nextBaseDates.some(d => d.id === reminder.countDaysFrom)
       ? preferredBase
       : (reminder.countDaysFrom === "trigger_date" && preferredBase !== "trigger_date" ? preferredBase : reminder.countDaysFrom);
+    const nextConds = normalizeConditionsList(reminder.conditions, reminder.condition).filter(k => nextAllowed.includes(k));
+    const safeNextConds = nextConds.length ? nextConds : ["any"];
     set({
       startTrigger: nextStart,
       countDaysFrom: nextBase,
       repeatMode: nextBase === "trigger_date" && reminder.repeatMode === "until_due" ? "off" : reminder.repeatMode,
-      condition: nextAllowed.includes(reminder.condition) ? reminder.condition : "any",
+      condition: safeNextConds[0] || "any",
+      conditions: safeNextConds,
       stopOn: reminder.stopOn.filter(k => !targetKeys.includes(k)),
     });
   }
@@ -2768,39 +2984,15 @@ function ReminderCard({
         </div>
       )}
 
-      {/* 3. Send only if (live SSOT trigger-specific condition — auto-hidden when only Always) + Repeat + Stop + Escalation */}
+      {/* 3. Send only if (live SSOT trigger-specific conditions — multi-select chips, auto-hidden when only Always) + Repeat + Stop + Escalation */}
       <div className={s.grid2}>
-        {visibleConditions.length > 1 && (
-        <div className={`${s.field} ${s.fieldFull}`}>
-          <label className={s.labelRow}><span>Send only if</span></label>
-          <div className={s.inlineRow}>
-            <CapsuleSelect
-              className={s.select}
-              ariaLabel="Send only if condition"
-              value={safeCondition}
-              onChange={nextIdVal => {
-                const found = visibleConditions.find(c => c.id === nextIdVal);
-                set({
-                  condition: nextIdVal,
-                  conditionValue: found?.valueConfig ? found.valueConfig.defaultVal : reminder.conditionValue,
-                });
-              }}
-              options={visibleConditions.map(item => ({ value: item.id, label: item.label }))}
-            />
-            {conditionDef?.valueConfig && (
-              <NumberInput
-                className={s.numInput}
-                min={conditionDef.valueConfig.min}
-                max={conditionDef.valueConfig.max}
-                aria-label="Condition value"
-                value={reminder.conditionValue}
-                emptyOnBlur="zero"
-                onValueChange={n => set({ conditionValue: Math.max(0, n) })}
-              />
-            )}
-          </div>
-        </div>
-        )}
+        <ConditionsField
+          visibleConditions={visibleConditions}
+          conditions={safeConditions}
+          conditionValues={conditionValues}
+          fallbackValue={reminder.conditionValue}
+          onChange={next => set(next)}
+        />
 
         <div className={`${s.stackField} ${s.fieldFull}`}>
           <div className={s.gridRepeat}>
@@ -2877,6 +3069,7 @@ function ReminderCard({
         <div className={`${s.stackField} ${s.fieldFull}`}>
           <label className={s.stackLabel}>Stop when</label>
           <MultiTriggerSelect
+            tone="stop"
             ariaLabel="Add stop trigger"
             emptyPlaceholder="Search & select stop triggers…"
             addPlaceholder="Add another stop trigger…"
@@ -3214,6 +3407,9 @@ function TrailStageBlock({
       <InstantAutoMsgBlock
         state={instant}
         stagePrefix={stagePrefix}
+        stageTriggers={stageTriggers}
+        byKey={byKey}
+        catalogConditions={catalogConditions}
         accordion={accordion}
         adminActionControl={adminActionControl}
         userActionControl={userActionControl}
@@ -3590,19 +3786,23 @@ function FormDialog({
     const nextAllowed = liveNext.map(c => c.key);
     const nextBaseDates = getApplicableBaseDates(nextWorks);
     const preferredBase = nextBaseDates[0]?.id || "trigger_date";
-    const nextReminders = form.reminders.map(rem => {
+    const syncRem = (rem: Reminder): Reminder => {
       if (rem.startTrigger !== "__main__") return rem;
       const nextBase: BaseDate = !nextBaseDates.some(d => d.id === rem.countDaysFrom)
         ? preferredBase
         : (rem.countDaysFrom === "trigger_date" && preferredBase !== "trigger_date" ? preferredBase : rem.countDaysFrom);
+      const validConds = normalizeConditionsList(rem.conditions, rem.condition).filter(k => nextAllowed.includes(k));
+      const conditions = validConds.length ? validConds : ["any"];
       return {
         ...rem,
         countDaysFrom: nextBase,
         repeatMode: nextBase === "trigger_date" && rem.repeatMode === "until_due" ? "off" : rem.repeatMode,
-        condition: nextAllowed.includes(rem.condition) ? rem.condition : "any",
+        condition: conditions[0] || "any",
+        conditions,
         stopOn: rem.stopOn.filter(k => !nextTriggers.includes(k)),
       };
-    });
+    };
+    const nextReminders = form.reminders.map(syncRem);
     const stillSupportsScope = supportsScopeFor({ ...form, triggers: nextTriggers, reminders: nextReminders });
     const hasAnyTrigger = allTrailTriggerKeys({ triggers: nextTriggers, reminders: nextReminders, stages: form.stages }).length > 0;
     set({
@@ -3664,11 +3864,14 @@ function FormDialog({
       const nextBase: BaseDate = !nextBaseDates.some(d => d.id === rem.countDaysFrom)
         ? preferredBase
         : (rem.countDaysFrom === "trigger_date" && preferredBase !== "trigger_date" ? preferredBase : rem.countDaysFrom);
+      const validConds = normalizeConditionsList(rem.conditions, rem.condition).filter(k => nextAllowed.includes(k));
+      const conditions = validConds.length ? validConds : ["any"];
       return {
         ...rem,
         countDaysFrom: nextBase,
         repeatMode: nextBase === "trigger_date" && rem.repeatMode === "until_due" ? "off" : rem.repeatMode,
-        condition: nextAllowed.includes(rem.condition) ? rem.condition : "any",
+        condition: conditions[0] || "any",
+        conditions,
         stopOn: rem.stopOn.filter(k => !nextTriggers.includes(k)),
       };
     });
@@ -4287,6 +4490,9 @@ function FormDialog({
               key={`focus-tpl-s${focusStageIdx}-${activeFocus.audience || "all"}-${activeFocus.templateId || "def"}-${pullSeq}`}
               state={focusStageIdx === 0 ? form.instant : (focusStageObj?.instant || blankInstant("client"))}
               stagePrefix={focusStageIdx === 0 ? "s0" : `st${focusStageObj?.id ?? 0}`}
+              stageTriggers={focusStageTriggers}
+              byKey={byKey}
+              catalogConditions={catalogConditions}
               accordion={accordion}
               adminActionControl={focusStageIdx === 0 ? (form.adminActionControl || (form.control === "review" ? "review" : "auto")) : undefined}
               userActionControl={focusStageIdx === 0 ? (form.userActionControl || (form.control === "review" ? "review" : "auto")) : undefined}
@@ -5082,8 +5288,10 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
         const chSet = new Set<Channel>();
         if (rem.audience === "client" || rem.audience === "both") rem.clientSteps.forEach(st => chSet.add(st.channel));
         if (rem.audience === "admin" || rem.audience === "both") rem.adminSteps.forEach(st => chSet.add(st.channel));
-        const condObj = CONDITIONS.find(c => c.id === rem.condition);
-        const condLabel = rem.condition === "any" ? "" : (condObj?.label || rem.condition);
+        const condList = normalizeConditionsList(rem.conditions, rem.condition).filter(k => k !== "any");
+        const condLabel = condList
+          .map(k => (CONDITIONS.find(c => c.id === k)?.label || k))
+          .join(" + ");
         out.push({
           rowKey: `${trail._id || "t"}-s${stageNum}-r${rem.id}-${idx}`,
           cardKey: `${trail._id || "t"}::s${stageNum}::${primaryTrig}`,

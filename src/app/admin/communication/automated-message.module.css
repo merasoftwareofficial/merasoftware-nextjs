@@ -449,6 +449,36 @@
   border-color: var(--pn-accent);
   box-shadow: 0 0 0 3px var(--pn-control-ring, rgb(0 107 128 / .16));
 }
+.comboBox[data-tone="start"] {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+}
+.comboBox[data-tone="start"]:hover,
+.comboBox[data-tone="start"][data-open="true"],
+.comboBox[data-tone="start"]:focus-within {
+  border-color: #10b981;
+  box-shadow: 0 0 0 3px rgb(16 185 129 / .16);
+}
+.comboBox[data-tone="start"] .comboChip {
+  background: #d1fae5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+.comboBox[data-tone="stop"] {
+  background: #fff7ed;
+  border-color: #fdba74;
+}
+.comboBox[data-tone="stop"]:hover,
+.comboBox[data-tone="stop"][data-open="true"],
+.comboBox[data-tone="stop"]:focus-within {
+  border-color: #f97316;
+  box-shadow: 0 0 0 3px rgb(249 115 22 / .16);
+}
+.comboBox[data-tone="stop"] .comboChip {
+  background: #ffedd5;
+  border-color: #fdba74;
+  color: #9a3412;
+}
 .comboChip {
   display: inline-flex;
   align-items: center;
