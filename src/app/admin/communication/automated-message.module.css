@@ -350,7 +350,7 @@
 .subDivider {
   height: 1px;
   border-top: 1px dashed var(--pn-line);
-  margin: 4px 0;
+  margin: 10px 0;
 }
 
 /* 2-Column Grid & Fields */
@@ -478,6 +478,21 @@
   background: #ffedd5;
   border-color: #fdba74;
   color: #9a3412;
+}
+.comboBox[data-tone="condition"] {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+.comboBox[data-tone="condition"]:hover,
+.comboBox[data-tone="condition"][data-open="true"],
+.comboBox[data-tone="condition"]:focus-within {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgb(59 130 246 / .16);
+}
+.comboBox[data-tone="condition"] .comboChip {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e40af;
 }
 .comboChip {
   display: inline-flex;
@@ -1678,9 +1693,10 @@
   gap: 10px;
 }
 .docDivider {
-  height: 1px;
-  background: var(--pn-line);
-  margin: 2px 0;
+  height: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pn-text) 16%, var(--pn-line));
+  margin: 10px 0;
 }
 .docMsgItem {
   position: relative;

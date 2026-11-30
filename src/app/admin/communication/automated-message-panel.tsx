@@ -1358,7 +1358,7 @@ function SearchableMultiSelect({
   options: ComboOption[];
   values: string[];
   single?: boolean;
-  tone?: "start" | "stop";
+  tone?: "start" | "stop" | "condition";
   onChange: (next: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -1793,6 +1793,7 @@ function TemplateEditorBlock({
   saving,
   hasUnsavedLegacy,
   syncSnapSeq = 0,
+  topControls,
   onQuickSave,
   onChange,
 }: {
@@ -1804,6 +1805,7 @@ function TemplateEditorBlock({
   saving?: boolean;
   hasUnsavedLegacy?: boolean;
   syncSnapSeq?: number;
+  topControls?: React.ReactNode;
   onQuickSave?: (next: SingleMsg) => Promise<QuickSaveResult>;
   onChange: (next: SingleMsg) => void;
 }) {
@@ -2057,7 +2059,7 @@ function TemplateEditorBlock({
   );
 
   return (
-    <div className={s.flatSection}>
+    <div className={s.docMsgItem}>
       <div className={s.blockHead}>
         <div className={s.inlineGroup}>
           <span className={s.audienceTag}>{label}</span>
@@ -2068,6 +2070,7 @@ function TemplateEditorBlock({
             : "Sent immediately · Auto sends ★ Default"}
         </span>
       </div>
+      {topControls}
       {bodyContent}
     </div>
   );
@@ -2103,6 +2106,7 @@ function ConditionsField({
     <div className={`${s.field} ${s.fieldFull}`}>
       <label className={s.labelRow}><span>Send only if</span></label>
       <SearchableMultiSelect
+        tone="condition"
         ariaLabel="Send only if conditions"
         placeholder="Add condition (default: Always run)…"
         addPlaceholder="Add another condition…"
@@ -2227,114 +2231,121 @@ function InstantAutoMsgBlock({
         </div>
       </div>
 
-      {onChangeAdminControl && onChangeUserControl && state.audience !== "off" && (
-        <div className={s.controlBand}>
-          <div className={s.grid2}>
-            <div className={s.stackField}>
-              <label className={s.stackLabel}>When Admin does it</label>
-              <CapsuleSelect
-                className={s.select}
-                ariaLabel="When Admin performs this trigger"
-                value={adminActionControl || "auto"}
-                onChange={value => onChangeAdminControl(value as "auto" | "review" | "off")}
-                options={[
-                  { value: "auto", label: "Auto (send immediately)" },
-                  { value: "review", label: "Show live Send popup" },
-                  { value: "off", label: "Off" },
-                ]}
-              />
-              <span className={s.stackHint}>
-                {(adminActionControl || "auto") === "review"
-                  ? "Opens live Send / Edit popup on Admin's screen."
-                  : (adminActionControl || "auto") === "off"
-                    ? "No instant message on Admin action."
-                    : "Sends immediately on Admin action."}
-              </span>
-            </div>
-            <div className={s.stackField}>
-              <label className={s.stackLabel}>When Client / System does it</label>
-              <CapsuleSelect
-                className={s.select}
-                ariaLabel="When Client or System triggers this automatically"
-                value={userActionControl || "auto"}
-                onChange={value => onChangeUserControl(value as "auto" | "review" | "off")}
-                options={[
-                  { value: "auto", label: "Auto (send immediately)" },
-                  { value: "review", label: "Hold in Review & delivery" },
-                  { value: "off", label: "Off" },
-                ]}
-              />
-              <span className={s.stackHint}>
-                {(userActionControl || "auto") === "review"
-                  ? "Holds in Review & delivery for Admin approval."
-                  : (userActionControl || "auto") === "off"
-                    ? "No instant message on Client / System trigger."
-                    : "Sends automatically on Client / System trigger."}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {state.audience === "off" && (
-        <span className={s.cardSub}>Instant auto message is off for this stage.</span>
-      )}
-
-      {state.audience !== "off" && byKey && (() => {
-        const works = stageTriggers.map(k => byKey.get(k));
-        const liveConds = getApplicableConditions(works, catalogConditions, "reminder");
-        const visibleConditions = liveConds.map(c => ({ id: c.key, label: c.label, group: c.group || "Conditions", valueConfig: c.valueConfig }));
-        if (visibleConditions.length <= 1) return null;
+      {(() => {
+        const hasActorControls = Boolean(onChangeAdminControl && onChangeUserControl);
+        const visibleConditions = byKey
+          ? getApplicableConditions(stageTriggers.map(k => byKey.get(k)), catalogConditions, "reminder")
+            .map(c => ({ id: c.key, label: c.label, group: c.group || "Conditions", valueConfig: c.valueConfig }))
+          : [];
+        const hasConditions = visibleConditions.length > 1;
         const conditions = normalizeConditionsList(state.conditions, state.condition || "any");
         const conditionValues = normalizeConditionValues(state.conditionValues, state.condition || "any", state.conditionValue ?? 50);
+        const controlsNode = state.audience !== "off" && (hasActorControls || hasConditions) ? (
+          <>
+            {hasActorControls && (
+              <div className={s.grid2}>
+                <div className={s.stackField}>
+                  <label className={s.stackLabel}>When Admin does it</label>
+                  <CapsuleSelect
+                    className={s.select}
+                    ariaLabel="When Admin performs this trigger"
+                    value={adminActionControl || "auto"}
+                    onChange={value => onChangeAdminControl!(value as "auto" | "review" | "off")}
+                    options={[
+                      { value: "auto", label: "Auto (send immediately)" },
+                      { value: "review", label: "Show live Send popup" },
+                      { value: "off", label: "Off" },
+                    ]}
+                  />
+                  <span className={s.stackHint}>
+                    {(adminActionControl || "auto") === "review"
+                      ? "Opens live Send / Edit popup on Admin's screen."
+                      : (adminActionControl || "auto") === "off"
+                        ? "No instant message on Admin action."
+                        : "Sends immediately on Admin action."}
+                  </span>
+                </div>
+                <div className={s.stackField}>
+                  <label className={s.stackLabel}>When Client / System does it</label>
+                  <CapsuleSelect
+                    className={s.select}
+                    ariaLabel="When Client or System triggers this automatically"
+                    value={userActionControl || "auto"}
+                    onChange={value => onChangeUserControl!(value as "auto" | "review" | "off")}
+                    options={[
+                      { value: "auto", label: "Auto (send immediately)" },
+                      { value: "review", label: "Hold in Review & delivery" },
+                      { value: "off", label: "Off" },
+                    ]}
+                  />
+                  <span className={s.stackHint}>
+                    {(userActionControl || "auto") === "review"
+                      ? "Holds in Review & delivery for Admin approval."
+                      : (userActionControl || "auto") === "off"
+                        ? "No instant message on Client / System trigger."
+                        : "Sends automatically on Client / System trigger."}
+                  </span>
+                </div>
+              </div>
+            )}
+            {hasConditions && (
+              <div className={s.grid2}>
+                <ConditionsField
+                  visibleConditions={visibleConditions}
+                  conditions={conditions}
+                  conditionValues={conditionValues}
+                  fallbackValue={state.conditionValue ?? 50}
+                  onChange={next => onChange({ ...state, ...next })}
+                />
+              </div>
+            )}
+          </>
+        ) : null;
+
         return (
-          <div className={s.grid2}>
-            <ConditionsField
-              visibleConditions={visibleConditions}
-              conditions={conditions}
-              conditionValues={conditionValues}
-              fallbackValue={state.conditionValue ?? 50}
-              onChange={next => onChange({ ...state, ...next })}
-            />
-          </div>
+          <>
+            {state.audience === "off" && (
+              <span className={s.cardSub}>Instant auto message is off for this stage.</span>
+            )}
+
+            {showClient && (
+              <div data-outline-section={`${stagePrefix}-tpl-client`}>
+                <TemplateEditorBlock
+                  label="Client instant message"
+                  msg={state.client}
+                  initialTemplateId={focusAudience === "client" ? focusTemplateId : undefined}
+                  boxId={`${stagePrefix}-tpl-client`}
+                  accordion={accordion}
+                  saving={saving}
+                  hasUnsavedLegacy={hasUnsavedLegacy}
+                  syncSnapSeq={syncSnapSeq}
+                  topControls={controlsNode}
+                  onQuickSave={onQuickSaveAudience ? next => onQuickSaveAudience("client", next) : undefined}
+                  onChange={client => onChange({ ...state, client })}
+                />
+              </div>
+            )}
+
+            {showAdmin && (
+              <div data-outline-section={`${stagePrefix}-tpl-admin`}>
+                <TemplateEditorBlock
+                  label="Admin / Team instant message"
+                  msg={state.admin}
+                  initialTemplateId={focusAudience === "admin" ? focusTemplateId : undefined}
+                  boxId={`${stagePrefix}-tpl-admin`}
+                  accordion={accordion}
+                  saving={saving}
+                  hasUnsavedLegacy={hasUnsavedLegacy}
+                  syncSnapSeq={syncSnapSeq}
+                  topControls={!showClient ? controlsNode : undefined}
+                  onQuickSave={onQuickSaveAudience ? next => onQuickSaveAudience("admin", next) : undefined}
+                  onChange={admin => onChange({ ...state, admin })}
+                />
+              </div>
+            )}
+          </>
         );
       })()}
-
-      {showClient && (
-        <div data-outline-section={`${stagePrefix}-tpl-client`}>
-          <TemplateEditorBlock
-            label="Client instant message"
-            msg={state.client}
-            initialTemplateId={focusAudience === "client" ? focusTemplateId : undefined}
-            boxId={`${stagePrefix}-tpl-client`}
-            accordion={accordion}
-            saving={saving}
-            hasUnsavedLegacy={hasUnsavedLegacy}
-            syncSnapSeq={syncSnapSeq}
-            onQuickSave={onQuickSaveAudience ? next => onQuickSaveAudience("client", next) : undefined}
-            onChange={client => onChange({ ...state, client })}
-          />
-        </div>
-      )}
-
-      {showClient && showAdmin && <div className={s.docDivider} role="separator" />}
-
-      {showAdmin && (
-        <div data-outline-section={`${stagePrefix}-tpl-admin`}>
-          <TemplateEditorBlock
-            label="Admin / Team instant message"
-            msg={state.admin}
-            initialTemplateId={focusAudience === "admin" ? focusTemplateId : undefined}
-            boxId={`${stagePrefix}-tpl-admin`}
-            accordion={accordion}
-            saving={saving}
-            hasUnsavedLegacy={hasUnsavedLegacy}
-            syncSnapSeq={syncSnapSeq}
-            onQuickSave={onQuickSaveAudience ? next => onQuickSaveAudience("admin", next) : undefined}
-            onChange={admin => onChange({ ...state, admin })}
-          />
-        </div>
-      )}
     </div>
   );
 }
@@ -2522,20 +2533,16 @@ function AudienceBlock({
       )}
 
       {universal ? (
-        <>
-          <div className={s.docDivider} role="separator" />
-          <MessageEditor
-            title="Universal Admin message"
-            step={primaryStep}
-            showTiming={false}
-            flat={true}
-            onPreview={accordion?.openPreview}
-            onChange={patch => onUpdateSteps(steps.map(st => ({ ...st, channel: patch.channel ?? st.channel, subject: patch.subject ?? st.subject, text: patch.text ?? st.text })))}
-          />
-        </>
+        <MessageEditor
+          title="Universal Admin message"
+          step={primaryStep}
+          showTiming={false}
+          flat={true}
+          onPreview={accordion?.openPreview}
+          onChange={patch => onUpdateSteps(steps.map(st => ({ ...st, channel: patch.channel ?? st.channel, subject: patch.subject ?? st.subject, text: patch.text ?? st.text })))}
+        />
       ) : (
         <div className={s.docFlatGroup}>
-          <div className={s.docDivider} role="separator" />
           {steps.map((step, idx) => (
             <div
               key={idx}
@@ -3436,28 +3443,30 @@ function TrailStageBlock({
         )}
 
         {reminders.map((rem, idx) => (
-          <ReminderCard
-            key={rem.id}
-            index={idx}
-            depth={depth}
-            stagePrefix={stagePrefix}
-            accordion={accordion}
-            reminder={rem}
-            stageTriggers={stageTriggers}
-            stageTriggersLabel={stageTriggersLabel}
-            folders={folders}
-            byKey={byKey}
-            stageId={stageId}
-            catalogConditions={catalogConditions}
-            catalogActions={catalogActions}
-            triggerBadges={triggerBadges}
-            existingTrails={existingTrails}
-            currentTrailId={currentTrailId}
-            currentStages={currentStages}
-            onCreateTimeoutStage={onCreateTimeoutStage}
-            onChange={next => onChangeReminders(reminders.map(item => item.id === rem.id ? next : item))}
-            onRemove={() => onChangeReminders(reminders.filter(item => item.id !== rem.id))}
-          />
+          <div key={rem.id} style={{ display: "grid", gap: "8px" }}>
+            {idx > 0 && <div className={s.subDivider} role="separator" />}
+            <ReminderCard
+              index={idx}
+              depth={depth}
+              stagePrefix={stagePrefix}
+              accordion={accordion}
+              reminder={rem}
+              stageTriggers={stageTriggers}
+              stageTriggersLabel={stageTriggersLabel}
+              folders={folders}
+              byKey={byKey}
+              stageId={stageId}
+              catalogConditions={catalogConditions}
+              catalogActions={catalogActions}
+              triggerBadges={triggerBadges}
+              existingTrails={existingTrails}
+              currentTrailId={currentTrailId}
+              currentStages={currentStages}
+              onCreateTimeoutStage={onCreateTimeoutStage}
+              onChange={next => onChangeReminders(reminders.map(item => item.id === rem.id ? next : item))}
+              onRemove={() => onChangeReminders(reminders.filter(item => item.id !== rem.id))}
+            />
+          </div>
         ))}
         {reminders.length === 0 && (
           <button type="button" className={s.addBtn} onClick={addStageReminder}>
