@@ -428,6 +428,7 @@ button.admin-action.is-danger:hover:not(:disabled){background:var(--pn-err-bg);b
 .admin-confirm-overlay{position:fixed;inset:0;z-index:1200;display:grid;place-items:center;padding:16px}
 .admin-confirm-backdrop{position:absolute;inset:0;background:rgb(0 0 0 / .58);backdrop-filter:blur(2px)}
 .admin-confirm-card{position:relative;display:flex;flex-direction:column;width:min(460px,100%);border:1px solid var(--pn-line);border-radius:14px;background:var(--pn-card);color:var(--pn-text);box-shadow:0 24px 60px -10px rgb(0 0 0 / .38);overflow:hidden}
+.admin-confirm-card.has-extra{width:min(540px,100%)}
 .admin-modal-overlay{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:16px}
 .admin-modal-backdrop{position:absolute;inset:0;background:rgb(0 0 0 / .58);backdrop-filter:blur(2px)}
 .admin-modal-card{position:relative;display:flex;flex-direction:column;width:min(640px,100%);max-height:90vh;border:1px solid var(--pn-line);border-radius:14px;background:var(--pn-card);color:var(--pn-text);box-shadow:0 24px 60px -10px rgb(0 0 0 / .38);overflow:hidden}
@@ -475,8 +476,9 @@ button.admin-action.is-danger:hover:not(:disabled){background:var(--pn-err-bg);b
 .admin-confirm-info-btn[data-open="true"]{background:var(--pn-accent);color:#ffffff}
 .admin-confirm-message{margin:0;font-size:13.5px;line-height:1.55;opacity:.9;white-space:pre-line}
 .admin-confirm-info-box{font-size:12.5px;line-height:1.5;color:var(--pn-muted);background:var(--pn-raised);border:1px solid var(--pn-line);border-radius:8px;padding:8px 12px;display:grid;gap:4px}
-.admin-confirm-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:4px}
-@media(max-width:700px){.comment-report{display:block}.comment-report .admin-button{margin-top:10px;width:100%}.comment-replies{padding-left:13px}}
+.admin-confirm-actions{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:8px;margin-top:4px}
+.admin-confirm-extra{display:inline-flex;flex-wrap:wrap;gap:8px;margin-right:auto}
+@media(max-width:700px){.admin-confirm-extra{margin-right:0}.comment-report{display:block}.comment-report .admin-button{margin-top:10px;width:100%}.comment-replies{padding-left:13px}}
 
 /* ---- B5 · search ---------------------------------------------------------- */
 .search-box{display:flex;gap:10px;margin-bottom:26px}

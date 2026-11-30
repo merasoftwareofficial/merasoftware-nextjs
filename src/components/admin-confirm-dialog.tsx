@@ -261,7 +261,7 @@ export function ConfirmDialog({
         onClick={() => { if (!busy) onCancel(); }}
       />
       <div
-        className="admin-confirm-card"
+        className={`admin-confirm-card${extraActions ? " has-extra" : ""}`}
         onClick={event => event.stopPropagation()}
       >
         <div className="admin-confirm-body">
@@ -302,7 +302,7 @@ export function ConfirmDialog({
           {error ? <p className="form-error" role="alert" style={{ margin: 0 }}>{error}</p> : null}
 
           <div className="admin-confirm-actions">
-            {extraActions}
+            {extraActions ? <div className="admin-confirm-extra">{extraActions}</div> : null}
             {!alertOnly ? (
               <button
                 type="button"

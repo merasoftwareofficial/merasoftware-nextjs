@@ -191,7 +191,7 @@ type LegacyPullPayload = {
 type TrailForm = {
   _id?: string;
   triggers: string[];
-  scope: PackageScopeMode;
+  scope: PackageScopeMode | "";
   selectedPackages: string[];
   overrideUniversal: boolean;
   instant: InstantBlockState;
@@ -300,7 +300,7 @@ const newTrailStage = (mode: "template" | "reminder", prefillTriggers: string[],
 
 const emptyForm = (): TrailForm => ({
   triggers: [],
-  scope: "all",
+  scope: "",
   selectedPackages: [],
   overrideUniversal: true,
   instant: blankInstant("client"),
@@ -1145,6 +1145,12 @@ function prepareTrailForSave(form: TrailForm, byKey: Map<string, WorkItem>, cata
   if (!form.triggers.length) return { trail: form, error: "Choose at least one trigger point." };
 
   const hasScope = allTrailTriggerKeys(form).some(k => byKey.get(k)?.supportsScope);
+  if (hasScope && !form.scope) {
+    return {
+      trail: form,
+      error: "Please choose 'Applies to' (All packages or a specific package scope) before saving.",
+    };
+  }
   if (hasScope && (form.scope === "include" || form.scope === "exclude") && form.selectedPackages.length === 0) {
     return {
       trail: form,
@@ -1209,6 +1215,8 @@ function prepareTrailForSave(form: TrailForm, byKey: Map<string, WorkItem>, cata
   return {
     trail: {
       ...form,
+      scope: (hasScope ? (form.scope || "all") : "all") as PackageScopeMode,
+      selectedPackages: hasScope ? form.selectedPackages : [],
       instant: cleanInstant,
       reminders: cleanReminders,
       stages: cleanStages,
@@ -3405,6 +3413,8 @@ function FormDialog({
     setForm(curr => ({ ...curr, ...patch }));
   };
 
+  const requestCloseRef = useRef<() => void>(() => {});
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -3416,7 +3426,7 @@ function FormDialog({
         setConfirmRefreshOpen(false);
         return;
       }
-      requestClose();
+      requestCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -3594,18 +3604,20 @@ function FormDialog({
       };
     });
     const stillSupportsScope = supportsScopeFor({ ...form, triggers: nextTriggers, reminders: nextReminders });
+    const hasAnyTrigger = allTrailTriggerKeys({ triggers: nextTriggers, reminders: nextReminders, stages: form.stages }).length > 0;
     set({
       triggers: nextTriggers,
       reminders: nextReminders,
-      ...(stillSupportsScope ? {} : { scope: "all", selectedPackages: [] }),
+      ...(!stillSupportsScope && hasAnyTrigger ? { selectedPackages: [] } : {}),
     });
   }
 
   function updateRootReminders(nextReminders: Reminder[]) {
     const stillSupportsScope = supportsScopeFor({ ...form, reminders: nextReminders });
+    const hasAnyTrigger = allTrailTriggerKeys({ triggers: form.triggers, reminders: nextReminders, stages: form.stages }).length > 0;
     set({
       reminders: nextReminders,
-      ...(stillSupportsScope ? {} : { scope: "all", selectedPackages: [] }),
+      ...(!stillSupportsScope && hasAnyTrigger ? { selectedPackages: [] } : {}),
     });
   }
 
@@ -3634,9 +3646,10 @@ function FormDialog({
   function updateStage(stageId: number, patch: Partial<TrailStage>) {
     const nextStages = form.stages.map(st => (st.id === stageId ? { ...st, ...patch } : st));
     const stillSupportsScope = supportsScopeFor({ ...form, stages: nextStages });
+    const hasAnyTrigger = allTrailTriggerKeys({ triggers: form.triggers, reminders: form.reminders, stages: nextStages }).length > 0;
     set({
       stages: nextStages,
-      ...(stillSupportsScope ? {} : { scope: "all", selectedPackages: [] }),
+      ...(!stillSupportsScope && hasAnyTrigger ? { selectedPackages: [] } : {}),
     });
   }
 
@@ -3940,10 +3953,11 @@ function FormDialog({
         return { ...st, reminders: cleaned, reminder: cleaned[0] || null };
       });
     const stillSupportsScope = supportsScopeFor({ ...form, reminders: nextReminders, stages: nextStages });
+    const hasAnyTrigger = allTrailTriggerKeys({ triggers: form.triggers, reminders: nextReminders, stages: nextStages }).length > 0;
     set({
       reminders: nextReminders,
       stages: nextStages,
-      ...(stillSupportsScope ? {} : { scope: "all", selectedPackages: [] }),
+      ...(!stillSupportsScope && hasAnyTrigger ? { selectedPackages: [] } : {}),
     });
   }
 
@@ -3979,6 +3993,7 @@ function FormDialog({
     onDiscard: onClose,
   });
   const requestClose = () => guardUnsaved(onClose);
+  requestCloseRef.current = requestClose;
 
   const rootTrigLabel = triggersLabel(form.triggers, byKey);
   rootTrigLabelRef.current = rootTrigLabel;
@@ -3993,7 +4008,9 @@ function FormDialog({
   const focusStageObj = focusStageIdx > 0 ? form.stages[focusStageIdx - 1] : null;
   const focusStageTriggers = focusStageIdx === 0 ? form.triggers : (focusStageObj?.triggers || []);
   const focusStageLabel = triggersLabel(focusStageTriggers, byKey) || rootTrigLabel;
-  const focusScopeLabel = hasPackageScope ? (PACKAGE_SCOPES.find(p => p.id === form.scope)?.label || "") : "";
+  const focusScopeLabel = (form.triggers.length === 0 || hasPackageScope)
+    ? (PACKAGE_SCOPES.find(p => p.id === form.scope)?.label || "")
+    : "";
 
   function addFocusedStageReminder() {
     const defaultStops = [...new Set(
@@ -4095,7 +4112,11 @@ function FormDialog({
               onClick={() => jumpToOutline("trigger")}
             >
               <span>Applies to</span>
-              <strong>{hasPackageScope ? (focusScopeLabel || "All packages") : "All triggers"}</strong>
+              <strong>
+                {form.triggers.length === 0 || hasPackageScope
+                  ? (focusScopeLabel || "Choose scope…")
+                  : "All (No package)"}
+              </strong>
             </button>
 
             {(() => {
@@ -4348,10 +4369,10 @@ function FormDialog({
         <>
         {/* Trail-wide Package Scope Strip (no box, no step number) */}
         <div className={s.scopeStrip} data-outline-section="trigger">
-          {!hasPackageScope ? (
+          {form.triggers.length > 0 && !hasPackageScope ? (
             <div className={s.scopeStripMuted}>
               <span className={s.scopeStripLabel}>Applies to:</span>
-              <span>All triggers — package filter activates when a package/order trigger is selected</span>
+              <span>All (Not applicable — selected trigger has no package)</span>
             </div>
           ) : (
             <>
@@ -4363,7 +4384,10 @@ function FormDialog({
                     ariaLabel="Package scope"
                     value={form.scope}
                     onChange={value => set({ scope: value as PackageScopeMode, selectedPackages: [] })}
-                    options={PACKAGE_SCOPES.map(item => ({ value: item.id, label: item.label }))}
+                    options={[
+                      ...(form.scope === "" ? [{ value: "" as const, label: "Choose package scope…", disabled: true }] : []),
+                      ...PACKAGE_SCOPES.map(item => ({ value: item.id, label: item.label })),
+                    ]}
                   />
                 </div>
                 {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (
@@ -4395,7 +4419,7 @@ function FormDialog({
               )}
 
               {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (() => {
-                const prioOf = (sc: PackageScopeMode) => (sc === "include" ? 3 : (sc === "monthly" || sc === "onetime") ? 2 : 1);
+                const prioOf = (sc: PackageScopeMode | "") => (sc === "include" ? 3 : (sc === "monthly" || sc === "onetime") ? 2 : 1);
                 const curPrio = prioOf(form.scope);
                 const curTrigs = new Set(allTrailTriggerKeys(form));
                 const broader = existingTrails.filter(t => {
@@ -5028,7 +5052,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
               stageIndex: stageNum - 1,
               audience: who,
               template: tpl,
-              scope: trail.scope,
+              scope: trail.scope || "all",
               scopeLabel,
               isOn,
             });
@@ -5076,7 +5100,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
           conditionLabel: condLabel,
           repeatLabel: summarizeRepeat(rem),
           stopLabel: rem.stopOn.length ? rem.stopOn.map(k => workLabel(k, catalog.byKey)).join(", ") : "",
-          scope: trail.scope,
+          scope: trail.scope || "all",
           scopeLabel,
           isOn,
         });
