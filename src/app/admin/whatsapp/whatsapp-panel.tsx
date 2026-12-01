@@ -151,7 +151,20 @@ export function WhatsappPanel({ view = "all", active = true, show = "sent" }: { 
         {status?.paused
           ? <button className="admin-action" disabled={busy} onClick={() => void act("resume", "Sending resumed.")}>Resume sending</button>
           : <button className="admin-action" disabled={busy || !status} onClick={() => void act("pause", "Sending paused.")}>Pause sending</button>}
-        {status?.connection === "connected" && <button className="admin-action" disabled={busy || status.unlinkRequested} onClick={unlink}>{status.unlinkRequested ? "Unlinking…" : "Unlink number"}</button>}
+        {status && status.connection !== "connected" && (
+          <button
+            type="button"
+            className="admin-action"
+            disabled={busy || Boolean(status.reconnectRequested)}
+            onClick={async () => {
+              await act("reconnect", "Reconnecting WhatsApp…");
+              setTimeout(() => void loadStatus(), 2500);
+            }}
+          >
+            {status.reconnectRequested ? "Reconnecting…" : "Reconnect / Get QR"}
+          </button>
+        )}
+        {(status?.connection === "connected" || Boolean(status?.phone)) && <button className="admin-action" disabled={busy || status?.unlinkRequested} onClick={unlink}>{status?.unlinkRequested ? "Unlinking…" : "Unlink number"}</button>}
         <button type="button" className="admin-action" disabled={busy || refreshing} onClick={refresh}>{refreshing ? "Refreshing…" : "Refresh"}</button>
       </div>
       {notice && <p className={styles.notice} role="status">{notice}</p>}

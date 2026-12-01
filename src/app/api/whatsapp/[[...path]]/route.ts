@@ -8,7 +8,7 @@ import { PortalApiError, portalApiRequest } from "@/lib/portal-api";
 type Context = { params: Promise<{ path?: string[] }> };
 const allowed = (method: string, path: string) => (
   (method === "GET" && (path === "status" || path === "queue" || path === "queue/upcoming" || path === "settings")) ||
-  (method === "POST" && (path === "pause" || path === "resume" || path === "unlink" || path === "settings" || path === "settings/reset" || /^queue\/[a-f\d]{24}\/retry$/i.test(path)))
+  (method === "POST" && (path === "pause" || path === "resume" || path === "unlink" || path === "reconnect" || path === "settings" || path === "settings/reset" || /^queue\/[a-f\d]{24}\/retry$/i.test(path)))
 );
 async function handle(request: Request, context: Context) {
   try {

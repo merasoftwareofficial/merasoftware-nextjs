@@ -5336,6 +5336,40 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
   const [pendingDeleteTrail, setPendingDeleteTrail] = useState<{ trail: TrailForm; title: string } | null>(null);
   const [panelError, setPanelError] = useState("");
   const [reloadSeq, setReloadSeq] = useState(0);
+  const [syncState, setSyncState] = useState<{
+    open: boolean;
+    busy: boolean;
+    error: string;
+    report: {
+      dryRun: boolean;
+      checkedOrders: number;
+      checkedInvoices: number;
+      matchedCount: number;
+      scheduledCount: number;
+      alreadyScheduledCount: number;
+      byTrigger: Array<{ action: string; label: string; matched: number; scheduled: number; alreadyScheduled: number }>;
+    } | null;
+  }>({ open: false, busy: false, error: "", report: null });
+
+  async function runSyncActive(dryRun: boolean) {
+    setSyncState(curr => ({ ...curr, open: true, busy: true, error: "" }));
+    try {
+      const res = await fetch("/api/auto-reply/action-rules/sync-active", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dryRun }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error || "Could not sync active orders.");
+      setSyncState({ open: true, busy: false, error: "", report: json?.data || null });
+    } catch (err) {
+      setSyncState(curr => ({
+        ...curr,
+        busy: false,
+        error: err instanceof Error ? err.message : "Could not sync active orders.",
+      }));
+    }
+  }
 
   // 4 View Tabs + Filters (derived SSOT from saved trails)
   const [viewTab, setViewTab] = useState<ListViewTab>("trails");
@@ -5832,6 +5866,9 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
         <button type="button" className={s.ghostBtn} disabled={loading} onClick={() => setReloadSeq(v => v + 1)}>
           {loading ? "Refreshing…" : "Refresh"}
         </button>
+        <button type="button" className={s.ghostBtn} disabled={syncState.busy || trails.length === 0} onClick={() => void runSyncActive(true)}>
+          {syncState.busy ? "Scanning…" : "Sync active orders"}
+        </button>
         <button type="button" className={s.primaryBtn} onClick={() => { setSaveError(""); setEditing({ trail: emptyForm(), focus: { mode: "full" } }); }}>
           + Create automated msg
         </button>
@@ -6233,6 +6270,93 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
           </table>
         </div>
       )
+    )}
+
+    {syncState.open && (
+      <>
+        <div className={s.backdrop} onClick={() => { if (!syncState.busy) setSyncState(curr => ({ ...curr, open: false })); }} />
+        <div className={s.dialog} style={{ maxWidth: 580 }} role="dialog" aria-modal="true" aria-labelledby="sync-active-title">
+          <header className={s.dialogHead}>
+            <div>
+              <h3 id="sync-active-title" className={s.dialogTitle}>
+                {syncState.report && !syncState.report.dryRun ? "Active Orders Sync Report" : "Sync Active Orders & Bills"}
+              </h3>
+              <p className={s.dialogSub}>
+                {syncState.report && !syncState.report.dryRun
+                  ? "Reminders scheduled for active projects, monthly plans, and open bills."
+                  : "Preview active projects, monthly plans, and open bills matching your enabled reminders."}
+              </p>
+            </div>
+            <button type="button" className={s.closeBtn} disabled={syncState.busy} onClick={() => setSyncState(curr => ({ ...curr, open: false }))} aria-label="Close">×</button>
+          </header>
+          <div className={s.dialogBody} style={{ padding: 20, display: "grid", gap: 14 }}>
+            {syncState.busy && !syncState.report ? (
+              <p className={s.whenHint}>Scanning active orders and open bills…</p>
+            ) : syncState.error ? (
+              <p className={s.whenHint} style={{ color: "var(--pn-err, #b91c1c)", fontWeight: 600 }}>{syncState.error}</p>
+            ) : syncState.report ? (
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 10 }}>
+                  <div className={s.card} style={{ padding: 10 }}>
+                    <div className={s.stackLabel}>Orders Checked</div>
+                    <strong style={{ fontSize: 18 }}>{syncState.report.checkedOrders}</strong>
+                  </div>
+                  <div className={s.card} style={{ padding: 10 }}>
+                    <div className={s.stackLabel}>Bills Checked</div>
+                    <strong style={{ fontSize: 18 }}>{syncState.report.checkedInvoices}</strong>
+                  </div>
+                  <div className={s.card} style={{ padding: 10 }}>
+                    <div className={s.stackLabel}>{syncState.report.dryRun ? "Ready to Sync" : "Newly Scheduled"}</div>
+                    <strong style={{ fontSize: 18 }}>{syncState.report.dryRun ? syncState.report.matchedCount : syncState.report.scheduledCount}</strong>
+                  </div>
+                  <div className={s.card} style={{ padding: 10 }}>
+                    <div className={s.stackLabel}>Already Active</div>
+                    <strong style={{ fontSize: 18 }}>{syncState.report.alreadyScheduledCount}</strong>
+                  </div>
+                </div>
+                {syncState.report.byTrigger.length > 0 ? (
+                  <div className="admin-table-wrap">
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th>Trigger Point</th>
+                          <th>{syncState.report.dryRun ? "Matched" : "Scheduled"}</th>
+                          <th>Already Active</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {syncState.report.byTrigger.map(row => (
+                          <tr key={row.action}>
+                            <td><strong>{row.label}</strong></td>
+                            <td>{syncState.report?.dryRun ? row.matched : row.scheduled}</td>
+                            <td>{row.alreadyScheduled}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className={s.whenHint}>
+                    {syncState.report.dryRun
+                      ? "No new active orders or open bills need syncing right now."
+                      : "Sync finished — no new reminders were needed."}
+                  </p>
+                )}
+              </>
+            ) : null}
+          </div>
+          <footer className={s.dialogFoot}>
+            <button type="button" className={s.ghostBtn} disabled={syncState.busy} onClick={() => setSyncState(curr => ({ ...curr, open: false }))}>
+              {syncState.report && !syncState.report.dryRun ? "Close" : "Cancel"}
+            </button>
+            {syncState.report?.dryRun && syncState.report.matchedCount > 0 && (
+              <button type="button" className={s.primaryBtn} disabled={syncState.busy} onClick={() => void runSyncActive(false)}>
+                {syncState.busy ? "Syncing…" : `Sync now (${syncState.report.matchedCount})`}
+              </button>
+            )}
+          </footer>
+        </div>
+      </>
     )}
 
     <ConfirmDialog

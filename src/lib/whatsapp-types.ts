@@ -10,6 +10,7 @@ export type WhatsappStatus = {
   phone: string | null;
   paused: boolean;
   unlinkRequested: boolean;
+  reconnectRequested?: boolean;
   sentToday: number; // shown only; there is no daily limit
   minGapSec: number;
   maxAgeHours: number;
