@@ -14,13 +14,13 @@ export async function whatsappApi<T>(path: string, method = "GET", signal?: Abor
 
 export const message = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
-const QR_POLL_MS = 5_000;
-const IDLE_POLL_MS = 120_000;
+const TRANSITIONAL_POLL_MS = 5_000;
 
 /**
- * Shared WhatsApp status loader and low-frequency poller for admin panels.
- * Uses 5s polling only while actively scanning a QR code; otherwise 2 min when visible,
- * plus automatic refresh on tab focus and manual refresh().
+ * Shared WhatsApp status loader and transitional poller for admin panels.
+ * Polls every 5s only while an active handshake/transition is in progress
+ * (`qr`, `connecting`, `reconnectRequested`, `unlinkRequested`); otherwise 0 background polling
+ * (refreshes on mount, tab visibility change, and manual refresh()).
  */
 export function useWhatsappStatus({
   active,
@@ -43,7 +43,14 @@ export function useWhatsappStatus({
       .finally(() => { if (!signal?.aborted) setRefreshing(false); });
   }, [errorFallback]);
 
-  const pollMs = allowQrFastPoll && status?.connection === "qr" ? QR_POLL_MS : IDLE_POLL_MS;
+  const transitional = Boolean(
+    allowQrFastPoll && status && (
+      status.connection === "qr" ||
+      status.connection === "connecting" ||
+      status.reconnectRequested ||
+      status.unlinkRequested
+    ),
+  );
 
   useEffect(() => {
     if (!active) return;
@@ -55,11 +62,11 @@ export function useWhatsappStatus({
   }, [active, loadStatus]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || !transitional) return;
     const controller = new AbortController();
-    const timer = setInterval(() => { if (document.visibilityState === "visible") void loadStatus(controller.signal); }, pollMs);
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void loadStatus(controller.signal); }, TRANSITIONAL_POLL_MS);
     return () => { controller.abort(); clearInterval(timer); };
-  }, [active, loadStatus, pollMs]);
+  }, [active, loadStatus, transitional]);
 
   const refresh = useCallback(() => { void loadStatus(); }, [loadStatus]);
 
