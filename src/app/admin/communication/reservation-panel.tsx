@@ -276,8 +276,8 @@ export function ReservationPanel({ active = true, portalUrl = "", openAction }: 
         <>
           {tab === "running" && (
             !runningRows.length ? <p className={styles.muted}>No running reservations match this filter.</p> : (
-              <div className={c.tableWrap}>
-                <table className={c.table} aria-label="Running reservations table">
+              <div className="admin-table-wrap">
+                <table className="admin-table" aria-label="Running reservations table">
                   <thead>
                     <tr>
                       <th scope="col">Customer &amp; Offer</th>
@@ -405,8 +405,8 @@ export function ReservationPanel({ active = true, portalUrl = "", openAction }: 
 
           {tab === "package_starts" && (
             !packageRows.length ? <p className={styles.muted}>No open package requests match this filter.</p> : (
-              <div className={c.tableWrap}>
-                <table className={c.table} aria-label="Package start requests table">
+              <div className="admin-table-wrap">
+                <table className="admin-table" aria-label="Package start requests table">
                   <thead>
                     <tr>
                       <th scope="col">Customer &amp; Package</th>
@@ -466,8 +466,8 @@ export function ReservationPanel({ active = true, portalUrl = "", openAction }: 
 
           {tab === "closed" && (
             !closedRows.length ? <p className={styles.muted}>No completed or expired reservations match this filter.</p> : (
-              <div className={c.tableWrap}>
-                <table className={c.table} aria-label="Recently closed reservations table">
+              <div className="admin-table-wrap">
+                <table className="admin-table" aria-label="Recently closed reservations table">
                   <thead>
                     <tr>
                       <th scope="col">Customer &amp; Offer</th>

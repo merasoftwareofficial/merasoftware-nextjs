@@ -71,21 +71,31 @@ export function FinalMessagePanel({ active = true }: { active?: boolean }) {
       <h3>Needs decision{status ? ` (${status.needsDecision.length.toLocaleString("en-IN")})` : ""}</h3>
       {lines.length > 0 && <p className={s.note}>{lines.map(([count, label]) => `${count.toLocaleString("en-IN")} ${label}`).join(" · ")}</p>}
       {!status ? <Loader label="Loading…" /> : !status.needsDecision.length ? <p className={s.note}>No replies waiting for you.</p>
-        : <div className={c.tableWrap}>
-            <table className={c.table}>
-              <thead><tr><th>Person</th><th>Reply</th><th>Time</th><th>Decision</th></tr></thead>
+        : <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead><tr><th>Person</th><th>Reply</th><th>Time</th><th style={{ textAlign: "right" }}>Decision</th></tr></thead>
               <tbody>
                 {status.needsDecision.map(row => (
                   <tr key={row._id}>
                     <td>
-                      <strong>{row.name || (row.phone ? phoneLabel(row.phone) : "No name")}</strong>
+                      <strong style={{ color: "var(--pn-text)" }}>{row.name || (row.phone ? phoneLabel(row.phone) : "No name")}</strong>
                       <div className={s.subMeta}>{row.subjectKind === "client" ? "Matured client" : "Lead"}{row.name && row.phone ? ` · ${phoneLabel(row.phone)}` : ""}</div>
                     </td>
                     <td>{row.lastReplyText || "Message"}</td>
-                    <td className={s.subMeta}>{row.lastReplyAt ? formatIndiaDate(row.lastReplyAt, { year: undefined, hour: "numeric", minute: "2-digit", hour12: true }) : "—"}</td>
-                    <td>
-                      <div className={c.rowActions}>
-                        {CHOICES.map(choice => <button key={choice.id} type="button" className={c.smallBtn} disabled={busy} onClick={() => void decide(row, choice)}>{choice.label}</button>)}
+                    <td style={{ whiteSpace: "nowrap" }} className={s.subMeta}>{row.lastReplyAt ? formatIndiaDate(row.lastReplyAt, { year: undefined, hour: "numeric", minute: "2-digit", hour12: true }) : "—"}</td>
+                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                        {CHOICES.map(choice => (
+                          <button
+                            key={choice.id}
+                            type="button"
+                            className={choice.id === "interested" ? "admin-button" : "admin-action"}
+                            disabled={busy}
+                            onClick={() => void decide(row, choice)}
+                          >
+                            {choice.label}
+                          </button>
+                        ))}
                       </div>
                     </td>
                   </tr>

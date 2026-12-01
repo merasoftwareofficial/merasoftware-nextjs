@@ -7,7 +7,11 @@ export const COMMUNICATION_SECTIONS = [
   { id: "automated-messages", label: "Automated message system", panel: "automated-messages" },
   { id: "broadcast", label: "Broadcast", panel: "broadcast" },
   { id: "review", label: "Review & delivery", panel: "email-review" },
-  { id: "workflows", label: "Workflows & settings", panel: "whatsapp-connection" },
+  { id: "whatsapp-queue", label: "WhatsApp queue & history", panel: "whatsapp-queue" },
+  { id: "auto-reply", label: "Auto Reply", panel: "auto-reply" },
+  { id: "final-message", label: "Final Messages", panel: "final-message" },
+  { id: "reservation", label: "Reservations", panel: "reservation" },
+  { id: "settings", label: "Settings", panel: "whatsapp-connection" },
 ] as const;
 
 export type CommunicationSectionId = (typeof COMMUNICATION_SECTIONS)[number]["id"];
@@ -17,7 +21,10 @@ export function communicationSectionOf(panel: string | null, tab: string | null)
   if (panel === "automated-messages") return "automated-messages";
   if (panel === "broadcast") return "broadcast";
   if (panel === "email-review" || panel === "reminder-history") return "review";
-  if (panel === "whatsapp-queue") return tab === "rules" ? "workflows" : "review";
-  if (panel === "whatsapp-connection" || panel === "auto-reply" || panel === "final-message" || panel === "reservation") return "workflows";
+  if (panel === "whatsapp-queue") return tab === "rules" ? "settings" : "whatsapp-queue";
+  if (panel === "auto-reply") return "auto-reply";
+  if (panel === "final-message") return "final-message";
+  if (panel === "reservation") return "reservation";
+  if (panel === "whatsapp-connection" || panel === "whatsapp-rules") return "settings";
   return null;
 }

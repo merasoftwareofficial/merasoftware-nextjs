@@ -112,8 +112,8 @@ export function AutoReplyPanel({ active = true, onOpenActions }: { active?: bool
       <h3>Recognised messages{counts ? ` (${counts.total.toLocaleString("en-IN")})` : ""}</h3>
       {counts && counts.total > 0 && <p className={s.note}>{counts.newLeads.toLocaleString("en-IN")} added to leads · {counts.repliesSent.toLocaleString("en-IN")} {counts.repliesSent === 1 ? "reply" : "replies"} sent · {counts.repliesWaiting.toLocaleString("en-IN")} waiting</p>}
       {!status ? <Loader label="Loading…" /> : !status.detected.rows.length ? <p className={s.note}>No messages recognised yet.</p>
-        : <div className={c.tableWrap}>
-            <table className={c.table}>
+        : <div className="admin-table-wrap">
+            <table className="admin-table">
               <thead><tr><th>Contact</th><th>Message</th><th>Time</th><th>Status &amp; outcome</th></tr></thead>
               <tbody>
                 {status.detected.rows.map(row => (

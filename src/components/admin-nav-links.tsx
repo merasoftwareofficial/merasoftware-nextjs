@@ -6,21 +6,22 @@
  * the groups this role may see; this part exists because the /admin layout
  * persists through navigation, so only the client knows the current URL.
  *
- * An item with `sub` opens while the page is one of its pages and lists its
- * sub-tabs under it. The open group comes from the URL alone, so only one group
- * is open at a time and a fresh /admin shows every group collapsed.
+ * An item with `sub` renders as an expand/collapse toggle button (no page load
+ * on click) and lists its sub-tabs under it. Only one group is open at a time:
+ * the group matching the current URL starts expanded, and clicking any group
+ * expands it (collapsing any other) or collapses it if already open.
  *
  * `soft` items stay on the page when they point at it: the Communication page
  * switches panels from its own URL, so a sidebar click there only changes the
  * URL and does not reload the page.
  */
 
-import { useEffect, useSyncExternalStore, type MouseEvent } from "react";
+import { useEffect, useState, useSyncExternalStore, type MouseEvent } from "react";
 import Link from "@/components/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { communicationSectionOf } from "@/app/admin/communication/communication-sections";
 
-export type AdminNavSub = { label: string; href: string; section?: string };
+export type AdminNavSub = { label: string; href: string; section?: string | null };
 export type AdminNavItem = { label: string; href: string; also?: string[]; sub?: AdminNavSub[]; soft?: boolean };
 export type AdminNavGroup = { title?: string; items: AdminNavItem[] };
 
@@ -50,7 +51,14 @@ function NavIcon({ href }: { href: string }) {
   }
 }
 
-function NavRow({ href, label, active, soft, pathname, sub = false, hasSub = false }: { href: string; label: string; active: boolean; soft: boolean; pathname: string; sub?: boolean; hasSub?: boolean }) {
+function NavRow({ href, label, active, soft, pathname, sub = false, hasSub = false, expanded = false, onToggle }: { href: string; label: string; active: boolean; soft: boolean; pathname: string; sub?: boolean; hasSub?: boolean; expanded?: boolean; onToggle?: () => void }) {
+  if (hasSub && onToggle) {
+    return <button type="button" title={label} onClick={onToggle} className={["admin-nav-toggle", active ? "active" : "", expanded ? "open" : ""].filter(Boolean).join(" ")} aria-expanded={expanded}>
+      <NavIcon href={href} />
+      <span className="admin-nav-label">{label}</span>
+      <svg className="admin-nav-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+    </button>;
+  }
   // Plain clicks on a soft link that points at this page only update the URL; the page follows it.
   const onClick = soft
     ? (event: MouseEvent<HTMLAnchorElement>) => {
@@ -59,10 +67,9 @@ function NavRow({ href, label, active, soft, pathname, sub = false, hasSub = fal
         window.history.pushState(null, "", href);
       }
     : undefined;
-  return <Link href={href} title={label} onClick={onClick} className={[sub ? "admin-nav-sub" : "", active ? "active" : ""].filter(Boolean).join(" ") || undefined} aria-current={active ? "page" : undefined} aria-expanded={hasSub ? active : undefined}>
+  return <Link href={href} title={label} onClick={onClick} className={[sub ? "admin-nav-sub" : "", active ? "active" : ""].filter(Boolean).join(" ") || undefined} aria-current={active ? "page" : undefined}>
     {!sub && <NavIcon href={href} />}
     <span className="admin-nav-label">{label}</span>
-    {hasSub && <svg className="admin-nav-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>}
   </Link>;
 }
 
@@ -71,14 +78,22 @@ export function AdminNavLinks({ groups }: { groups: AdminNavGroup[] }) {
   const params = useSearchParams();
   const panel = params?.get("panel") ?? null;
   const tab = params?.get("tab") ?? null;
+  const [openOverride, setOpenOverride] = useState<{ path: string; key: string | null } | null>(null);
+  const activeGroupHref = groups.flatMap(group => group.items).find(item => item.sub?.length && [item.href, ...(item.also ?? [])].some(path => under(pathname, path)))?.href ?? null;
+  const openKey = openOverride && openOverride.path === pathname ? openOverride.key : activeGroupHref;
+  const toggleGroup = (key: string) => {
+    setOpenOverride({ path: pathname, key: openKey === key ? null : key });
+  };
   return <>{groups.map(({ title, items }, index) => (
     <div key={title ?? `group-${index}`} className="admin-nav-group">
       {index > 0 && <hr className="admin-nav-sep" />}
       {items.map(({ label, href, also = [], sub, soft = false }) => {
         const active = [href, ...also].some(path => under(pathname, path));
+        const hasSub = !!sub?.length;
+        const expanded = hasSub && openKey === href;
         return <div key={href} className="admin-nav-item">
-          <NavRow href={href} label={label} active={active} soft={soft} pathname={pathname} hasSub={!!sub?.length} />
-          {sub && active && <div className="admin-nav-sublist">
+          <NavRow href={href} label={label} active={active} soft={soft} pathname={pathname} hasSub={hasSub} expanded={expanded} onToggle={hasSub ? () => toggleGroup(href) : undefined} />
+          {sub && expanded && <div className="admin-nav-sublist">
             {sub.map(child => {
               const childActive = child.section !== undefined ? pathOf(child.href) === pathname && communicationSectionOf(panel, tab) === child.section : under(pathname, pathOf(child.href));
               return <NavRow key={child.href} href={child.href} label={child.label} active={childActive} soft={soft} pathname={pathname} sub />;

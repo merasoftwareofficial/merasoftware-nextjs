@@ -17,14 +17,19 @@ const navigation: { title?: string; items: (AdminNavItem & { minimum: Role })[] 
   { title: "Business", items: [
     { label: "Leads", href: "/admin/leads", minimum: "editor" },
     { label: "Packages", href: "/admin/packages", minimum: "admin", also: ["/admin/offers", "/admin/plans", "/admin/add-ons"], sub: [
-      { label: "Offers", href: "/admin/offers" },
-      { label: "Plans", href: "/admin/plans" },
+      { label: "All Packages", href: "/admin/packages" },
+      { label: "All Plans", href: "/admin/plans" },
       { label: "Add-ons", href: "/admin/add-ons" },
+      { label: "Offers", href: "/admin/offers" },
     ] },
-    { label: "Communication", href: "/admin/communication", minimum: "admin", also: ["/admin/email-control", "/admin/whatsapp"], soft: true, sub: COMMUNICATION_SECTIONS.map(({ id, label, panel }) => ({ label, href: `/admin/communication?panel=${panel}`, section: id })) },
+    { label: "Communication", href: "/admin/communication", minimum: "admin", also: ["/admin/email-control", "/admin/whatsapp"], soft: true, sub: [
+      { label: "Overview", href: "/admin/communication", section: null },
+      ...COMMUNICATION_SECTIONS.map(({ id, label, panel }) => ({ label, href: `/admin/communication?panel=${panel}`, section: id })),
+    ] },
   ] },
   { title: "Website", items: [
     { label: "Content Management", href: "/admin/content", minimum: "editor", also: ["/admin/homepage-variants", "/admin/visuals", "/admin/portfolio", "/admin/media"], sub: [
+      { label: "Page content", href: "/admin/content" },
       { label: "Homepage variants", href: "/admin/homepage-variants" },
       { label: "Section visuals", href: "/admin/visuals" },
       { label: "Portfolio", href: "/admin/portfolio" },

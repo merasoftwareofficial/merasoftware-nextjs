@@ -4,28 +4,58 @@ import { useState } from "react";
 import { CapsuleSelect } from "@/components/capsule-select";
 import { emailControlApi } from "@/lib/email-control-client";
 import { formatIndiaDateTime } from "@/lib/date-time";
-import type { Application, EmailOutboxData } from "@/lib/email-control-types";
+import type { Application, EmailHistory, EmailOutboxData } from "@/lib/email-control-types";
 import styles from "./email-control.module.css";
 
+type TaggedOutboxRow = EmailHistory & { _app: Application };
 const emptyFilters = { status: "all", q: "", from: "", to: "" };
-export function EmailOutbox({ application, revision, active = true }: { application: Application; revision: number; active?: boolean }) {
+export function EmailOutbox({ application, mixedApps = false, appFilter = "all", revision, active = true }: { application: Application; mixedApps?: boolean; appFilter?: "all" | Application; revision: number; active?: boolean }) {
   const [filters, setFilters] = useState(emptyFilters);
   const [query, setQuery] = useState({ ...emptyFilters, page: 1 });
   const [retry, setRetry] = useState(0);
-  const [result, setResult] = useState<{ key: string; data: EmailOutboxData } | null>(null);
+  const [result, setResult] = useState<{ key: string; data: EmailOutboxData; rows: TaggedOutboxRow[] } | null>(null);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
   const params = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)])).toString();
-  const requestKey = `${application}:${params}:${revision}:${retry}`;
-  useCommunicationRefresh(signal => emailControlApi<EmailOutboxData>(application, `/outbox?${params}`, "GET", undefined, signal)
-    .then(data => { if (!signal.aborted) { setResult({ key: requestKey, data }); setError(null); } })
-    .catch(err => { if (!signal.aborted) setError({ key: requestKey, message: err instanceof Error ? err.message : "Could not load Outbox." }); }), active, 0, requestKey);
+  const requestKey = `${mixedApps ? "mixed" : application}:${appFilter}:${params}:${revision}:${retry}`;
+  useCommunicationRefresh(signal => {
+    const apps: Application[] = mixedApps
+      ? (appFilter === "all" ? ["website", "portal"] : [appFilter])
+      : [application];
+    return Promise.all(apps.map(app => emailControlApi<EmailOutboxData>(app, `/outbox?${params}`, "GET", undefined, signal).then(res => ({ app, res }))))
+      .then(parts => {
+        if (signal.aborted) return;
+        const first = parts[0].res;
+        const mergedRows: TaggedOutboxRow[] = parts
+          .flatMap(({ app, res }) => res.rows.map(row => ({ ...row, _app: app })))
+          .sort((a, b) => Date.parse(b.sentAt || b.updatedAt || b.expiresAt) - Date.parse(a.sentAt || a.updatedAt || a.expiresAt));
+        const combined: EmailOutboxData = parts.length === 1 ? first : {
+          rows: mergedRows,
+          total: parts.reduce((sum, p) => sum + p.res.total, 0),
+          page: first.page,
+          pages: Math.max(...parts.map(p => p.res.pages)),
+          pageSize: parts.reduce((sum, p) => sum + p.res.pageSize, 0),
+          serverNow: first.serverNow,
+          summary: {
+            sent: parts.reduce((sum, p) => sum + p.res.summary.sent, 0),
+            todaySent: parts.reduce((sum, p) => sum + p.res.summary.todaySent, 0),
+            sentRecipients: parts.reduce((sum, p) => sum + p.res.summary.sentRecipients, 0),
+            failed: parts.reduce((sum, p) => sum + p.res.summary.failed, 0),
+            sending: parts.reduce((sum, p) => sum + p.res.summary.sending, 0),
+          },
+        };
+        setResult({ key: requestKey, data: combined, rows: mergedRows });
+        setError(null);
+      })
+      .catch(err => { if (!signal.aborted) setError({ key: requestKey, message: err instanceof Error ? err.message : "Could not load Outbox." }); });
+  }, active, 0, requestKey);
 
   const data = result?.data ?? null;
+  const rows = result?.rows ?? [];
   const failure = error?.key === requestKey ? error.message : null;
   const loading = !data && !failure;
   return <section className={styles.section} aria-labelledby="outbox-title">
     <div className={styles.toolbar}><h2 id="outbox-title">Outbox</h2><button className="admin-action" disabled={loading} onClick={() => setRetry(value => value + 1)}>Refresh Outbox</button></div>
-    <p className={styles.muted}>Sent messages and delivery attempts for {application === "website" ? "Website" : "Portal"}. All times are IST.</p>
+    <p className={styles.muted}>Sent messages and delivery attempts{mixedApps ? (appFilter === "all" ? " across Website & Portal" : ` for ${appFilter === "website" ? "Website" : "Portal"}`) : ` for ${application === "website" ? "Website" : "Portal"}`}. All times are IST.</p>
     {data && <dl className={styles.summary}>
       {[["Total sent", data.summary.sent], ["Today sent (IST)", data.summary.todaySent], ["Sent recipients", data.summary.sentRecipients], ["Failed", data.summary.failed], ["Sending", data.summary.sending]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{Number(value).toLocaleString("en-IN")}</dd></div>)}
     </dl>}
@@ -42,9 +72,9 @@ export function EmailOutbox({ application, revision, active = true }: { applicat
     {failure && <p className={styles.error} role="alert">{failure} <button onClick={() => setRetry(value => value + 1)}>Retry Outbox</button></p>}
     {data && <>
       <p>{data.total.toLocaleString("en-IN")} matching {data.total === 1 ? "message" : "messages"}</p>
-      {!data.rows.length ? <p>No matching outgoing message records.</p> : <div className={styles.tableWrap}><table className={styles.table}>
-        <thead><tr><th>Recipient / message</th><th>Status</th><th>Sent at (IST)</th><th>Details</th></tr></thead>
-        <tbody>{data.rows.map(row => {
+      {!rows.length ? <div className="admin-panel"><p>No matching outgoing message records.</p></div> : <div className="admin-table-wrap"><table className="admin-table">
+        <thead><tr>{mixedApps && <th>App</th>}<th>Channel</th><th>Message / Subject</th><th>Recipient</th><th>Status</th><th>Sent at (IST)</th><th>Details</th></tr></thead>
+        <tbody>{rows.map(row => {
           const ch = row.plannedChannel
             || (row.delivery?.channels?.length ? (row.delivery.channels.length === 2 ? "both" : row.delivery.channels[0]) : null);
           const rawPhone = row.whatsappTo || row.delivery?.recipients?.find(r => r.phone)?.phone || "";
@@ -56,25 +86,27 @@ export function EmailOutbox({ application, revision, active = true }: { applicat
               ? (emailLabel || "—")
               : ([phoneLabel, emailLabel].filter(Boolean).join(" · ") || "—");
           const badge = ch === "whatsapp"
-            ? { label: "WhatsApp only", bg: "#e8f8ee", color: "#146c38", border: "#b7e4c7" }
+            ? { label: "WhatsApp", bg: "#e8f8ee", color: "#146c38", border: "#b7e4c7" }
             : ch === "email"
-              ? { label: "Email only", bg: "#eef4ff", color: "#1d4ed8", border: "#bfdbfe" }
+              ? { label: "Email", bg: "#eef4ff", color: "#1d4ed8", border: "#bfdbfe" }
               : ch === "both"
                 ? { label: "WhatsApp + Email", bg: "#f3e8ff", color: "#6b21a8", border: "#d8b4fe" }
                 : null;
           const workLabel = row.triggerLabel || (row.event === "reminder.automated" ? "Automated message" : row.event);
           return (
-            <tr key={row._id}>
+            <tr key={`${row._app}-${row._id}`}>
+              {mixedApps && <td style={{ whiteSpace: "nowrap" }}><span className="status status-draft">{row._app === "portal" ? "Portal" : "Website"}</span></td>}
+              <td style={{ whiteSpace: "nowrap" }}>{badge ? <span style={{ fontSize: "11px", fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: badge.bg, color: badge.color, border: `1px solid ${badge.border}` }}>{badge.label}</span> : "—"}</td>
               <td>
-                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-                  {badge && <span style={{ fontSize: "11px", fontWeight: 600, padding: "2px 8px", borderRadius: 999, background: badge.bg, color: badge.color, border: `1px solid ${badge.border}` }}>{badge.label}</span>}
-                  <strong>{ch === "whatsapp" ? workLabel : row.subject}</strong>
-                </div>
-                <p>{recipient}</p>
-                <small>{workLabel}</small>
+                <strong style={{ color: "var(--pn-text)" }}>{ch === "whatsapp" ? workLabel : row.subject}</strong>
+                <div style={{ fontSize: "var(--fs-meta)", color: "var(--pn-muted)" }}>{workLabel}</div>
               </td>
-              <td>{row.status}{row.failure && <p className={styles.error}>{row.failure}</p>}</td>
-              <td>{row.sentAt ? formatIndiaDateTime(row.sentAt) : row.status === "sent" ? "Time unavailable" : "Not sent"}</td>
+              <td>{recipient}</td>
+              <td style={{ whiteSpace: "nowrap" }}>
+                <span className={`status ${row.status === "sent" ? "status-live" : "status-draft"}`}>{row.status}</span>
+                {row.failure && <p className={styles.error}>{row.failure}</p>}
+              </td>
+              <td style={{ whiteSpace: "nowrap" }}>{row.sentAt ? formatIndiaDateTime(row.sentAt) : row.status === "sent" ? "Time unavailable" : "Not sent"}</td>
               <td><details><summary>Delivery details</summary>
                 <p>From: {row.sender || "Unavailable for this record"}</p>
                 <p>Template: {row.templateName || "Unavailable for this record"}</p>
