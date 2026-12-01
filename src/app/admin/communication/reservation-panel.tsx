@@ -16,7 +16,6 @@ import styles from "../email-control/email-control.module.css";
 import c from "./actions-panel.module.css";
 import s from "./communication.module.css";
 import b from "./broadcast.module.css";
-import { LegacyReminderHistory } from "./legacy-reminder-history";
 import { InfoTip } from "./reminder-info";
 import { ReminderPauseControl } from "./reminder-pause-control";
 import { RESERVATION_MESSAGES } from "./reminder-work-info";
@@ -341,9 +340,6 @@ export function ReservationPanel({ active = true, portalUrl = "", openAction }: 
                                 <button type="button" className={c.manage} disabled={!!busyId} onClick={() => void openPaidProjects(row)}>
                                   Link paid project
                                 </button>
-                                <button type="button" className={c.manage} onClick={() => setHistoryFor(isHistoryOpen ? null : row.id)}>
-                                  {isHistoryOpen ? "Hide history" : "History"}
-                                </button>
                               </div>
                             </td>
                           </tr>
@@ -395,13 +391,6 @@ export function ReservationPanel({ active = true, portalUrl = "", openAction }: 
                                     </>
                                   )}
                                 </section>
-                              </td>
-                            </tr>
-                          )}
-                          {isHistoryOpen && (
-                            <tr className={c.row}>
-                              <td colSpan={5}>
-                                <LegacyReminderHistory source="reservation" entityId={row.id} active={active} defaultOpen compact title="Reservation message history" openAction={openAction} />
                               </td>
                             </tr>
                           )}
@@ -463,19 +452,9 @@ export function ReservationPanel({ active = true, portalUrl = "", openAction }: 
                                 <button type="button" className={c.manage} disabled={!!busyId} onClick={() => void closePackageRequest(row)}>
                                   {busyId === row.id ? "Saving…" : "Close request"}
                                 </button>
-                                <button type="button" className={c.manage} onClick={() => setHistoryFor(isHistoryOpen ? null : row.id)}>
-                                  {isHistoryOpen ? "Hide history" : "History"}
-                                </button>
                               </div>
                             </td>
                           </tr>
-                          {isHistoryOpen && (
-                            <tr className={c.row}>
-                              <td colSpan={5}>
-                                <LegacyReminderHistory source="package_request" entityId={row.id} active={active} defaultOpen compact title="Request message history" openAction={openAction} />
-                              </td>
-                            </tr>
-                          )}
                         </Fragment>
                       );
                     })}
@@ -493,12 +472,10 @@ export function ReservationPanel({ active = true, portalUrl = "", openAction }: 
                     <tr>
                       <th scope="col">Customer &amp; Offer</th>
                       <th scope="col">Outcome</th>
-                      <th scope="col" className={c.right}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {closedRows.map(row => {
-                      const isHistoryOpen = historyFor === row.id;
                       return (
                         <Fragment key={row.id}>
                           <tr className={c.row}>
@@ -517,19 +494,7 @@ export function ReservationPanel({ active = true, portalUrl = "", openAction }: 
                                 <div className={c.when}>Expiry message: {row.closureStatus}</div>
                               )}
                             </td>
-                            <td className={c.right}>
-                              <button type="button" className={c.manage} onClick={() => setHistoryFor(isHistoryOpen ? null : row.id)}>
-                                {isHistoryOpen ? "Hide history" : "History"}
-                              </button>
-                            </td>
                           </tr>
-                          {isHistoryOpen && (
-                            <tr className={c.row}>
-                              <td colSpan={3}>
-                                <LegacyReminderHistory source="reservation" entityId={row.id} active={active} defaultOpen compact title="Reservation message history" openAction={openAction} />
-                              </td>
-                            </tr>
-                          )}
                         </Fragment>
                       );
                     })}

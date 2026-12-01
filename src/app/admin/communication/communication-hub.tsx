@@ -16,10 +16,7 @@ import { AutoReplyPanel } from "./auto-reply-panel";
 import { FinalMessagePanel } from "./final-message-panel";
 import { ReservationPanel } from "./reservation-panel";
 import { BroadcastPanel } from "./broadcast-panel";
-import { BusinessActivity } from "./business-activity";
 import { ReminderHistory } from "./reminder-history";
-import { TemplatesPanel } from "./templates-panel";
-import { ActionsPanel } from "./actions-panel";
 import { AutomatedMessagesPanel } from "./automated-message-panel";
 
 /**
@@ -33,7 +30,7 @@ import { AutomatedMessagesPanel } from "./automated-message-panel";
  * whenever a panel closes). Activity is Communication's own: emails and WhatsApp messages only.
  */
 export type HubState = { panel: string | null; tab: string | null; app: string | null; show?: string | null; event?: string | null };
-type PanelId = "whatsapp-connection" | "whatsapp-queue" | "broadcast" | "auto-reply" | "final-message" | "reservation" | "reminder-history" | "business-activity" | "email-templates" | "email-review" | "actions" | "automated-messages";
+type PanelId = "whatsapp-connection" | "whatsapp-queue" | "broadcast" | "auto-reply" | "final-message" | "reservation" | "reminder-history" | "email-review" | "automated-messages";
 type Tab = { id: string; label: string };
 type Panel = { group: "WhatsApp" | "Email"; title: string; description: string; tabs: Tab[]; whatsapp: boolean };
 const APPS: Tab[] = [{ id: "website", label: "Website" }, { id: "portal", label: "Portal" }];
@@ -44,15 +41,11 @@ const PANELS: Record<PanelId, Panel> = {
   "final-message": { group: "WhatsApp", title: "Final Message", whatsapp: true, tabs: [], description: "The time limit for a Negative lead's last message, and the replies that came back." },
   "reservation": { group: "WhatsApp", title: "Reservation", whatsapp: true, tabs: [], description: "Offer reservations running now with their time left, and the expiry messages sent." },
   "reminder-history": { group: "WhatsApp", title: "Reminder Activity", whatsapp: true, tabs: [], description: "Scheduled, sent and failed reminder steps from the Automated message system." },
-  "business-activity": { group: "WhatsApp", title: "Business Activity", whatsapp: true, tabs: [], description: "Recent package orders, plan starts, offer reservations and broadcasts." },
   "whatsapp-connection": { group: "WhatsApp", title: "WhatsApp Connection", whatsapp: true, tabs: [],
     description: "The linked number: connection, QR code, pause and unlink." },
   "whatsapp-queue": { group: "WhatsApp", title: "WhatsApp Queue", whatsapp: true,
     tabs: [{ id: "queue", label: "Queue" }, { id: "rules", label: "Sending rules" }, { id: "history", label: "History" }],
     description: "Messages waiting to go, the rules that pace them, and every finished message." },
-  "email-templates": { group: "Email", title: "Automatic messages", whatsapp: false, tabs: [],
-    description: "Every automatic message template from Actions, plus any remaining built-in templates." },
-  "actions": { group: "Email", title: "Actions", whatsapp: false, tabs: [], description: "Every action that changes data, grouped by the part of the website or portal it belongs to." },
   "email-review": { group: "Email", title: "Message Review", whatsapp: false,
     tabs: [{ id: "review", label: "Review" }, { id: "outbox", label: "Outbox" }, { id: "history", label: "History" }],
     description: "Messages waiting for Send / Don’t send, the Outbox and every decision." },
@@ -64,17 +57,15 @@ function normalize(state: HubState, portalAdmin: boolean): View {
   const panel = IDS.find(id => id === state.panel) ?? null;
   const tabs = panel ? PANELS[panel].tabs : [];
   const tab = tabs.find(item => item.id === state.tab)?.id ?? tabs[0]?.id ?? "";
-  const appSource = panel === "email-templates" ? (state.tab || state.app) : state.app;
   const show = panel === "whatsapp-queue" && tab === "history" && state.show === "not-sent" ? "not-sent" : null;
-  return { panel, tab, app: appSource === "portal" && portalAdmin ? "portal" : "website", show, event: panel === "email-templates" && /^[\w.]{1,100}$/.test(state.event || "") ? state.event! : null };
+  return { panel, tab, app: state.app === "portal" && portalAdmin ? "portal" : "website", show, event: null };
 }
 function href(view: View) {
   if (!view.panel) return "/admin/communication";
   const params = new URLSearchParams({ panel: view.panel });
   if (view.tab && view.tab !== PANELS[view.panel].tabs[0]?.id) params.set("tab", view.tab);
-  if ((view.panel === "email-review" || (view.panel === "email-templates" && view.event)) && view.app === "portal") params.set("app", "portal");
+  if (view.panel === "email-review" && view.app === "portal") params.set("app", "portal");
   if (view.show) params.set("show", view.show);
-  if (view.event) params.set("event", view.event);
   return `/admin/communication?${params}`;
 }
 // Which mounted part a view shows: one per tab, or one per application for the email panels.
@@ -207,8 +198,7 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "" }: { por
   function body() {
     const whatsappParts: [string, React.ReactNode][] = [
       ["broadcast", <BroadcastPanel key="b" active={part("broadcast").shown} />],
-      ["business-activity", <BusinessActivity key="activity" active={part("business-activity").shown} openAction={() => go({ panel: "actions", tab: null, app: null })} />],
-      ["auto-reply", <AutoReplyPanel key="a" active={part("auto-reply").shown} onOpenActions={() => go({ panel: "actions", tab: null, app: null })} />],
+      ["auto-reply", <AutoReplyPanel key="a" active={part("auto-reply").shown} onOpenActions={() => go({ panel: "automated-messages", tab: null, app: null })} />],
       ["final-message", <FinalMessagePanel key="f" active={part("final-message").shown} />],
       ["reservation", <ReservationPanel key="v" active={part("reservation").shown} portalUrl={portalUrl} openAction={() => go({ panel: "automated-messages", tab: null, app: null })} />],
       ["reminder-history", <ReminderHistory key="rh" active={part("reminder-history").shown} />],
@@ -221,18 +211,9 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "" }: { por
       `email-review:${app}`,
       <EmailControlPanel workspace key={`r-${app}`} initialApplication={app} active={part(`email-review:${app}`).shown} canManagePortal={portalAdmin} view={(view.panel === "email-review" ? view.tab : "review") as EmailView} showTabs={false} onReviewCount={app === "website" ? websiteReview : portalReview} />,
     ]);
-    const templatesPart: [string, React.ReactNode] = [
-      "email-templates",
-      <section key="email-templates" aria-label="Automatic messages">
-        <TemplatesPanel
-          active={part("email-templates").shown}
-          onOpenPanel={panel => go({ panel: panel as PanelId, tab: null, app: null })}
-        />
-      </section>,
-    ];
     return <>
       {open?.whatsapp && !portalAdmin && <div className={s.locked}><span>Portal admin only</span><p>WhatsApp can be managed only by an admin who is also a portal admin.</p></div>}
-      {[...(portalAdmin ? [...whatsappParts, ...emailParts] : emailParts), templatesPart, ["automated-messages", <AutomatedMessagesPanel key="automated-messages" active={part("automated-messages").shown} />] as [string, React.ReactNode], ["actions", <ActionsPanel key="actions" active={part("actions").shown} onOpenTemplate={(event, app) => go({ panel: "email-templates", tab: app, app: null, event })} onOpenPanel={panel => go({ panel: panel as PanelId, tab: null, app: null })} />] as [string, React.ReactNode]].map(([key, node]) => part(key).mount && <div key={key} hidden={!part(key).shown}>{node}</div>)}
+      {[...(portalAdmin ? [...whatsappParts, ...emailParts] : emailParts), ["automated-messages", <AutomatedMessagesPanel key="automated-messages" active={part("automated-messages").shown} />] as [string, React.ReactNode]].map(([key, node]) => part(key).mount && <div key={key} hidden={!part(key).shown}>{node}</div>)}
     </>;
   }
 
@@ -240,9 +221,7 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "" }: { por
     {!open && <>
       <div className={s.quickActions}>
         <button type="button" className={s.quickCard} onClick={() => go({ panel: "broadcast", tab: null, app: null })}><strong>Send a broadcast</strong><span>Reach a selected group →</span></button>
-        <button type="button" className={s.quickCard} onClick={() => go({ panel: "email-templates", tab: null, app: null })}><strong>Automatic messages</strong><span>Find an action and manage its message →</span></button>
         <button type="button" className={s.quickCard} onClick={() => go({ panel: "automated-messages", tab: null, app: null })}><strong>Automated message system</strong><span>Build instant messages, reminders and stop rules →</span></button>
-        <button type="button" className={s.quickCard} onClick={() => go({ panel: "actions", tab: null, app: null })}><strong>Actions</strong><span>All actions that change data →</span></button>
       </div>
     <div className={s.overview}>
       <section className={s.card} aria-labelledby="attention-title">
@@ -282,9 +261,9 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "" }: { por
     {mounted.size > 0 && <section className={s.workspace} hidden={!open} aria-label={open?.title}>
       {open && view.panel && <>
         <header className={s.workspaceHeader}><div><h2>{open.title}</h2><p>{open.description}</p></div></header>
-        {(["email-review", "whatsapp-queue", "business-activity", "reminder-history"].includes(view.panel) && !(view.panel === "whatsapp-queue" && view.tab === "rules")) && <div className={s.subNav} aria-label="Review and delivery sections">
+        {(["email-review", "whatsapp-queue", "reminder-history"].includes(view.panel) && !(view.panel === "whatsapp-queue" && view.tab === "rules")) && <div className={s.subNav} aria-label="Review and delivery sections">
           <button type="button" aria-pressed={view.panel === "email-review"} onClick={() => go({ panel: "email-review", tab: null, app: null })}>Message review & history</button>
-          {portalAdmin && <><button type="button" aria-pressed={view.panel === "whatsapp-queue"} onClick={() => go({ panel: "whatsapp-queue", tab: null, app: null })}>WhatsApp queue & history</button><button type="button" aria-pressed={view.panel === "business-activity"} onClick={() => go({ panel: "business-activity", tab: null, app: null })}>Business activity</button><button type="button" aria-pressed={view.panel === "reminder-history"} onClick={() => go({ panel: "reminder-history", tab: null, app: null })}>Reminder activity</button></>}
+          {portalAdmin && <><button type="button" aria-pressed={view.panel === "whatsapp-queue"} onClick={() => go({ panel: "whatsapp-queue", tab: null, app: null })}>WhatsApp queue & history</button><button type="button" aria-pressed={view.panel === "reminder-history"} onClick={() => go({ panel: "reminder-history", tab: null, app: null })}>Reminder activity</button></>}
         </div>}
         {(["whatsapp-connection", "auto-reply", "final-message", "reservation"].includes(view.panel) || (view.panel === "whatsapp-queue" && view.tab === "rules")) && <div className={s.subNav} aria-label="Workflows and settings sections">
           {([ ["whatsapp-connection", "Connection"], ["whatsapp-queue", "Sending rules"], ["auto-reply", "Auto Reply"], ["final-message", "Final Message"], ["reservation", "Reservations"] ] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={view.panel === id} disabled={!portalAdmin} onClick={() => go({ panel: id, tab: id === "whatsapp-queue" ? "rules" : null, app: null })}>{label}</button>)}

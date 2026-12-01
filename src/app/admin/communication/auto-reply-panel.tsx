@@ -72,8 +72,8 @@ export function AutoReplyPanel({ active = true, onOpenActions }: { active?: bool
     {(error || loadError) && <p role="alert" className={s.error}>{error || loadError}</p>}
     {notice && <p role="status" className={s.notice}>{notice}</p>}
     <p className={s.note}>
-      Replies and automatic lead updates for WhatsApp ad messages can now be managed as an Action rule (<strong>WhatsApp ad message received</strong>) in Actions.{" "}
-      {onOpenActions && <button type="button" className={s.link} onClick={onOpenActions}>Open Actions</button>}
+      Replies and automatic lead updates for WhatsApp ad messages can now be managed as a trail (<strong>WhatsApp ad message received</strong>) in Automated message system.{" "}
+      {onOpenActions && <button type="button" className={s.link} onClick={onOpenActions}>Open Automated message system</button>}
     </p>
     {status && recognise && !status.listening && <p role="alert" className={s.error}>WhatsApp is not connected, so messages can&apos;t be recognised right now. Check WhatsApp Connection.</p>}
 

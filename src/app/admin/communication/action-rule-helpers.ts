@@ -1,4 +1,68 @@
-import type { ActionRuleRecord, BuiltInInfo, FormActionOption } from "./action-rule-form";
+export type TimingRef = "after_action" | "before_due" | "on_due" | "after_due";
+export type RuleStep = {
+  timingRef: TimingRef;
+  unit?: "days" | "hours";
+  days: number;
+  hours?: number;
+  channel: "whatsapp" | "email" | "both";
+  subject: string;
+  text: string;
+};
+export type RuleCondition = "anytime" | "unpaid" | "paid" | "installment_due" | "upload_pending";
+export type RuleScopeKind = "all" | "monthly" | "one_time" | "package" | "offer_payment";
+export type DoAlsoType = "change_lead_stage" | "add_lead_note" | "stop_reminders";
+export type DoAlsoStep = { type: DoAlsoType; stage?: string; note?: string };
+export type RuleOrigin = "new" | "migrated" | "migrated_edited";
+export type ActionRuleRecord = {
+  _id?: string;
+  id?: string;
+  purpose?: string;
+  kind: "template" | "reminder";
+  action: string;
+  actionId?: string;
+  originFilter?: string[];
+  audience: "customer" | "admin";
+  condition: RuleCondition;
+  minProgress?: number;
+  maxRemainingLimit?: number | null;
+  scope: { kind: RuleScopeKind; packageSlug?: string };
+  steps: RuleStep[];
+  repeat: { times: number; everyDays: number; perDay?: number };
+  stopOn: string[];
+  doAlso?: DoAlsoStep[];
+  control: "auto" | "review" | "off";
+  enabled: boolean;
+  origin?: RuleOrigin;
+  migratedFrom?: string;
+  pairId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  revision?: number;
+};
+export type ConditionOption = { key: string; label: string };
+export type BuiltInInfo = {
+  templates: { event: string; label: string; app: "portal" | "website"; panel?: "email-templates" | "broadcast"; mode?: "auto" | "review" | "off"; active?: boolean }[];
+  reminders: { panel: string; label: string }[];
+};
+export type FormActionOption = {
+  id: string;
+  title: string;
+  what?: string;
+  when?: string;
+  category?: string;
+  method: string;
+  endpoint: string;
+  triggerKey?: string | null;
+  supportsScope?: boolean;
+  supportsProgress?: boolean;
+  supportsLimit?: boolean;
+  defaultStopOn?: string[];
+  conditions?: ConditionOption[];
+  builtIn?: BuiltInInfo;
+  rules?: ActionRuleRecord[];
+  isTriggerGroup?: boolean;
+  origins?: { id: string; title: string; surface: string; method: string; endpoint: string }[];
+};
 
 export type ActionSurface = "Admin" | "Client" | "Website" | "System";
 

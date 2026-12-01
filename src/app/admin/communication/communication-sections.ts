@@ -6,8 +6,6 @@
 export const COMMUNICATION_SECTIONS = [
   { id: "automated-messages", label: "Automated message system", panel: "automated-messages" },
   { id: "broadcast", label: "Broadcast", panel: "broadcast" },
-  { id: "automatic", label: "Automatic messages", panel: "email-templates" },
-  { id: "actions", label: "Actions", panel: "actions" },
   { id: "review", label: "Review & delivery", panel: "email-review" },
   { id: "workflows", label: "Workflows & settings", panel: "whatsapp-connection" },
 ] as const;
@@ -18,9 +16,7 @@ export type CommunicationSectionId = (typeof COMMUNICATION_SECTIONS)[number]["id
 export function communicationSectionOf(panel: string | null, tab: string | null): CommunicationSectionId | null {
   if (panel === "automated-messages") return "automated-messages";
   if (panel === "broadcast") return "broadcast";
-  if (panel === "email-templates") return "automatic";
-  if (panel === "actions") return "actions";
-  if (panel === "email-review" || panel === "business-activity" || panel === "reminder-history") return "review";
+  if (panel === "email-review" || panel === "reminder-history") return "review";
   if (panel === "whatsapp-queue") return tab === "rules" ? "workflows" : "review";
   if (panel === "whatsapp-connection" || panel === "auto-reply" || panel === "final-message" || panel === "reservation") return "workflows";
   return null;

@@ -11,7 +11,7 @@ import { CommunicationHub, type HubState } from "./communication-hub";
 // ?panel=…&tab=…&app=… opens a panel directly. Old links (/admin/email-control, /admin/whatsapp, the old
 // left menu's ?view=… and the first card layout's ?panel=…) redirect to the panel that now holds them.
 const OLD_LINKS: Record<string, string> = {
-  "view:website-actions": "panel=email-templates", "view:portal-actions": "panel=email-templates&tab=portal",
+  "view:website-actions": "panel=automated-messages", "view:portal-actions": "panel=automated-messages",
   "view:whatsapp-rules": "panel=whatsapp-queue&tab=rules", "view:whatsapp-number": "panel=whatsapp-connection",
   "view:whatsapp-queue": "panel=whatsapp-queue", "view:whatsapp-history": "panel=whatsapp-queue&tab=history",
   "view:website-history": "panel=email-review", "view:portal-history": "panel=email-review&app=portal",

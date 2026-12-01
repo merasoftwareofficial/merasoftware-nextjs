@@ -3452,29 +3452,7 @@ function TrailStageBlock({
   const canPullLegacy = Boolean(showTriggerSelect && onApplyStageLegacy);
 
   useEffect(() => {
-    if (!canPullLegacy || !stageTriggersCsv) {
-      setStageLegacyData(null);
-      return;
-    }
-    const controller = new AbortController();
-    fetch(`/api/auto-reply/action-rules/legacy-for-trigger?triggers=${encodeURIComponent(stageTriggersCsv)}`, {
-      signal: controller.signal,
-      cache: "no-store",
-    })
-      .then(res => (res.ok ? res.json().catch(() => null) : null))
-      .then(json => {
-        if (controller.signal.aborted) return;
-        const d = json?.data as LegacyPullPayload | null;
-        if (d && ((d.clientTemplates?.length || 0) > 0 || (d.adminTemplates?.length || 0) > 0 || (d.reminders?.length || 0) > 0)) {
-          setStageLegacyData(d);
-        } else {
-          setStageLegacyData(null);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setStageLegacyData(null);
-      });
-    return () => controller.abort();
+    setStageLegacyData(null);
   }, [canPullLegacy, stageTriggersCsv, legacyRefreshSeq]);
 
   function addStageReminder() {
@@ -3791,29 +3769,7 @@ function FormDialog({
   const triggersCsv = useMemo(() => [...form.triggers].sort().join(","), [form.triggers]);
   useEffect(() => {
     setLegacyPulled(false);
-    if (!triggersCsv) {
-      setLegacyData(null);
-      return;
-    }
-    const controller = new AbortController();
-    fetch(`/api/auto-reply/action-rules/legacy-for-trigger?triggers=${encodeURIComponent(triggersCsv)}`, {
-      signal: controller.signal,
-      cache: "no-store",
-    })
-      .then(res => (res.ok ? res.json().catch(() => null) : null))
-      .then(json => {
-        if (controller.signal.aborted) return;
-        const d = json?.data as LegacyPullPayload | null;
-        if (d && ((d.clientTemplates?.length || 0) > 0 || (d.adminTemplates?.length || 0) > 0 || (d.reminders?.length || 0) > 0)) {
-          setLegacyData(d);
-        } else {
-          setLegacyData(null);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setLegacyData(null);
-      });
-    return () => controller.abort();
+    setLegacyData(null);
   }, [triggersCsv]);
 
   function applyLegacyPull() {
@@ -5383,15 +5339,13 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
   const load = useCallback(async (signal: AbortSignal) => {
     setLoading(true);
     try {
-      const [actionsRes, trailsRes, legacyRes] = await Promise.all([
+      const [actionsRes, trailsRes] = await Promise.all([
         fetch("/api/auto-reply/actions?view=catalog", { signal, cache: "no-store" }),
         fetch("/api/auto-reply/action-rules/trails", { signal, cache: "no-store" }),
-        fetch("/api/auto-reply/action-rules/legacy-summary", { signal, cache: "no-store" }).catch(() => null),
       ]);
-      const [actionsJson, trailsJson, legacyJson] = await Promise.all([
+      const [actionsJson, trailsJson] = await Promise.all([
         actionsRes.json().catch(() => null),
         trailsRes.json().catch(() => null),
-        legacyRes && legacyRes.ok ? legacyRes.json().catch(() => null) : Promise.resolve(null),
       ]);
       if (!signal.aborted) {
         if (actionsRes.ok && actionsJson?.data) setActionsData(actionsJson.data as ActionsData);
@@ -5400,9 +5354,6 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
           setPanelError("");
         } else if (!trailsRes.ok) {
           setPanelError(trailsJson?.error || "Could not load saved automated messages.");
-        }
-        if (Array.isArray(legacyJson?.data)) {
-          setLegacyTriggers(legacyJson.data.filter((k: unknown): k is string => typeof k === "string"));
         }
       }
     } catch {
@@ -5748,22 +5699,13 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
 
   async function refreshTrailData(trailId?: string): Promise<{ ok: boolean; trail?: TrailForm | null; deleted?: boolean; error?: string }> {
     try {
-      const [trailsRes, legacyRes] = await Promise.all([
-        fetch("/api/auto-reply/action-rules/trails", { cache: "no-store" }),
-        fetch("/api/auto-reply/action-rules/legacy-summary", { cache: "no-store" }).catch(() => null),
-      ]);
-      const [trailsJson, legacyJson] = await Promise.all([
-        trailsRes.json().catch(() => null),
-        legacyRes && legacyRes.ok ? legacyRes.json().catch(() => null) : Promise.resolve(null),
-      ]);
+      const trailsRes = await fetch("/api/auto-reply/action-rules/trails", { cache: "no-store" });
+      const trailsJson = await trailsRes.json().catch(() => null);
       if (!trailsRes.ok) {
         return { ok: false, error: trailsJson?.error || "Could not refresh latest trails." };
       }
       const nextTrails = Array.isArray(trailsJson?.data) ? trailsJson.data.map(normalizeTrail) : [];
       setTrails(nextTrails);
-      if (Array.isArray(legacyJson?.data)) {
-        setLegacyTriggers(legacyJson.data.filter((k: unknown): k is string => typeof k === "string"));
-      }
       if (trailId) {
         const found = nextTrails.find((t: TrailForm) => t._id === trailId) || null;
         if (!found) return { ok: true, deleted: true, trail: null };
@@ -5794,15 +5736,6 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
       setTrails(curr => isEdit ? curr.map(t => t._id === saved._id ? saved : t) : [saved, ...curr]);
       if (!opts?.keepOpen) setEditing(null);
       setPanelError("");
-      // Refresh legacy summary immediately so migrated triggers drop the L badge without a page reload.
-      fetch("/api/auto-reply/action-rules/legacy-summary", { cache: "no-store" })
-        .then(r => (r.ok ? r.json().catch(() => null) : null))
-        .then(j => {
-          if (Array.isArray(j?.data)) {
-            setLegacyTriggers(j.data.filter((k: unknown): k is string => typeof k === "string"));
-          }
-        })
-        .catch(() => {});
       return saved;
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Could not save automated message.");
