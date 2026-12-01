@@ -6,6 +6,7 @@ import { VisualText, VisualTextEditor, type VisualTextEditorHandle } from "@/com
 import { useUnsavedGuard } from "@/components/unsaved-guard";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCommunicationRefresh } from "@/lib/communication-live";
+import { Loader } from "@/app/admin/email-control/loader";
 import { NumberInput } from "@/components/number-input";
 import type {
   ActionPackageOption,
@@ -5278,10 +5279,25 @@ function summarizeRepeat(rem: Reminder): string {
   return "No repeat";
 }
 
+const CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
+const TRAILS_CACHE_TTL_MS = 60 * 1000;
+const automatedCache: {
+  actionsData: ActionsData | null;
+  actionsAt: number;
+  trails: TrailForm[] | null;
+  trailsAt: number;
+} = { actionsData: null, actionsAt: 0, trails: null, trailsAt: 0 };
+
+function syncTrailsCache(nextTrails: TrailForm[]) {
+  automatedCache.trails = nextTrails;
+  automatedCache.trailsAt = Date.now();
+}
+
 export function AutomatedMessagesPanel({ active }: { active: boolean }) {
-  const [actionsData, setActionsData] = useState<ActionsData | null>(null);
+  const [actionsData, setActionsData] = useState<ActionsData | null>(() => automatedCache.actionsData);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(() => Boolean(automatedCache.actionsData && automatedCache.trails));
   const [loading, setLoading] = useState(false);
-  const [trails, setTrails] = useState<TrailForm[]>([]);
+  const [trails, setTrails] = useState<TrailForm[]>(() => automatedCache.trails ?? []);
   const [legacyTriggers, setLegacyTriggers] = useState<string[]>([]);
   const [editing, setEditing] = useState<{ trail: TrailForm; focus: EditFocus } | null>(null);
   const [expandedTplCards, setExpandedTplCards] = useState<Record<string, boolean>>({});
@@ -5292,6 +5308,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
   const [pendingDeleteTrail, setPendingDeleteTrail] = useState<{ trail: TrailForm; title: string } | null>(null);
   const [panelError, setPanelError] = useState("");
   const [reloadSeq, setReloadSeq] = useState(0);
+  const lastReloadSeqRef = useRef(0);
   const [syncState, setSyncState] = useState<{
     open: boolean;
     busy: boolean;
@@ -5337,31 +5354,52 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
   const [filterStatus, setFilterStatus] = useState<"" | "active" | "paused">("");
 
   const load = useCallback(async (signal: AbortSignal) => {
+    const manualRefresh = reloadSeq !== lastReloadSeqRef.current;
+    lastReloadSeqRef.current = reloadSeq;
+    const now = Date.now();
+    const needCatalog = manualRefresh || !automatedCache.actionsData || (now - automatedCache.actionsAt) >= CATALOG_CACHE_TTL_MS;
+    const needTrails = manualRefresh || !automatedCache.trails || (now - automatedCache.trailsAt) >= TRAILS_CACHE_TTL_MS;
+
+    if (!needCatalog && !needTrails) {
+      if (automatedCache.actionsData) setActionsData(automatedCache.actionsData);
+      if (automatedCache.trails) setTrails(automatedCache.trails);
+      setHasLoadedOnce(true);
+      return;
+    }
+
     setLoading(true);
     try {
       const [actionsRes, trailsRes] = await Promise.all([
-        fetch("/api/auto-reply/actions?view=catalog", { signal, cache: "no-store" }),
-        fetch("/api/auto-reply/action-rules/trails", { signal, cache: "no-store" }),
+        needCatalog ? fetch("/api/auto-reply/actions?view=catalog", { signal, cache: "no-store" }) : Promise.resolve(null),
+        needTrails ? fetch("/api/auto-reply/action-rules/trails", { signal, cache: "no-store" }) : Promise.resolve(null),
       ]);
       const [actionsJson, trailsJson] = await Promise.all([
-        actionsRes.json().catch(() => null),
-        trailsRes.json().catch(() => null),
+        actionsRes ? actionsRes.json().catch(() => null) : Promise.resolve(null),
+        trailsRes ? trailsRes.json().catch(() => null) : Promise.resolve(null),
       ]);
       if (!signal.aborted) {
-        if (actionsRes.ok && actionsJson?.data) setActionsData(actionsJson.data as ActionsData);
-        if (trailsRes.ok && Array.isArray(trailsJson?.data)) {
-          setTrails(trailsJson.data.map(normalizeTrail));
+        if (actionsRes?.ok && actionsJson?.data) {
+          const nextCatalog = actionsJson.data as ActionsData;
+          automatedCache.actionsData = nextCatalog;
+          automatedCache.actionsAt = Date.now();
+          setActionsData(nextCatalog);
+        }
+        if (trailsRes?.ok && Array.isArray(trailsJson?.data)) {
+          const nextTrails = trailsJson.data.map(normalizeTrail);
+          syncTrailsCache(nextTrails);
+          setTrails(nextTrails);
           setPanelError("");
-        } else if (!trailsRes.ok) {
+        } else if (trailsRes && !trailsRes.ok) {
           setPanelError(trailsJson?.error || "Could not load saved automated messages.");
         }
+        setHasLoadedOnce(true);
       }
     } catch {
       // Graceful fallback if offline
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, []);
+  }, [reloadSeq]);
 
   useCommunicationRefresh(load, active, 0, String(reloadSeq), "");
 
@@ -5705,6 +5743,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
         return { ok: false, error: trailsJson?.error || "Could not refresh latest trails." };
       }
       const nextTrails = Array.isArray(trailsJson?.data) ? trailsJson.data.map(normalizeTrail) : [];
+      syncTrailsCache(nextTrails);
       setTrails(nextTrails);
       if (trailId) {
         const found = nextTrails.find((t: TrailForm) => t._id === trailId) || null;
@@ -5733,7 +5772,11 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
         throw new Error(result?.error || "Could not save automated message.");
       }
       const saved = normalizeTrail(result.data);
-      setTrails(curr => isEdit ? curr.map(t => t._id === saved._id ? saved : t) : [saved, ...curr]);
+      setTrails(curr => {
+        const next = isEdit ? curr.map(t => t._id === saved._id ? saved : t) : [saved, ...curr];
+        syncTrailsCache(next);
+        return next;
+      });
       if (!opts?.keepOpen) setEditing(null);
       setPanelError("");
       return saved;
@@ -5758,7 +5801,11 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.data) throw new Error(result?.error || "Could not update status.");
       const updated = normalizeTrail(result.data);
-      setTrails(curr => curr.map(t => t._id === updated._id ? updated : t));
+      setTrails(curr => {
+        const next = curr.map(t => t._id === updated._id ? updated : t);
+        syncTrailsCache(next);
+        return next;
+      });
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : "Could not update status.");
     } finally {
@@ -5776,7 +5823,11 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
       });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.error || "Could not delete automated message.");
-      setTrails(curr => curr.filter(t => t._id !== trail._id));
+      setTrails(curr => {
+        const next = curr.filter(t => t._id !== trail._id);
+        syncTrailsCache(next);
+        return next;
+      });
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : "Could not delete automated message.");
     } finally {
@@ -5792,17 +5843,17 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
         <p>Create end-to-end trails in one form and manage Trails, Templates, and Reminders cleanly below.</p>
         <span className={s.liveTag} data-live={catalog.isLive}>
           <span className={s.liveDot} aria-hidden="true" />
-          {loading && !catalog.isLive ? "Loading live works…" : catalog.isLive ? `${catalog.byKey.size} works · ${catalog.packages.length} packages` : "Fallback catalog"}
+          {!hasLoadedOnce && loading ? "Loading…" : loading && catalog.isLive ? `Syncing… · ${catalog.byKey.size} works` : catalog.isLive ? `${catalog.byKey.size} works · ${catalog.packages.length} packages` : "Fallback catalog"}
         </span>
       </div>
       <div className={s.listActions}>
         <button type="button" className={s.ghostBtn} disabled={loading} onClick={() => setReloadSeq(v => v + 1)}>
           {loading ? "Refreshing…" : "Refresh"}
         </button>
-        <button type="button" className={s.ghostBtn} disabled={syncState.busy || trails.length === 0} onClick={() => void runSyncActive(true)}>
+        <button type="button" className={s.ghostBtn} disabled={!hasLoadedOnce || syncState.busy || trails.length === 0} onClick={() => void runSyncActive(true)}>
           {syncState.busy ? "Scanning…" : "Sync active orders"}
         </button>
-        <button type="button" className={s.primaryBtn} onClick={() => { setSaveError(""); setEditing({ trail: emptyForm(), focus: { mode: "full" } }); }}>
+        <button type="button" className={s.primaryBtn} disabled={!hasLoadedOnce && loading} onClick={() => { setSaveError(""); setEditing({ trail: emptyForm(), focus: { mode: "full" } }); }}>
           + Create automated msg
         </button>
       </div>
@@ -5810,6 +5861,10 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
 
     {panelError && <p className={s.whenHint} style={{ color: "var(--pn-err, #b91c1c)", fontWeight: 600 }}>{panelError}</p>}
 
+    {!hasLoadedOnce ? (
+      <Loader label="Loading automated messages…" />
+    ) : (
+      <>
     {/* 3 View Tabs + Filters (SSOT derived from saved Trails) */}
     <div className={s.viewBar}>
       <div className={s.viewTabs} role="tablist" aria-label="Automated message views">
@@ -6289,6 +6344,8 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
             )}
           </footer>
         </div>
+      </>
+    )}
       </>
     )}
 
