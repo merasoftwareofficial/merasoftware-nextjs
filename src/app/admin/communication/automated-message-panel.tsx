@@ -63,6 +63,8 @@ type TimeoutConfig = {
   nextStageId: number | null;
 };
 
+type RepeatTimezoneMode = "ist" | "client_local";
+
 type Reminder = {
   id: number;
   startTrigger: string;
@@ -75,6 +77,9 @@ type Reminder = {
   repeatForDays: number;
   repeatEveryDays: number;
   repeatPerDay: number;
+  repeatWindowStart?: string;
+  repeatWindowEnd?: string;
+  repeatTimezone?: RepeatTimezoneMode;
   countDaysFrom: BaseDate;
   condition: string;
   conditionValue: number;
@@ -324,6 +329,9 @@ const newReminder = (defaultStops: string[] = [], triggerKey?: string): Reminder
     repeatForDays: 7,
     repeatEveryDays: 2,
     repeatPerDay: 1,
+    repeatWindowStart: "",
+    repeatWindowEnd: "",
+    repeatTimezone: "ist",
     countDaysFrom: timing.countDaysFrom,
     condition: isPaymentDue ? "unpaid" : "any",
     conditionValue: 50,
@@ -473,6 +481,51 @@ function defaultConfigForAction(def: SystemActionCatalogItem): Record<string, st
   return cfg;
 }
 
+function parseTimeMinutes(hhmm?: string): number | null {
+  if (typeof hhmm !== "string") return null;
+  const m = /^(\d{2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (!Number.isFinite(h) || !Number.isFinite(min) || h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+function formatMinutes12h(totalMin: number): string {
+  const h24 = Math.floor(totalMin / 60) % 24;
+  const m = totalMin % 60;
+  const ampm = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 || 12;
+  return `${h12}:${String(m).padStart(2, "0")} ${ampm}`;
+}
+
+function describeRepeatWindowSlots(
+  start?: string,
+  end?: string,
+  perDay = 1,
+): { slots: string[]; error?: string } {
+  const sMin = parseTimeMinutes(start);
+  const eMin = parseTimeMinutes(end);
+  if (perDay <= 1) {
+    if (!start) return { slots: [] };
+    if (sMin === null) return { slots: [], error: "Choose a valid Start time." };
+    return { slots: [formatMinutes12h(sMin)] };
+  }
+  if (!start && !end) return { slots: [] };
+  if (sMin === null || eMin === null) return { slots: [], error: "Set both Start time and End time." };
+  if (eMin <= sMin) return { slots: [], error: "End time must be after Start time." };
+  const slots: string[] = [];
+  for (let i = 0; i < perDay; i++) {
+    const mins = Math.round(sMin + (i * (eMin - sMin)) / (perDay - 1));
+    slots.push(formatMinutes12h(mins));
+  }
+  return { slots };
+}
+
+function normalizeTimeString(raw: unknown): string {
+  return typeof raw === "string" && parseTimeMinutes(raw) !== null ? raw.trim() : "";
+}
+
 function normalizeReminder(raw: unknown, depth = 0): Reminder {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<Reminder>;
   const id = typeof r.id === "number" && Number.isFinite(r.id) ? r.id : nextId++;
@@ -509,6 +562,9 @@ function normalizeReminder(raw: unknown, depth = 0): Reminder {
     repeatForDays: safeForDays,
     repeatEveryDays: typeof r.repeatEveryDays === "number" && Number.isFinite(r.repeatEveryDays) ? Math.max(1, r.repeatEveryDays) : 2,
     repeatPerDay: typeof r.repeatPerDay === "number" && Number.isFinite(r.repeatPerDay) ? Math.min(4, Math.max(1, r.repeatPerDay)) : 1,
+    repeatWindowStart: normalizeTimeString(r.repeatWindowStart),
+    repeatWindowEnd: normalizeTimeString(r.repeatWindowEnd),
+    repeatTimezone: r.repeatTimezone === "client_local" ? "client_local" : "ist",
     countDaysFrom,
     condition: conditions[0] || "any",
     conditionValue: conditionValues[conditions[0]] ?? condVal,
@@ -1100,6 +1156,13 @@ function cleanSingleReminder(
   const showClient = rem.audience === "client" || rem.audience === "both";
   const showAdmin = rem.audience === "admin" || rem.audience === "both";
   const label = triggersLabel(effTriggers, byKey);
+
+  if (repeatMode !== "off") {
+    const winCheck = describeRepeatWindowSlots(rem.repeatWindowStart, rem.repeatWindowEnd, rem.repeatPerDay);
+    if (winCheck.error) {
+      return { error: `${winCheck.error} (in ${stageLabel} Reminder: ${label})`, errorBoxId: `${stagePrefix}-r${rem.id}` };
+    }
+  }
 
   if (showClient) {
     if (rem.clientMode === "universal") {
@@ -3002,8 +3065,8 @@ function ReminderCard({
         />
 
         <div className={`${s.stackField} ${s.fieldFull}`}>
-          <div className={s.gridRepeat}>
-            <div className={s.stackField}>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
+            <div className={s.stackField} style={{ flex: "1 1 200px", minWidth: 0 }}>
               <label className={s.stackLabel}>Repeat mode</label>
               <CapsuleSelect
                 className={s.select}
@@ -3025,7 +3088,7 @@ function ReminderCard({
               />
             </div>
             {reminder.repeatMode === "limited" && (
-              <div className={s.stackField}>
+              <div className={s.stackField} style={{ flex: "0 0 auto" }}>
                 <label className={s.stackLabel}>For (days)</label>
                 <NumberInput
                   className={s.numInput}
@@ -3040,7 +3103,7 @@ function ReminderCard({
             )}
             {reminder.repeatMode !== "off" && (
               <>
-                <div className={s.stackField}>
+                <div className={s.stackField} style={{ flex: "0 0 auto" }}>
                   <label className={s.stackLabel}>Every (days)</label>
                   <NumberInput
                     className={s.numInput}
@@ -3052,24 +3115,112 @@ function ReminderCard({
                     onValueChange={n => set({ repeatEveryDays: Math.max(1, n) })}
                   />
                 </div>
-                <div className={s.stackField}>
+                <div className={s.stackField} style={{ flex: "0 0 130px" }}>
                   <label className={s.stackLabel}>Per day</label>
                   <CapsuleSelect
                     className={s.select}
                     ariaLabel="Per day frequency"
                     value={String(reminder.repeatPerDay)}
-                    onChange={value => set({ repeatPerDay: Number(value || 1) })}
+                    onChange={value => {
+                      const nextPerDay = Number(value || 1);
+                      set({
+                        repeatPerDay: nextPerDay,
+                        ...(nextPerDay > 1 && !reminder.repeatWindowStart && !reminder.repeatWindowEnd
+                          ? { repeatWindowStart: "10:00", repeatWindowEnd: "20:00" }
+                          : {}),
+                      });
+                    }}
                     options={[
                       { value: "1", label: "1x / day" },
-                      { value: "2", label: "2x / day (every 12h)" },
-                      { value: "3", label: "3x / day (every 8h)" },
-                      { value: "4", label: "4x / day (every 6h)" },
+                      { value: "2", label: "2x / day" },
+                      { value: "3", label: "3x / day" },
+                      { value: "4", label: "4x / day" },
                     ]}
                   />
                 </div>
               </>
             )}
           </div>
+          {reminder.repeatMode !== "off" && (() => {
+            const win = describeRepeatWindowSlots(reminder.repeatWindowStart, reminder.repeatWindowEnd, reminder.repeatPerDay);
+            const tzLabel = reminder.repeatTimezone === "client_local" && reminder.audience !== "admin"
+              ? (reminder.audience === "both" ? "Client: local time · Admin: India IST" : "Client's local time")
+              : "India (IST)";
+            return (
+              <div className={s.stackField} style={{ marginTop: 8 }}>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: reminder.repeatPerDay > 1 ? "repeat(3, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))",
+                    gap: 12,
+                    alignItems: "end",
+                  }}
+                >
+                  <div className={s.stackField} style={{ minWidth: 0 }}>
+                    <label className={s.stackLabel}>Start time</label>
+                    <input
+                      type="time"
+                      className={s.numInput}
+                      style={{ width: "100%", textAlign: "left" }}
+                      aria-label="Reminder window start time"
+                      value={reminder.repeatWindowStart || ""}
+                      onChange={e => set({ repeatWindowStart: e.target.value })}
+                    />
+                  </div>
+                  {reminder.repeatPerDay > 1 && (
+                    <div className={s.stackField} style={{ minWidth: 0 }}>
+                      <label className={s.stackLabel}>End time</label>
+                      <input
+                        type="time"
+                        className={s.numInput}
+                        style={{ width: "100%", textAlign: "left" }}
+                        aria-label="Reminder window end time"
+                        value={reminder.repeatWindowEnd || ""}
+                        onChange={e => set({ repeatWindowEnd: e.target.value })}
+                      />
+                    </div>
+                  )}
+                  <div className={s.stackField} style={{ minWidth: 0 }}>
+                    <label className={s.stackLabel}>Timezone</label>
+                    <CapsuleSelect
+                      className={s.select}
+                      ariaLabel="Reminder window timezone"
+                      value={reminder.audience === "admin" ? "ist" : (reminder.repeatTimezone || "ist")}
+                      onChange={value => set({ repeatTimezone: value as RepeatTimezoneMode })}
+                      options={reminder.audience === "admin"
+                        ? [{ value: "ist", label: "India (IST)" }]
+                        : [
+                            { value: "ist", label: "India (IST) — Default" },
+                            { value: "client_local", label: "Client's local time (by phone)" },
+                          ]}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+                  {win.error ? (
+                    <p className={s.whenHint} style={{ color: "var(--pn-err, #b91c1c)", fontWeight: 600, margin: 0 }}>{win.error}</p>
+                  ) : win.slots.length > 0 ? (
+                    <p className={s.whenHint} style={{ margin: 0 }}>
+                      Will send at: <strong>{win.slots.join(", ")}</strong> ({tzLabel})
+                    </p>
+                  ) : (
+                    <p className={s.whenHint} style={{ margin: 0 }}>
+                      Optional: set a Start{reminder.repeatPerDay > 1 ? " & End" : ""} time (Default: {tzLabel}) so reminders never send at night.
+                    </p>
+                  )}
+                  {(reminder.repeatWindowStart || reminder.repeatWindowEnd) && (
+                    <button
+                      type="button"
+                      className={s.miniBtn}
+                      onClick={() => set({ repeatWindowStart: "", repeatWindowEnd: "" })}
+                    >
+                      Clear time
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* 4. Stop triggers (searchable multi-select SSOT) */}
@@ -5084,7 +5235,28 @@ function FormDialog({
   </div>;
 }
 
-type ListViewTab = "trails" | "templates" | "reminders";
+type ListViewTab = "trails" | "templates" | "reminders" | "priority";
+type SendingPriorityLevel = "high" | "normal" | "low";
+type PriorityEntry = { priority: SendingPriorityLevel; order: number };
+
+type DerivedPriorityRow = {
+  rowKey: string;
+  kind: "instant" | "reminder";
+  title: string;
+  triggerLabel: string;
+  trailRootLabel: string;
+  stageNum: number;
+  stageIndex: number;
+  audienceLabel: string;
+  channels: Channel[];
+  scopeLabel: string;
+  isOn: boolean;
+  summary: string;
+  trail: TrailForm;
+  focusMode: "template" | "reminder";
+};
+
+const PRIORITY_RANK: Record<SendingPriorityLevel, number> = { high: 0, normal: 1, low: 2 };
 
 type DerivedTemplateRow = {
   rowKey: string;
@@ -5142,9 +5314,11 @@ function summarizeReminderTiming(rem: Reminder): string {
 }
 
 function summarizeRepeat(rem: Reminder): string {
-  if (rem.repeatMode === "permanent") return `Every ${rem.repeatEveryDays}d (${rem.repeatPerDay}x/day) until stop`;
-  if (rem.repeatMode === "until_due") return `Every ${rem.repeatEveryDays}d (${rem.repeatPerDay}x/day) until due date`;
-  if (rem.repeatMode === "limited") return `Every ${rem.repeatEveryDays}d for ${rem.repeatForDays}d (${rem.repeatPerDay}x/day)`;
+  const win = describeRepeatWindowSlots(rem.repeatWindowStart, rem.repeatWindowEnd, rem.repeatPerDay);
+  const winText = win.slots.length > 0 ? ` [${win.slots.join(", ")} ${rem.repeatTimezone === "client_local" && rem.audience !== "admin" ? "Local" : "IST"}]` : "";
+  if (rem.repeatMode === "permanent") return `Every ${rem.repeatEveryDays}d (${rem.repeatPerDay}x/day${winText}) until stop`;
+  if (rem.repeatMode === "until_due") return `Every ${rem.repeatEveryDays}d (${rem.repeatPerDay}x/day${winText}) until due date`;
+  if (rem.repeatMode === "limited") return `Every ${rem.repeatEveryDays}d for ${rem.repeatForDays}d (${rem.repeatPerDay}x/day${winText})`;
   return "No repeat";
 }
 
@@ -5163,8 +5337,9 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
   const [panelError, setPanelError] = useState("");
   const [reloadSeq, setReloadSeq] = useState(0);
 
-  // 3 View Tabs + Filters (derived SSOT from trails)
+  // 4 View Tabs + Filters (derived SSOT from saved trails)
   const [viewTab, setViewTab] = useState<ListViewTab>("trails");
+  const [priorityMap, setPriorityMap] = useState<Record<string, PriorityEntry>>({});
   const [filterTrigger, setFilterTrigger] = useState("");
   const [filterScope, setFilterScope] = useState<"" | PackageScopeMode>("");
   const [filterAudience, setFilterAudience] = useState<"" | "client" | "admin">("");
@@ -5397,6 +5572,86 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
     return true;
   }), [allReminderRows, filterTrigger, filterScope, filterAudience, filterChannel, filterStatus]);
 
+  // Derived Sending Priority list (auto-sending Default Instant Templates + Reminders)
+  const filteredPriorityRows = useMemo<DerivedPriorityRow[]>(() => {
+    const rows: DerivedPriorityRow[] = [];
+    for (const row of filteredTemplates) {
+      if (!row.template.isDefault) continue;
+      rows.push({
+        rowKey: `tpl:${row.rowKey}`,
+        kind: "instant",
+        title: row.template.name || "Default template",
+        triggerLabel: row.triggerLabel,
+        trailRootLabel: row.trailRootLabel,
+        stageNum: row.stageNum,
+        stageIndex: row.stageIndex,
+        audienceLabel: row.audience === "admin" ? "Admin" : "Client",
+        channels: [row.template.channel],
+        scopeLabel: row.scopeLabel,
+        isOn: row.isOn,
+        summary: row.template.subject ? `${row.template.subject} — ${row.template.text}` : row.template.text,
+        trail: row.trail,
+        focusMode: "template",
+      });
+    }
+    for (const row of filteredReminders) {
+      rows.push({
+        rowKey: `rem:${row.rowKey}`,
+        kind: "reminder",
+        title: row.timingSummary,
+        triggerLabel: row.triggerLabel,
+        trailRootLabel: row.trailRootLabel,
+        stageNum: row.stageNum,
+        stageIndex: row.stageIndex,
+        audienceLabel: audienceShort(row.reminder.audience),
+        channels: row.channels,
+        scopeLabel: row.scopeLabel,
+        isOn: row.isOn,
+        summary: [row.repeatLabel, row.conditionLabel ? `Only when: ${row.conditionLabel}` : "", row.stopLabel ? `Stop: ${row.stopLabel}` : ""].filter(Boolean).join(" · "),
+        trail: row.trail,
+        focusMode: "reminder",
+      });
+    }
+    return rows
+      .map((item, idx) => ({ item, idx, entry: priorityMap[item.rowKey] }))
+      .sort((a, b) => {
+        const pa = PRIORITY_RANK[a.entry?.priority || "normal"];
+        const pb = PRIORITY_RANK[b.entry?.priority || "normal"];
+        if (pa !== pb) return pa - pb;
+        const oa = a.entry?.order ?? a.idx + 1;
+        const ob = b.entry?.order ?? b.idx + 1;
+        if (oa !== ob) return oa - ob;
+        return a.idx - b.idx;
+      })
+      .map(x => x.item);
+  }, [filteredTemplates, filteredReminders, priorityMap]);
+
+  function setRowPriority(rowKey: string, priority: SendingPriorityLevel) {
+    setPriorityMap(curr => {
+      const idx = filteredPriorityRows.findIndex(r => r.rowKey === rowKey);
+      const existing = curr[rowKey];
+      return { ...curr, [rowKey]: { priority, order: existing?.order ?? (idx >= 0 ? idx + 1 : 999) } };
+    });
+  }
+
+  function movePriorityRow(rowKey: string, dir: -1 | 1) {
+    const idx = filteredPriorityRows.findIndex(r => r.rowKey === rowKey);
+    const swapIdx = idx + dir;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= filteredPriorityRows.length) return;
+    const otherKey = filteredPriorityRows[swapIdx].rowKey;
+    setPriorityMap(curr => {
+      const next = { ...curr };
+      filteredPriorityRows.forEach((r, i) => {
+        if (!next[r.rowKey]) next[r.rowKey] = { priority: "normal", order: i + 1 };
+      });
+      const a = next[rowKey];
+      const b = next[otherKey];
+      next[rowKey] = { ...a, order: b.order };
+      next[otherKey] = { ...b, order: a.order };
+      return next;
+    });
+  }
+
   const templateCards = useMemo(() => {
     const map = new Map<string, {
       cardKey: string;
@@ -5600,6 +5855,10 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
           <span>Reminders</span>
           <span className={s.tabCount}>{filteredReminders.length}</span>
         </button>
+        <button type="button" role="tab" aria-selected={viewTab === "priority"} className={s.viewTab} data-active={viewTab === "priority"} onClick={() => setViewTab("priority")}>
+          <span>Sending Priority</span>
+          <span className={s.tabCount}>{filteredPriorityRows.length}</span>
+        </button>
       </div>
     </div>
 
@@ -5778,7 +6037,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
           })}
         </div>
       )
-    ) : (
+    ) : viewTab === "reminders" ? (
       reminderCards.length === 0 ? (
         <div className={s.empty}>
           <strong>No matching reminders</strong>
@@ -5870,6 +6129,108 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
               </article>
             );
           })}
+        </div>
+      )
+    ) : (
+      filteredPriorityRows.length === 0 ? (
+        <div className={s.empty}>
+          <strong>No matching auto-sending messages</strong>
+          <span>Default Instant templates and follow-up reminders from your saved trails appear here for sending priority.</span>
+        </div>
+      ) : (
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Message / Template</th>
+                <th>Type</th>
+                <th>Trigger Point</th>
+                <th>Audience</th>
+                <th>Channel</th>
+                <th>Package Scope</th>
+                <th>Status</th>
+                <th>Priority</th>
+                <th style={{ textAlign: "right" }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredPriorityRows.map((row, idx) => {
+                const prio: SendingPriorityLevel = priorityMap[row.rowKey]?.priority || "normal";
+                const prevPrio = idx > 0 ? (priorityMap[filteredPriorityRows[idx - 1].rowKey]?.priority || "normal") : null;
+                const nextPrio = idx < filteredPriorityRows.length - 1 ? (priorityMap[filteredPriorityRows[idx + 1].rowKey]?.priority || "normal") : null;
+                return (
+                  <tr key={row.rowKey}>
+                    <td style={{ whiteSpace: "nowrap", fontWeight: 600 }}>{idx + 1}</td>
+                    <td>
+                      <strong style={{ color: "var(--pn-text)" }}>{row.title}</strong>
+                      {row.stageNum > 1 && (
+                        <div style={{ fontSize: "var(--fs-label)", color: "var(--pn-muted)" }}>
+                          From: {row.trailRootLabel} · Stage {row.stageNum}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ whiteSpace: "nowrap" }}>{row.kind === "instant" ? "Instant" : "Reminder"}</td>
+                    <td>{row.triggerLabel}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{row.audienceLabel}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{row.channels.map(channelLabel).join(", ")}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{row.scopeLabel || "All"}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <span className={`status ${row.isOn ? "status-live" : "status-draft"}`}>
+                        {row.isOn ? "Active" : "Paused"}
+                      </span>
+                    </td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <CapsuleSelect
+                        ariaLabel={`Priority for ${row.title}`}
+                        value={prio}
+                        onChange={val => setRowPriority(row.rowKey, val as SendingPriorityLevel)}
+                        options={[
+                          { value: "high", label: "High" },
+                          { value: "normal", label: "Normal" },
+                          { value: "low", label: "Low" },
+                        ]}
+                      />
+                    </td>
+                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      <div style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                        <button
+                          type="button"
+                          className="admin-action"
+                          disabled={idx === 0 || prevPrio !== prio}
+                          onClick={() => movePriorityRow(row.rowKey, -1)}
+                          aria-label={`Move ${row.title} up`}
+                          title="Move up"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-action"
+                          disabled={idx === filteredPriorityRows.length - 1 || nextPrio !== prio}
+                          onClick={() => movePriorityRow(row.rowKey, 1)}
+                          aria-label={`Move ${row.title} down`}
+                          title="Move down"
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-action"
+                          onClick={() => {
+                            setSaveError("");
+                            setEditing({ trail: row.trail, focus: { mode: row.focusMode, stageIndex: row.stageIndex } });
+                          }}
+                        >
+                          Edit
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )
     )}
