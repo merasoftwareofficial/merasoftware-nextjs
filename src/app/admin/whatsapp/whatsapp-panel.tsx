@@ -94,11 +94,12 @@ export function WhatsappPanel({ view = "all", active = true, show = "sent" }: { 
 
   async function unlink() {
     if (await confirm({
-      title: "Unlink WhatsApp number?",
-      message: "Unlink this WhatsApp number? Messages stop until a number is linked again by scanning the new QR code.",
-      confirmLabel: "Unlink number",
+      title: "Logout / Reset WhatsApp session?",
+      message: "Logout and clear the saved WhatsApp session? Messages stop until a number is linked again by scanning the new QR code.",
+      confirmLabel: "Logout / Unlink",
     })) {
-      void act("unlink", "Unlink requested. A new QR code appears here in a few seconds.");
+      await act("unlink", "Logout requested. A new QR code appears here in a few seconds.");
+      setTimeout(() => void loadStatus(), 3000);
     }
   }
   async function sendAgain(row: WhatsappMessage) {
@@ -164,7 +165,7 @@ export function WhatsappPanel({ view = "all", active = true, show = "sent" }: { 
             {status.reconnectRequested ? "Reconnecting…" : "Reconnect / Get QR"}
           </button>
         )}
-        {(status?.connection === "connected" || Boolean(status?.phone)) && <button className="admin-action" disabled={busy || status?.unlinkRequested} onClick={unlink}>{status?.unlinkRequested ? "Unlinking…" : "Unlink number"}</button>}
+        {status && <button type="button" className="admin-action" disabled={busy || status.unlinkRequested} onClick={unlink}>{status.unlinkRequested ? "Logging out…" : "Logout / Unlink"}</button>}
         <button type="button" className="admin-action" disabled={busy || refreshing} onClick={refresh}>{refreshing ? "Refreshing…" : "Refresh"}</button>
       </div>
       {notice && <p className={styles.notice} role="status">{notice}</p>}
