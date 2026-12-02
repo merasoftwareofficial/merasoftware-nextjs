@@ -961,7 +961,7 @@ const SAMPLE_PREVIEW_VALUES: Record<string, string> = {
   phone: "+91 98765 43210",
   duration: "1 month",
   clientCredentials:
-    "1. *Client Portal (Website)*\n   Username: rahul@example.com\n   Password: Portal@2026\n\n2. *Instagram*\n   Username: @rahul_brand\n   Password: Insta@2026",
+    "1. *Mera Software Website*\n   Username: rahul@example.com\n   Password: Portal@2026\n   Login URL: https://merasoftware.com/login\n   Note: Sign in on merasoftware.com\n\n2. *Instagram*\n   Username: @rahul_brand\n   Password: Insta@2026",
 };
 
 function fillSampleVariables(raw: string): string {
