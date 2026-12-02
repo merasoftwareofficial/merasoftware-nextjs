@@ -18,6 +18,7 @@
 
 import { useEffect, useState, useSyncExternalStore, type MouseEvent } from "react";
 import Link from "@/components/link";
+import { leavePage } from "@/components/loading/navigation";
 import { usePathname, useSearchParams } from "next/navigation";
 import { communicationSectionOf } from "@/app/admin/communication/communication-sections";
 
@@ -59,14 +60,21 @@ function NavRow({ href, label, active, soft, pathname, sub = false, hasSub = fal
       <svg className="admin-nav-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
     </button>;
   }
-  // Plain clicks on a soft link that points at this page only update the URL; the page follows it.
-  const onClick = soft
-    ? (event: MouseEvent<HTMLAnchorElement>) => {
-        if (pathOf(href) !== pathname || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        window.history.pushState(null, "", href);
-      }
-    : undefined;
+  // Clicking the already-active tab reloads it fresh; plain clicks on another soft link only update the URL.
+  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (active) {
+      event.preventDefault();
+      leavePage();
+      if (window.location.pathname + window.location.search === href) window.location.reload();
+      else window.location.href = href;
+      return;
+    }
+    if (soft && pathOf(href) === pathname) {
+      event.preventDefault();
+      window.history.pushState(null, "", href);
+    }
+  };
   return <Link href={href} title={label} onClick={onClick} className={[sub ? "admin-nav-sub" : "", active ? "active" : ""].filter(Boolean).join(" ") || undefined} aria-current={active ? "page" : undefined}>
     {!sub && <NavIcon href={href} />}
     <span className="admin-nav-label">{label}</span>
