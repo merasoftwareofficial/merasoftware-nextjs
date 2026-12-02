@@ -3158,8 +3158,10 @@ function ReminderCard({
                     alignItems: "end",
                   }}
                 >
-                  <div className={s.stackField} style={{ minWidth: 0 }}>
-                    <label className={s.stackLabel}>Start time</label>
+                <div className={s.stackField} style={{ minWidth: 0 }}>
+                    <label className={s.stackLabel} title="Worker checks every ~1 minute. Set at least 5+ minutes ahead of current time if you want today's first slot to send today.">
+                      Start time <span aria-hidden="true" style={{ opacity: 0.7, cursor: "help" }}>ⓘ</span>
+                    </label>
                     <input
                       type="time"
                       className={s.numInput}
@@ -3220,6 +3222,23 @@ function ReminderCard({
                     </button>
                   )}
                 </div>
+                {(() => {
+                  const m = /^(\d{2}):(\d{2})$/.exec((reminder.repeatWindowStart || "").trim());
+                  if (!m || win.error) return null;
+                  const startMin = Number(m[1]) * 60 + Number(m[2]);
+                  const istNow = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+                  const [nh, nm] = istNow.split(":").map(Number);
+                  const nowMin = (nh === 24 ? 0 : nh) * 60 + nm;
+                  const diff = startMin - nowMin;
+                  if (diff > 5) return null;
+                  return (
+                    <p className={s.whenHint} style={{ color: "var(--pn-warn, #b45309)", fontWeight: 600, margin: "4px 0 0" }}>
+                      {diff <= 0
+                        ? "Note: This time has already passed today (IST) — today's slot will be skipped and the first reminder will schedule for the next cycle. Set 5+ minutes ahead to send today."
+                        : "Note: This time is within 5 minutes of now (IST) — today's slot may be missed because the worker runs every ~1 minute. Set 5+ minutes ahead to send today."}
+                    </p>
+                  );
+                })()}
               </div>
             );
           })()}
@@ -5849,11 +5868,23 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
         </span>
       </div>
       <div className={s.listActions}>
-        <button type="button" className={s.ghostBtn} disabled={loading} onClick={() => setReloadSeq(v => v + 1)}>
-          {loading ? "Refreshing…" : "Refresh"}
+        <button
+          type="button"
+          className={s.ghostBtn}
+          disabled={loading}
+          title="Reloads the trails list on screen only. Does not scan or link old orders."
+          onClick={() => setReloadSeq(v => v + 1)}
+        >
+          {loading ? "Refreshing…" : "Refresh ⓘ"}
         </button>
-        <button type="button" className={s.ghostBtn} disabled={!hasLoadedOnce || syncState.busy || trails.length === 0} onClick={() => void runSyncActive(true)}>
-          {syncState.busy ? "Scanning…" : "Sync active orders"}
+        <button
+          type="button"
+          className={s.ghostBtn}
+          disabled={!hasLoadedOnce || syncState.busy || trails.length === 0}
+          title="Scans active projects, monthly plans, and open bills and links them to your enabled reminders (preview first, zero background load)."
+          onClick={() => void runSyncActive(true)}
+        >
+          {syncState.busy ? "Scanning…" : "Sync active orders ⓘ"}
         </button>
         <button type="button" className={s.primaryBtn} disabled={!hasLoadedOnce && loading} onClick={() => { setSaveError(""); setEditing({ trail: emptyForm(), focus: { mode: "full" } }); }}>
           + Create automated msg
