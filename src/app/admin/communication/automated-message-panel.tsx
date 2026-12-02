@@ -1140,6 +1140,10 @@ function cleanSingleReminder(
   catalogConditions: ConditionCatalogItem[] = [],
 ): { reminder?: Reminder; error?: string; errorBoxId?: string } {
   const effWorks = effTriggers.map(k => byKey.get(k));
+  const validBaseDates = getApplicableBaseDates(effWorks);
+  const countDaysFrom: BaseDate = validBaseDates.some(d => d.id === rem.countDaysFrom)
+    ? rem.countDaysFrom
+    : (validBaseDates[0]?.id || "trigger_date");
   const liveConds = getApplicableConditions(effWorks, catalogConditions, "reminder");
   const allowedConds = liveConds.map(c => c.key);
   const rawConds = normalizeConditionsList(rem.conditions, rem.condition);
@@ -1148,7 +1152,7 @@ function cleanSingleReminder(
   const condition = conditions[0] || "any";
   const conditionValues = normalizeConditionValues(rem.conditionValues, rem.condition, rem.conditionValue);
   const conditionValue = conditionValues[condition] ?? rem.conditionValue ?? 50;
-  const repeatMode: RepeatMode = rem.countDaysFrom === "trigger_date" && rem.repeatMode === "until_due" ? "off" : rem.repeatMode;
+  const repeatMode: RepeatMode = countDaysFrom === "trigger_date" && rem.repeatMode === "until_due" ? "off" : rem.repeatMode;
   const onTimeout = repeatMode === "permanent" && rem.onTimeout?.enabled
     ? { ...rem.onTimeout, enabled: false }
     : rem.onTimeout;
@@ -1214,6 +1218,7 @@ function cleanSingleReminder(
   return {
     reminder: {
       ...rem,
+      countDaysFrom,
       repeatMode,
       onTimeout,
       condition,

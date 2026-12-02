@@ -240,7 +240,7 @@ export const PLACEHOLDERS: { token: string; label: string }[] = [
   { token: "{{planLink}}", label: "Plan link" },
 ];
 
-const DUE_DATE_TRIGGERS = new Set(["invoice.created", "plan.started", "plan.purchased", "package.purchased"]);
+const DUE_DATE_TRIGGERS = new Set(["invoice.created"]);
 const FAST_REVIEW_TRIGGERS = new Set([
   "order.upi_pending",
   "comment.posted",
