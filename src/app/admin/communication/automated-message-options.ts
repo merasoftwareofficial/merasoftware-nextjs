@@ -238,6 +238,7 @@ export const PLACEHOLDERS: { token: string; label: string }[] = [
   { token: "{{invoiceLink}}", label: "Invoice link" },
   { token: "{{portalLink}}", label: "Portal link" },
   { token: "{{planLink}}", label: "Plan link" },
+  { token: "{{clientCredentials}}", label: "Client Credentials" },
 ];
 
 const DUE_DATE_TRIGGERS = new Set(["invoice.created"]);

@@ -960,6 +960,8 @@ const SAMPLE_PREVIEW_VALUES: Record<string, string> = {
   email: "rahul@example.com",
   phone: "+91 98765 43210",
   duration: "1 month",
+  clientCredentials:
+    "1. *Client Portal (Website)*\n   Username: rahul@example.com\n   Password: Portal@2026\n\n2. *Instagram*\n   Username: @rahul_brand\n   Password: Insta@2026",
 };
 
 function fillSampleVariables(raw: string): string {
