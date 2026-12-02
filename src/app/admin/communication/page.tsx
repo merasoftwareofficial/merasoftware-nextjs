@@ -1,6 +1,5 @@
 import { CommunicationLiveProvider } from '@/lib/communication-live';
 import { redirect } from "next/navigation";
-import { AdminHeader } from "@/components/admin-layout";
 import { getSession, requireStaffPage } from "@/lib/auth";
 import { CommunicationHub, type HubState } from "./communication-hub";
 
@@ -38,7 +37,6 @@ export default async function CommunicationPage({ searchParams }: { searchParams
     } catch { /* current proxy error UI/fallback remains authoritative */ }
   }
   return <main className="admin-main">
-    <AdminHeader eyebrow="COMMUNICATION" title="Communication" description="Every email and WhatsApp the site sends, in one place." />
     <CommunicationLiveProvider url={feedUrl}><CommunicationHub portalAdmin={portalAdmin} initial={initial} portalUrl={(process.env.PORTAL_URL || "").replace(/\/$/, "")} /></CommunicationLiveProvider>
   </main>;
 }

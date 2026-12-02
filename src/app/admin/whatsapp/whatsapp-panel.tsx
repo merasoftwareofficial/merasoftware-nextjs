@@ -174,7 +174,7 @@ export function WhatsappPanel({ view = "all", active = true, show = "sent" }: { 
       {view === "all" && <WhatsappSettingsSection onSaved={() => void loadStatus()} />}
     </>}
 
-    {!connection && status?.paused && <div className={styles.banner}><strong>Sending is paused.</strong> Resume it in WhatsApp Connection.</div>}
+    {!connection && status?.paused && <div className={styles.banner}><strong>Queue is paused.</strong> Both WhatsApp &amp; Email sending are on hold. Resume in Queue or Settings.</div>}
     {view !== "connection" && <section className={styles.section} aria-labelledby="messages-title">
       <div className={styles.toolbar}>
         <h2 id="messages-title">History</h2>
@@ -190,14 +190,19 @@ export function WhatsappPanel({ view = "all", active = true, show = "sent" }: { 
       {!queue && !queueError && <Loader label="Loading messages…" />}
       {queueError && <p className={styles.error} role="alert">{queueError} <button onClick={() => setRevision(value => value + 1)}>Retry</button></p>}
       {queue && (!queue.rows.length ? <p>No messages here yet.</p> : <div className={styles.tableWrap}><table className={styles.table}>
-        <thead><tr><th>To</th><th>Message</th><th>Status</th><th>Time (IST)</th><th>Action</th></tr></thead>
-        <tbody>{queue.rows.map(row => <tr key={row._id}>
-          <td><strong>{phoneLabel(row.to)}</strong><small>{row.event === "auto-reply" ? "Auto reply" : row.email || "—"}</small></td>
-          <td><details><summary>{(row.media ? `${row.media.kind === "video" ? "Video" : "Image"}${row.text ? ": " : ""}` : "") + row.text.split("\n")[0].replace(/\*/g, "") || "Message"}</summary><WhatsappText text={row.text} media={row.media} /></details></td>
-          <td><strong>{STATUS_LABEL[row.status]}</strong>{row.lastError && <small>{row.lastError}</small>}</td>
-          <td>{row.sentAt ? <>Sent {formatIndiaDateTime(row.sentAt)}</> : <>Queued {formatIndiaDateTime(row.createdAt)}</>}</td>
-          <td>{row.canRetry ? <button className="admin-action" disabled={busy} onClick={() => sendAgain(row)}>Send again</button> : "—"}</td>
-        </tr>)}</tbody>
+        <thead><tr><th>Channel</th><th>To</th><th>Message</th><th>Status</th><th>Time (IST)</th><th>Action</th></tr></thead>
+        <tbody>{queue.rows.map(row => {
+          const isEmail = row.channel === "email";
+          const summaryText = (isEmail && row.subject ? row.subject : (row.media ? `${row.media.kind === "video" ? "Video" : "Image"}${row.text ? ": " : ""}` : "") + row.text.split("\n")[0].replace(/\*/g, "")) || "Message";
+          return <tr key={row._id}>
+            <td><strong>{isEmail ? "Email" : "WhatsApp"}</strong></td>
+            <td><strong>{isEmail ? (row.email || "Email") : phoneLabel(row.to)}</strong><small>{row.event === "auto-reply" ? "Auto reply" : row.email || "—"}</small></td>
+            <td><details><summary>{summaryText}</summary><WhatsappText text={row.text} media={row.media} /></details></td>
+            <td><strong>{STATUS_LABEL[row.status]}</strong>{row.lastError && <small>{row.lastError}</small>}</td>
+            <td>{row.sentAt ? <>Sent {formatIndiaDateTime(row.sentAt)}</> : <>Queued {formatIndiaDateTime(row.createdAt)}</>}</td>
+            <td>{row.canRetry ? <button className="admin-action" disabled={busy} onClick={() => sendAgain(row)}>Send again</button> : "—"}</td>
+          </tr>;
+        })}</tbody>
       </table></div>)}
       {queue && queue.pages > 1 && <div className={styles.toolbar}>
         <button className="admin-action" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>

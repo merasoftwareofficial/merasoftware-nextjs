@@ -43,9 +43,9 @@ const PANELS: Record<PanelId, Panel> = {
   "reminder-history": { group: "WhatsApp", title: "Reminder Activity", whatsapp: true, tabs: [], description: "Scheduled, sent and failed reminder steps from the Automated message system." },
   "whatsapp-connection": { group: "WhatsApp", title: "Settings", whatsapp: true, tabs: [],
     description: "WhatsApp connection (linked number, QR code, pause, unlink) and sending rules." },
-  "whatsapp-queue": { group: "WhatsApp", title: "WhatsApp Queue", whatsapp: true,
+  "whatsapp-queue": { group: "WhatsApp", title: "Message Queue (WhatsApp & Email)", whatsapp: true,
     tabs: [{ id: "queue", label: "Queue" }, { id: "history", label: "History" }],
-    description: "Messages waiting to go, and every finished message." },
+    description: "WhatsApp and Email messages waiting to leave, and finished history." },
   "email-review": { group: "Email", title: "Message Review & Delivery", whatsapp: false,
     tabs: [{ id: "review", label: "Review" }, { id: "outbox", label: "Outbox" }, { id: "history", label: "History" }],
     description: "Messages waiting for Send / Don’t send, the Outbox and delivery history." },
@@ -243,6 +243,13 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "" }: { por
   ];
 
   return <div className={s.hub}>
+    <header className="admin-page-header">
+      <div>
+        <p className="eyebrow"><i /> COMMUNICATION</p>
+        <h1>{open ? open.title : "Communication"}</h1>
+        <p className="admin-subtitle">{open ? open.description : "Every email and WhatsApp the site sends, in one place."}</p>
+      </div>
+    </header>
     {!open && <>
       <div className={s.crmTop}>
         <p className={s.crmTopTitle}>Live communication summary</p>
@@ -266,7 +273,7 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "" }: { por
         </button>
         {portalAdmin && <>
           <button type="button" className={s.kpiCard} onClick={() => go({ panel: "whatsapp-queue", tab: "queue", app: null })}>
-            <span className={s.kpiLabel}>WhatsApp Queue</span>
+            <span className={s.kpiLabel}>Message Queue</span>
             <strong className={s.kpiValue} data-tone={whatsappWaitingCount > 0 ? "warn" : "muted"}>{status ? whatsappWaitingCount.toLocaleString("en-IN") : "—"}</strong>
             <span className={s.kpiHint}>Messages waiting to send →</span>
           </button>
@@ -384,12 +391,11 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "" }: { por
       </section>
     </>}
     {mounted.size > 0 && <section className={s.workspace} hidden={!open} aria-label={open?.title}>
-      {open && view.panel && <>
-        <header className={s.workspaceHeader}><div><h2>{open.title}</h2><p>{open.description}</p></div></header>
-        {open.tabs.length > 0 && <div className={s.tabBar}>
+      {open && view.panel && open.tabs.length > 0 && (
+        <div className={s.tabBar}>
           <div className={s.tabs} role="tablist" aria-label={`${open.title} sections`}>{open.tabs.map(tab => <button key={tab.id} type="button" role="tab" aria-selected={view.tab === tab.id} onClick={() => go({ ...view, tab: tab.id, show: null, event: null })}>{tab.label}</button>)}</div>
-        </div>}
-      </>}
+        </div>
+      )}
       <div className={s.workspaceBody}>{body()}</div>
     </section>}
   </div>;

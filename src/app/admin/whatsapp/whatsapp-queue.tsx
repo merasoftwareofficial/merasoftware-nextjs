@@ -14,10 +14,10 @@ import { WhatsappText } from "./whatsapp-text";
 // The times come from the backend (whatsapp/src/schedule.js), worked out from the same sending rules
 // the sender uses; this page only counts down. A sent message leaves this list and shows in History.
 const STOPPED: Record<WhatsappStopped, string> = {
-  off: "WhatsApp sending is turned off on the server, so nothing leaves the queue.",
-  "not-running": "The WhatsApp service is not running right now, so nothing leaves the queue. It restarts on its own within a minute.",
-  paused: "Sending is paused. Resume it in WhatsApp Connection; until then nothing leaves the queue.",
-  offline: "The WhatsApp number is not connected, so nothing leaves the queue. Link it in WhatsApp Connection.",
+  off: "WhatsApp sending is turned off on the server, so WhatsApp messages wait in the queue.",
+  "not-running": "The message queue worker is not running right now. It restarts on its own within a minute.",
+  paused: "Queue is paused. Both WhatsApp & Email sending are on hold until you click Resume queue.",
+  offline: "WhatsApp number is not connected — WhatsApp messages wait here, while queued Emails still send unless you Pause queue.",
 };
 
 /** 9 h 5 min · 2 min 30 s · 45 s */
@@ -44,7 +44,7 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
   // offset = the backend clock minus this computer's clock, so a wrong local clock never shifts the countdown.
   const load = useCallback((signal?: AbortSignal) => whatsappApi<WhatsappUpcoming>("queue/upcoming", "GET", signal)
     .then(reply => { if (!signal?.aborted) { setData({ reply, offset: new Date(reply.now).getTime() - Date.now() }); setError(null); } })
-    .catch(failure => { if (!signal?.aborted) setError(message(failure, "Could not load the WhatsApp queue.")); }), []);
+    .catch(failure => { if (!signal?.aborted) setError(message(failure, "Could not load the message queue.")); }), []);
   useCommunicationRefresh(signal => load(signal), active);
   useEffect(() => {
     if (!active) return;

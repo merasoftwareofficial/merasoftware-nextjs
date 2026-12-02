@@ -7,7 +7,7 @@ export const COMMUNICATION_SECTIONS = [
   { id: "automated-messages", label: "Automated message system", panel: "automated-messages" },
   { id: "broadcast", label: "Broadcast", panel: "broadcast" },
   { id: "review", label: "Review & delivery", panel: "email-review" },
-  { id: "whatsapp-queue", label: "WhatsApp queue & history", panel: "whatsapp-queue" },
+  { id: "whatsapp-queue", label: "Message queue & history", panel: "whatsapp-queue" },
   { id: "auto-reply", label: "Auto Reply", panel: "auto-reply" },
   { id: "final-message", label: "Final Messages", panel: "final-message" },
   { id: "reservation", label: "Reservations", panel: "reservation" },
