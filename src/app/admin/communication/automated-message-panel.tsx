@@ -5322,6 +5322,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
       scheduledCount: number;
       alreadyScheduledCount: number;
       byTrigger: Array<{ action: string; label: string; matched: number; scheduled: number; alreadyScheduled: number }>;
+      items?: Array<{ entityType: string; entityId: string; clientName: string; projectName: string; action: string; label: string; status: string }>;
     } | null;
   }>({ open: false, busy: false, error: "", report: null });
 
@@ -6262,9 +6263,9 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
     )}
 
     {syncState.open && (
-      <>
+      <div className={s.overlay}>
         <div className={s.backdrop} onClick={() => { if (!syncState.busy) setSyncState(curr => ({ ...curr, open: false })); }} />
-        <div className={s.dialog} style={{ maxWidth: 580 }} role="dialog" aria-modal="true" aria-labelledby="sync-active-title">
+        <div className={s.dialog} style={{ maxWidth: 680 }} role="dialog" aria-modal="true" aria-labelledby="sync-active-title">
           <header className={s.dialogHead}>
             <div>
               <h3 id="sync-active-title" className={s.dialogTitle}>
@@ -6278,7 +6279,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
             </div>
             <button type="button" className={s.closeBtn} disabled={syncState.busy} onClick={() => setSyncState(curr => ({ ...curr, open: false }))} aria-label="Close">×</button>
           </header>
-          <div className={s.dialogBody} style={{ padding: 20, display: "grid", gap: 14 }}>
+          <div className={s.dialogBody} style={{ padding: 20, display: "grid", gap: 14, maxHeight: "65vh", overflowY: "auto" }}>
             {syncState.busy && !syncState.report ? (
               <p className={s.whenHint}>Scanning active orders and open bills…</p>
             ) : syncState.error ? (
@@ -6331,6 +6332,30 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
                       : "Sync finished — no new reminders were needed."}
                   </p>
                 )}
+                {Array.isArray(syncState.report.items) && syncState.report.items.length > 0 && (
+                  <div className="admin-table-wrap" style={{ maxHeight: 240, overflowY: "auto" }}>
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th>Client</th>
+                          <th>Project / Bill</th>
+                          <th>Trigger Point</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {syncState.report.items.map((item, idx) => (
+                          <tr key={`${item.entityType}:${item.entityId}:${item.action}:${idx}`}>
+                            <td><strong>{item.clientName}</strong></td>
+                            <td>{item.projectName}</td>
+                            <td>{item.label}</td>
+                            <td>{item.status === "scheduled" ? "Linked" : "Pending sync"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </>
             ) : null}
           </div>
@@ -6345,7 +6370,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
             )}
           </footer>
         </div>
-      </>
+      </div>
     )}
       </>
     )}
