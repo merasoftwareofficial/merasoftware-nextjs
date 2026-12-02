@@ -708,30 +708,6 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
     } catch (cause) { setError(cause instanceof Error ? cause.message : "The offer could not be deleted. Please try again."); }
     finally { setBusy(false); }
   }
-  async function unlinkLegacyOffer(target: Offer) {
-    if (!item?.id) return;
-    if (!(await confirm({
-      title: "Remove legacy offer from package?",
-      message: `Remove "${target.title}" from "${item.name}"? This package will no longer use that offer; the offer itself stays untouched for any other packages.`,
-      confirmLabel: "Remove from package",
-    }))) return;
-    setBusy(true); setError(""); setMessage("");
-    try {
-      const response = await fetch("/api/offers", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: target.slug, packageId: item.id }) });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "The offer could not be removed. Please try again.");
-      setItem(current => current && current.offerSlug === target.slug ? { ...current, offerSlug: "" } : current);
-      setCatalogue(current => ({ ...current, packages: current.packages.map(row => row.id === item.id && row.offerSlug === target.slug ? { ...row, offerSlug: "" } : row) }));
-      setBaseline(current => {
-        if (!current) return current;
-        const saved = JSON.parse(current) as { next: Item | null; form: OfferForm | null };
-        const nextItem = saved.next && saved.next.offerSlug === target.slug ? { ...saved.next, offerSlug: "" } : saved.next;
-        return JSON.stringify({ ...saved, next: nextItem });
-      });
-      setMessage(`"${target.title}" was removed from this package.`);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "The offer could not be removed. Please try again."); }
-    finally { setBusy(false); }
-  }
   // Discard draft: a published package goes back to what is live; a never-published one is deleted.
   async function discardDraft() {
     if (!item || !draftVersion) return;
@@ -765,9 +741,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   const savedAt = (draft: PackageDraft) => draft.updatedAt ? `saved ${formatIndiaDateTime(draft.updatedAt)}` : "";
   const packageRow = (row: SalesPackage, copyLine = false) => {
     const running = now === null ? undefined : ownOffers(row.id).find(offer => offerRunning(offer, now));
-    const legacyOffer = !running && row.offerSlug ? offers.find(offer => !offer.packageId && offer.slug === row.offerSlug) : undefined;
-    const legacyRunning = legacyOffer && (now === null || offerRunning(legacyOffer, now)) ? legacyOffer : undefined;
-    const draftOffer = !running && !legacyRunning && ownOffers(row.id).some(offer => offer.status === "draft");
+    const draftOffer = !running && ownOffers(row.id).some(offer => offer.status === "draft");
     const copy = drafts.find(draft => draft.packageId === row.id);
     const draftLocked = !!copy;
     const archiveDisabled = busy || draftLocked;
@@ -795,9 +769,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
       <td style={{ whiteSpace: "nowrap", fontWeight: 600 }}>{rupee(row.discountedPrice ?? row.regularPrice)}</td>
       <td style={{ whiteSpace: "nowrap" }}>
         {running ? <span className={s.ok} title={`Ends ${formatIndiaDateTime(running.endsAt)}`}>{running.title} · {rupee(running.offerPrice)}</span>
-          : legacyRunning ? <span className={s.ok} title={`Legacy offer · Ends ${formatIndiaDateTime(legacyRunning.endsAt)}`}>{legacyRunning.title} · {rupee(legacyRunning.offerPrice)}</span>
           : draftOffer ? <span className={s.chip}>Draft</span>
-          : legacyOffer ? <span className={s.chip}>Legacy (ended)</span>
           : "—"}
       </td>
       <td>{onPages.length ? onPages.map(slug => pages.find(page => page.slug === slug)?.title).filter(Boolean).join(", ") : <span className={s.warn}>No page</span>}</td>
@@ -895,9 +867,6 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   const running = !!savedOffer && now !== null && offerRunning(savedOffer, now);
   const isExpiredOffer = !!savedOffer && !running && savedOffer.status === "published";
   const isArchivedOffer = !!savedOffer && savedOffer.status === "archived";
-  const isLegacyOffer = !!savedOffer && !savedOffer.packageId;
-  const legacyShared = isLegacyOffer && (catalogue.packages.some(row => row.id !== item.id && row.offerSlug === savedOffer!.slug) || Boolean(savedOffer!.targets?.includes("service_plans")));
-  const legacyLinkedOffer = !offerForm && item.offerSlug ? offers.find(offer => !offer.packageId && offer.slug === item.offerSlug) : undefined;
   const past = item.id ? ownOffers(item.id).filter(offer => offer.slug !== savedOffer?.slug).sort((a, b) => Date.parse(b.endsAt) - Date.parse(a.endsAt)) : [];
   const lastEnded = !offerForm ? past[0] : undefined;
   const id = creating ? item.id || idFromName(item.name) : item.id;
@@ -999,16 +968,9 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
         <UniversalTermsModal open={universalTermsOpen} terms={universalTerms} onClose={() => setUniversalTermsOpen(false)} onSaved={setUniversalTerms} />
 
         {/* 2. Offer */}
-        <section className={s.sec}><div className={s.sechead}><h2>2. Offer</h2><span className={running ? s.tagRun : isExpiredOffer || isArchivedOffer || lastEnded || legacyLinkedOffer ? s.tagEnd : s.tagOpt}>{running ? "Running" : offerForm ? (savedOffer ? (isExpiredOffer ? "Expired" : isArchivedOffer ? "Archived" : "Draft") : "Being added") : legacyLinkedOffer ? "Legacy offer" : lastEnded ? "Ended" : "Optional"}</span></div>
-          {!offerForm && legacyLinkedOffer && <div className={s.emptyOffer}>
-            <p className={s.warnNote}>Legacy offer <strong>&ldquo;{legacyLinkedOffer.title}&rdquo;</strong> ({rupee(legacyLinkedOffer.offerPrice)} · {now !== null && offerRunning(legacyLinkedOffer, now) ? `runs until ${formatIndiaDateTime(legacyLinkedOffer.endsAt)}` : legacyLinkedOffer.status === "archived" ? "archived" : `ended ${formatIndiaDateTime(legacyLinkedOffer.endsAt)}`}) is linked to this package.</p>
-            <div className={s.row}>
-              <button type="button" className="admin-action" onClick={() => setOfferForm(formFromOffer(legacyLinkedOffer))}>Edit offer</button>
-              <DangerButton disabled={busy} onClick={() => void unlinkLegacyOffer(legacyLinkedOffer)}>Remove from package</DangerButton>
-            </div>
-          </div>}
-          {!offerForm && !legacyLinkedOffer && !lastEnded && <div className={s.emptyOffer}><p><b>No offer on this package.</b> The package page shows 2 prices (main crossed out + normal price) and no countdown. You can save the package without touching anything here.</p><button type="button" className="admin-action" onClick={() => setOfferForm(blankOffer())}>+ Add offer</button></div>}
-          {!offerForm && !legacyLinkedOffer && lastEnded && <>
+        <section className={s.sec}><div className={s.sechead}><h2>2. Offer</h2><span className={running ? s.tagRun : isExpiredOffer || isArchivedOffer || lastEnded ? s.tagEnd : s.tagOpt}>{running ? "Running" : offerForm ? (savedOffer ? (isExpiredOffer ? "Expired" : isArchivedOffer ? "Archived" : "Draft") : "Being added") : lastEnded ? "Ended" : "Optional"}</span></div>
+          {!offerForm && !lastEnded && <div className={s.emptyOffer}><p><b>No offer on this package.</b> The package page shows 2 prices (main crossed out + normal price) and no countdown. You can save the package without touching anything here.</p><button type="button" className="admin-action" onClick={() => setOfferForm(blankOffer())}>+ Add offer</button></div>}
+          {!offerForm && lastEnded && <>
             <p className={s.warnNote}>The last offer &quot;{lastEnded.title}&quot; {lastEnded.status === "archived" ? "was ended" : `ended on ${formatIndiaDateTime(lastEnded.endsAt)}`}. The page is back to 2 prices. Customers who reserved keep their price until their hold ends.</p>
             <div className={s.row}>
               <button type="button" className="admin-action" onClick={() => setOfferForm(blankOffer())}>+ Start new offer</button>
@@ -1025,7 +987,6 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
           {offerForm && <div className={s.offerBox}>
             {running && <p className={s.idline}><span className={s.tagRun}>Running</span> Ends in <b>{Math.floor(leftMs / 86400000)}d {Math.floor(leftMs / 3600000) % 24}h</b>. Edit and save to update the live page. <Link className="admin-action" href={`/admin/offers/targets/${encodeURIComponent(savedOffer!.slug)}`}>Target people →</Link></p>}
             {(isExpiredOffer || isArchivedOffer) && <p className={s.warnNote}>Editing {isArchivedOffer ? "archived" : "ended"} offer &ldquo;{savedOffer!.title}&rdquo;. Set a future expiry date and Published status to run it again{isArchivedOffer ? "." : ", or delete it to remove it from this package."} Existing reservations keep their frozen price.</p>}
-            {isLegacyOffer && <p className={s.warnNote}>{legacyShared ? `Legacy offer "${savedOffer!.title}" is also used elsewhere. Saving creates a dedicated offer for this package without affecting the others.` : `Editing legacy offer "${savedOffer!.title}". Saving attaches it directly to this package.`}</p>}
             <div className="form-columns">
               <label className={`admin-field ${bad("offerTitle") ?? ""}`}><span>Offer name *</span><input aria-label="Offer name" maxLength={120} placeholder="e.g. Diwali Launch Offer" value={offerForm.title} onChange={e => offerField("title", e.target.value)} /><small>Shown on the card, sticky bar, emails and My offers.</small>{err("offerTitle")}</label>
               <div className={`admin-field ${bad("offerStatus") ?? ""}`}><span>Offer status *</span><CapsuleSelect ariaLabel="Offer status" value={offerForm.status} onChange={value => offerField("status", value as OfferForm["status"])} options={[{ value: "draft", label: savedOffer ? "Draft (not on the website)" : "Draft (kept in the package draft)" }, { value: "published", label: "Published" }]} />{!savedOffer && offerForm.status === "draft" && <small>Publish keeps this offer in the draft. Choose Published to make it live with the package.</small>}{err("offerStatus")}</div>
@@ -1054,10 +1015,8 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
             </fieldset>
             <div className={s.row}>
               {!savedOffer && <button type="button" className="admin-action" onClick={() => setOfferForm(null)}>Remove offer</button>}
-              {savedOffer && !running && (savedOffer.status !== "draft" || !savedOffer.packageId) && <button type="button" className="admin-action" onClick={() => setOfferForm(null)}>Cancel edit</button>}
-              {savedOffer && (isLegacyOffer
-                ? <DangerButton disabled={busy} onClick={() => void unlinkLegacyOffer(savedOffer)}>Remove from package</DangerButton>
-                : savedOffer.status !== "archived" && <DangerButton disabled={busy} onClick={() => setConfirmEnd(true)}>{running ? "End offer" : isExpiredOffer ? "Delete offer" : "Delete draft offer"}</DangerButton>)}
+              {savedOffer && !running && savedOffer.status !== "draft" && <button type="button" className="admin-action" onClick={() => setOfferForm(null)}>Cancel edit</button>}
+              {savedOffer && savedOffer.status !== "archived" && <DangerButton disabled={busy} onClick={() => setConfirmEnd(true)}>{running ? "End offer" : isExpiredOffer ? "Delete offer" : "Delete draft offer"}</DangerButton>}
             </div>
             <ConfirmDialog
               open={confirmEnd && Boolean(savedOffer)}

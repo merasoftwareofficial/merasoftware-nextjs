@@ -13,18 +13,17 @@ export type OfferSaveResult = { ok: true; offer: Offer; linkError?: string } | {
 const refuse = (error: string, status = 400): OfferSaveResult => ({ ok: false, error, status });
 
 
-export async function saveOfferRecord(input: Offer, creating: boolean, catalogueIn?: SalesCatalogue, options?: { allowAdoptLegacy?: boolean }): Promise<OfferSaveResult> {
+export async function saveOfferRecord(input: Offer, creating: boolean, catalogueIn?: SalesCatalogue): Promise<OfferSaveResult> {
   const settings = await settingsRepo.get();
   const savedOffers = resolvedOffers(settings.offers);
   const saved = savedOffers.find(offer => offer.slug === input.slug);
   let catalogue: SalesCatalogue | null = catalogueIn ?? null;
   const loadCatalogue = async () => catalogue ??= await readSalesCatalogue(true);
   // Package offers (lib/offer-packages.ts): every new offer names its package, the package is fixed after
-  // creation, and an offer saved before package offers stays as it was. Service-plan offers target plans only.
+  // creation. Service-plan offers target plans only.
   const isServicePlanOnly = Boolean(input.targets?.includes("service_plans") && !input.targets?.includes("projects"));
   if (creating && !input.packageId && !isServicePlanOnly) return refuse("Choose the package this offer is for.");
-  const adoptingLegacy = !creating && Boolean(options?.allowAdoptLegacy) && !saved?.packageId && Boolean(input.packageId);
-  if (!creating && !adoptingLegacy && saved?.packageId !== input.packageId) return refuse("An offer's package cannot be changed. Create a new offer for the other package.");
+  if (!creating && saved?.packageId !== input.packageId) return refuse("An offer's package cannot be changed. Create a new offer for the other package.");
   let offer = input;
   let source: QuotedPackage | undefined;
   const now = Date.now();
@@ -38,8 +37,8 @@ export async function saveOfferRecord(input: Offer, creating: boolean, catalogue
       if (source.billing === "monthly" && offer.paymentPolicy?.minimumAdvance) return refuse("Advance token payment is only available for one-time project packages.");
       // The package's current values, not whatever an open form last loaded.
       offer = syncOfferWithPackage(offer, source);
-      // A new or newly adopted offer on a package stores no page design: the package owns it (lib/package-design.ts).
-      if (creating || adoptingLegacy) for (const key of OFFER_DESIGN_KEYS) delete offer[key];
+      // A new offer on a package stores no page design: the package owns it (lib/package-design.ts).
+      if (creating) for (const key of OFFER_DESIGN_KEYS) delete offer[key];
       const busy = offerRunning(offer, now) && runningOfferForPackage(source, savedOffers, now, offer.slug);
       if (busy) return refuse(busyPackageMessage(source, busy), 409);
     }
