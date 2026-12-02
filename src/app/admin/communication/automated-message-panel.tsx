@@ -5333,6 +5333,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
     open: boolean;
     busy: boolean;
     error: string;
+    selectedKeys: Record<string, boolean>;
     report: {
       dryRun: boolean;
       checkedOrders: number;
@@ -5343,19 +5344,25 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
       byTrigger: Array<{ action: string; label: string; matched: number; scheduled: number; alreadyScheduled: number }>;
       items?: Array<{ entityType: string; entityId: string; clientName: string; projectName: string; action: string; label: string; status: string }>;
     } | null;
-  }>({ open: false, busy: false, error: "", report: null });
+  }>({ open: false, busy: false, error: "", selectedKeys: {}, report: null });
+
+  const syncItemKey = (item: { entityType: string; entityId: string; action: string }) =>
+    `${item.entityType}:${item.entityId}:${item.action}`;
 
   async function runSyncActive(dryRun: boolean) {
-    setSyncState(curr => ({ ...curr, open: true, busy: true, error: "" }));
+    const selectedKeys = dryRun
+      ? undefined
+      : (syncState.report?.items || []).map(syncItemKey).filter(k => Boolean(syncState.selectedKeys[k]));
+    setSyncState(curr => ({ ...curr, open: true, busy: true, error: "", ...(dryRun ? { selectedKeys: {} } : {}) }));
     try {
       const res = await fetch("/api/auto-reply/action-rules/sync-active", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dryRun }),
+        body: JSON.stringify(dryRun ? { dryRun } : { dryRun, selectedKeys }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || "Could not sync active orders.");
-      setSyncState({ open: true, busy: false, error: "", report: json?.data || null });
+      setSyncState(curr => ({ open: true, busy: false, error: "", selectedKeys: dryRun ? {} : curr.selectedKeys, report: json?.data || null }));
     } catch (err) {
       setSyncState(curr => ({
         ...curr,
@@ -6363,30 +6370,74 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
                       : "Sync finished — no new reminders were needed."}
                   </p>
                 )}
-                {Array.isArray(syncState.report.items) && syncState.report.items.length > 0 && (
-                  <div className="admin-table-wrap" style={{ maxHeight: 240, overflowY: "auto" }}>
-                    <table className="admin-table">
-                      <thead>
-                        <tr>
-                          <th>Client</th>
-                          <th>Project / Bill</th>
-                          <th>Trigger Point</th>
-                          <th>Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {syncState.report.items.map((item, idx) => (
-                          <tr key={`${item.entityType}:${item.entityId}:${item.action}:${idx}`}>
-                            <td><strong>{item.clientName}</strong></td>
-                            <td>{item.projectName}</td>
-                            <td>{item.label}</td>
-                            <td>{item.status === "scheduled" ? "Linked" : "Pending sync"}</td>
+                {Array.isArray(syncState.report.items) && syncState.report.items.length > 0 && (() => {
+                  const items = syncState.report!.items!;
+                  const isPreview = Boolean(syncState.report?.dryRun);
+                  const allKeys = items.map(syncItemKey);
+                  const allChecked = allKeys.length > 0 && allKeys.every(k => Boolean(syncState.selectedKeys[k]));
+                  return (
+                    <div className="admin-table-wrap" style={{ maxHeight: 240, overflowY: "auto" }}>
+                      <table className="admin-table">
+                        <thead>
+                          <tr>
+                            {isPreview && (
+                              <th style={{ width: 34, textAlign: "center" }}>
+                                <input
+                                  type="checkbox"
+                                  checked={allChecked}
+                                  disabled={syncState.busy}
+                                  aria-label="Select all"
+                                  onChange={e => {
+                                    const next: Record<string, boolean> = {};
+                                    if (e.target.checked) {
+                                      for (const k of allKeys) next[k] = true;
+                                    }
+                                    setSyncState(curr => ({ ...curr, selectedKeys: next }));
+                                  }}
+                                />
+                              </th>
+                            )}
+                            <th>Client</th>
+                            <th>Project / Bill</th>
+                            <th>Trigger Point</th>
+                            <th>Status</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                        </thead>
+                        <tbody>
+                          {items.map((item, idx) => {
+                            const key = syncItemKey(item);
+                            const checked = Boolean(syncState.selectedKeys[key]);
+                            return (
+                              <tr key={`${key}:${idx}`}>
+                                {isPreview && (
+                                  <td style={{ textAlign: "center" }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      disabled={syncState.busy}
+                                      aria-label={`Select ${item.clientName}`}
+                                      onChange={e => {
+                                        const isChecked = e.target.checked;
+                                        setSyncState(curr => ({
+                                          ...curr,
+                                          selectedKeys: { ...curr.selectedKeys, [key]: isChecked },
+                                        }));
+                                      }}
+                                    />
+                                  </td>
+                                )}
+                                <td><strong>{item.clientName}</strong></td>
+                                <td>{item.projectName}</td>
+                                <td>{item.label}</td>
+                                <td>{item.status === "scheduled" ? "Linked" : "Pending sync"}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()}
               </>
             ) : null}
           </div>
@@ -6394,11 +6445,19 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
             <button type="button" className={s.ghostBtn} disabled={syncState.busy} onClick={() => setSyncState(curr => ({ ...curr, open: false }))}>
               {syncState.report && !syncState.report.dryRun ? "Close" : "Cancel"}
             </button>
-            {syncState.report?.dryRun && syncState.report.matchedCount > 0 && (
-              <button type="button" className={s.primaryBtn} disabled={syncState.busy} onClick={() => void runSyncActive(false)}>
-                {syncState.busy ? "Syncing…" : `Sync now (${syncState.report.matchedCount})`}
-              </button>
-            )}
+            {syncState.report?.dryRun && syncState.report.matchedCount > 0 && (() => {
+              const selectedCount = (syncState.report?.items || []).map(syncItemKey).filter(k => Boolean(syncState.selectedKeys[k])).length;
+              return (
+                <button
+                  type="button"
+                  className={s.primaryBtn}
+                  disabled={syncState.busy || selectedCount === 0}
+                  onClick={() => void runSyncActive(false)}
+                >
+                  {syncState.busy ? "Syncing…" : `Sync selected (${selectedCount})`}
+                </button>
+              );
+            })()}
           </footer>
         </div>
       </div>
