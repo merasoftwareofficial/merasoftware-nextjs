@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "@/components/link";
 import { AdminHeader } from "@/components/admin-layout";
 import { requireStaffPage } from "@/lib/auth";
-import { requireSalesAdmin } from "@/lib/sales-catalogue-server";
+import { readSalesCatalogue, requireSalesAdmin } from "@/lib/sales-catalogue-server";
 import { settingsRepo } from "@/lib/repo";
 import { resolvedOffers, DEFAULT_UNIVERSAL_TERMS, DEFAULT_OFFER_LISTING } from "@/lib/offers";
 import { OFFER_SECTIONS, offerSection } from "@/lib/admin-offers";
@@ -18,17 +18,17 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
   }
   const query = await searchParams;
   const section = offerSection(query.section);
-  const settings = await settingsRepo.get();
+  const [settings, catalogue] = await Promise.all([settingsRepo.get(), readSalesCatalogue(true).catch(() => null)]);
   const offers = resolvedOffers(settings.offers);
-  // Offers on a package are made and edited in the package form (src/docs/package-offers.md).
-  if (section === "settings" && query.new === "1") redirect("/admin/packages");
-  const packageOffer = query.offer ? offers.find(offer => offer.slug === query.offer && offer.packageId) : undefined;
-  if (packageOffer) redirect(`/admin/packages?package=${encodeURIComponent(packageOffer.packageId!)}`);
+  if (query.new === "1") redirect("/admin/packages");
+  const targetOffer = query.offer ? offers.find(offer => offer.slug === query.offer) : undefined;
+  if (targetOffer?.packageId) redirect(`/admin/packages?package=${encodeURIComponent(targetOffer.packageId)}`);
+  if (targetOffer?.targets?.includes("service_plans") && targetOffer.planIds?.length) redirect(`/admin/plans?plan=${encodeURIComponent(targetOffer.planIds[0])}`);
   return <main className="admin-main">
-    <AdminHeader eyebrow="OFFERS" title="Offer management" description="Manage your offers, their agreed rules, public content and terms in one place." action={<Link className="admin-button" href="/offers" target="_blank" rel="noreferrer">View public offers ↗</Link>} />
+    <AdminHeader eyebrow="OFFERS" title="Offer overview" description="All offers are created and edited directly inside their Package or Service Plan. Use this page for a quick overview and global settings." action={<Link className="admin-button" href="/offers" target="_blank" rel="noreferrer">View public offers ↗</Link>} />
     <nav className={s.tabs} aria-label="Offer management sections">{OFFER_SECTIONS.map(item => <Link key={item.id} href={`/admin/offers?section=${item.id}`} aria-current={section === item.id ? "page" : undefined}>{item.label}</Link>)}</nav>
-    <div className={s.actions}><Link className="admin-action" href="/admin/packages">Manage linked packages →</Link></div>
+    <div className={s.actions}><Link className="admin-action" href="/admin/packages">Manage packages →</Link><Link className="admin-action" href="/admin/plans">Manage service plans →</Link></div>
     <p className="admin-subtitle">{OFFER_SECTIONS.find(item => item.id === section)!.description}</p>
-    <OffersManager key={`${section}:${query.offer || ""}:${query.new || ""}`} section={section} initialOfferSlug={query.offer} initialOffers={offers} initialTerms={settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS} initialListing={settings.offerListing ?? DEFAULT_OFFER_LISTING} />
+    <OffersManager key={section} section={section} initialOffers={offers} initialTerms={settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS} initialListing={settings.offerListing ?? DEFAULT_OFFER_LISTING} packages={catalogue?.packages ?? []} plans={catalogue?.plans ?? []} />
   </main>;
 }

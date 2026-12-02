@@ -1,8 +1,14 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "@/components/link";
 import { CapsuleSelect } from "@/components/capsule-select";
 import { DangerButton, useConfirmDialog } from "@/components/admin-confirm-dialog";
+import { UniversalTermsModal } from "@/components/universal-terms-modal";
 import { useUnsavedGuard } from "@/components/unsaved-guard";
+import { useServerTime } from "@/components/use-server-time";
+import { formatIndiaDateTime, indiaInputToUtc, toIndiaInput } from "@/lib/date-time";
+import { offerRunning } from "@/lib/offer-packages";
+import type { Offer } from "@/lib/offers";
 import {
   BILLING_CYCLES, DEPENDENCIES, LIMIT_SCOPES, TIMINGS, blankPlanForm, formFromPlan, planBody, planState, rangeText, rupees,
   type PlanCatalogue, type PlanForm, type StoredPlan,
@@ -27,10 +33,58 @@ async function reloadCatalogue(): Promise<PlanCatalogue> {
 }
 const message = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
 
-export function PlansManager({ initial }: { initial: PlanCatalogue }) {
+type PlanOfferForm = {
+  base?: Offer;
+  title: string;
+  status: "draft" | "published";
+  endsAt: string;
+  payMode: "limited_uploads" | "pay_later";
+  uploadAllowance: string;
+  dueDays: string;
+  cycleScope: "first_purchase" | "every_cycle";
+  includeUniversalTerms: boolean;
+};
+
+function blankPlanOffer(isUpload: boolean): PlanOfferForm {
+  const end = new Date(Date.now() + 7 * 86400000);
+  const day = toIndiaInput(end).slice(0, 10);
+  return {
+    title: "",
+    status: "draft",
+    endsAt: `${day}T23:59`,
+    payMode: isUpload ? "limited_uploads" : "pay_later",
+    uploadAllowance: "1",
+    dueDays: "7",
+    cycleScope: "first_purchase",
+    includeUniversalTerms: true,
+  };
+}
+
+function planOfferFormFromOffer(offer: Offer, isUpload: boolean): PlanOfferForm {
+  const policy = offer.paymentPolicy;
+  const mode = policy?.mode === "limited_uploads" && isUpload ? "limited_uploads" : "pay_later";
+  return {
+    base: offer,
+    title: offer.title,
+    status: offer.status === "published" ? "published" : "draft",
+    endsAt: toIndiaInput(offer.endsAt),
+    payMode: mode,
+    uploadAllowance: String(policy?.uploadAllowance || 1),
+    dueDays: String(policy?.dueDays ?? 7),
+    cycleScope: policy?.cycleScope ?? "first_purchase",
+    includeUniversalTerms: offer.termsMode !== "offer",
+  };
+}
+
+export function PlansManager({ initial, initialOffers = [], initialUniversalTerms = [], openPlanId }: {
+  initial: PlanCatalogue; initialOffers?: Offer[]; initialUniversalTerms?: string[]; openPlanId?: string;
+}) {
   const [catalogue, setCatalogue] = useState(initial);
-  const [form, setForm] = useState<PlanForm | null>(null);
-  const [baseline, setBaseline] = useState("");
+  const [offers, setOffers] = useState<Offer[]>(initialOffers);
+  const [universalTerms, setUniversalTerms] = useState<string[]>(initialUniversalTerms);
+  const initialPlan = openPlanId ? initial.plans.find(p => p._id === openPlanId && !p.retired) : undefined;
+  const [form, setForm] = useState<PlanForm | null>(() => initialPlan ? formFromPlan(initialPlan) : null);
+  const [baseline, setBaseline] = useState(() => initialPlan ? JSON.stringify(formFromPlan(initialPlan)) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -74,6 +128,7 @@ export function PlansManager({ initial }: { initial: PlanCatalogue }) {
   }
 
   if (form) return <><PlanEditor form={form} setForm={setForm} catalogue={catalogue} dirty={dirty}
+    offers={offers} setOffers={setOffers} universalTerms={universalTerms} onUniversalTermsSaved={setUniversalTerms}
     onBack={() => open(null)}
     onSaved={async (saved) => { setBaseline(JSON.stringify(saved)); await reload(); }}
     onCategories={setCatalogue}
@@ -131,17 +186,38 @@ function CategoriesPanel({ catalogue, onChange }: { catalogue: PlanCatalogue; on
   </section>;
 }
 
-function PlanEditor({ form, setForm, catalogue, dirty, onBack, onSaved, onCategories, saveRef }: {
+function PlanEditor({ form, setForm, catalogue, dirty, offers, setOffers, universalTerms, onUniversalTermsSaved, onBack, onSaved, onCategories, saveRef }: {
   form: PlanForm; setForm: (next: PlanForm) => void; catalogue: PlanCatalogue; dirty: boolean;
+  offers: Offer[]; setOffers: React.Dispatch<React.SetStateAction<Offer[]>>;
+  universalTerms: string[]; onUniversalTermsSaved: (next: string[]) => void;
   onBack: () => void; onSaved: (saved: PlanForm) => Promise<void>; onCategories: (next: PlanCatalogue) => void;
   saveRef: React.MutableRefObject<() => Promise<boolean>>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [offerForm, setOfferForm] = useState<PlanOfferForm | null>(null);
+  const [universalOpen, setUniversalOpen] = useState(false);
+  const now = useServerTime();
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const update = <K extends keyof PlanForm>(key: K, value: PlanForm[K]) => setForm({ ...form, [key]: value });
   const isUpload = form.capability === "upload_data";
+  const planOffers = form.planId ? offers.filter(offer => offer.targets?.includes("service_plans") && offer.planIds?.includes(form.planId)).sort((a, b) => Date.parse(b.endsAt) - Date.parse(a.endsAt)) : [];
+  const runningOffer = now !== null ? planOffers.find(offer => offerRunning(offer, now)) : undefined;
+
+  async function archivePlanOffer(target: Offer) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/offers", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: target.slug }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not delete offer.");
+      const archived = result.offer as Offer;
+      setOffers(current => [...current.filter(row => row.slug !== archived.slug), archived]);
+      if (offerForm?.base?.slug === archived.slug) setOfferForm(null);
+      setNotice(`Offer "${target.title}" archived.`);
+    } catch (cause) { setError(message(cause, "Could not delete offer.")); }
+    finally { setBusy(false); }
+  }
   const flexible = isUpload && form.pricingMode === "flexible";
   const oneTimePossible = flexible ? form.allowOneTime : form.purchaseType === "one_time";
   const recurringPossible = flexible || form.purchaseType === "recurring";
@@ -167,12 +243,45 @@ function PlanEditor({ form, setForm, catalogue, dirty, onBack, onSaved, onCatego
   const shown = quote && quote.for === request ? quote : null;
 
   async function savePlan(): Promise<boolean> {
+    if (offerForm && !offerForm.title.trim()) { setError("Enter the offer name."); return false; }
     setBusy(true); setError(""); setNotice("");
     try {
       const saved = await send<StoredPlan & { formattedDescriptions?: { content: string }[] }>({ target: "plan", ...body });
-      const next = { ...form, planId: String(saved._id), expectedUpdatedAt: saved.updatedAt ?? null, isHidden: Boolean(saved.isHidden) };
+      const savedPlanId = String(saved._id);
+      if (offerForm) {
+        const endsAt = indiaInputToUtc(offerForm.endsAt, true);
+        const existingIds = offerForm.base?.planIds?.length ? offerForm.base.planIds : [];
+        const planIds = [...new Set([...existingIds, savedPlanId])];
+        const offerPayload = {
+          ...(offerForm.base ?? {}),
+          title: offerForm.title.trim(),
+          status: offerForm.status,
+          endsAt,
+          planIds,
+          targets: ["service_plans"],
+          termsMode: offerForm.includeUniversalTerms ? "combined" : "offer",
+          paymentPolicy: {
+            mode: isUpload ? offerForm.payMode : "pay_later",
+            uploadAllowance: isUpload && offerForm.payMode === "limited_uploads" ? Math.max(1, Number(offerForm.uploadAllowance || 1)) : 0,
+            dueDays: Math.max(0, Number(offerForm.dueDays || 0)),
+            cycleScope: offerForm.cycleScope,
+            reminderOffsets: offerForm.base?.paymentPolicy?.reminderOffsets ?? [],
+          },
+        };
+        const offerRes = await fetch("/api/offers", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: "plan_offer", creating: !offerForm.base, offer: offerPayload }),
+        });
+        const offerData = await offerRes.json();
+        if (!offerRes.ok) throw new Error(offerData.error || "Plan saved, but offer could not be saved.");
+        const savedOffer = offerData as Offer;
+        setOffers(current => [...current.filter(row => row.slug !== savedOffer.slug), savedOffer]);
+        setOfferForm(null);
+      }
+      const next = { ...form, planId: savedPlanId, expectedUpdatedAt: saved.updatedAt ?? null, isHidden: Boolean(saved.isHidden) };
       setForm(next); await onSaved(next);
-      setNotice("Plan saved. Clients who already bought it keep what they bought.");
+      setNotice(offerForm ? "Plan and offer saved." : "Plan saved. Clients who already bought it keep what they bought.");
       return true;
     } catch (cause) { setError(message(cause, "Could not save the plan.")); return false; }
     finally { setBusy(false); }
@@ -294,6 +403,50 @@ function PlanEditor({ form, setForm, catalogue, dirty, onBack, onSaved, onCatego
 
       <label className={s.radio}><input type="checkbox" checked={!form.isHidden} onChange={e => update("isHidden", !e.target.checked)} /> Show this plan to clients</label>
 
+      <fieldset className={s.box}><legend>Offer (optional)</legend>
+        {!offerForm && <div className={s.row} style={{ justifyContent: "space-between", alignItems: "center" }}>
+          <span className={s.muted}>{runningOffer ? `Running: "${runningOffer.title}" until ${formatIndiaDateTime(runningOffer.endsAt)}` : "Add a payment-timing offer for this service plan."}</span>
+          <button type="button" className="admin-action" onClick={() => setOfferForm(blankPlanOffer(isUpload))}>+ Add offer</button>
+        </div>}
+        {offerForm && <div className={s.stack}>
+          <div className="form-columns">
+            <label className="admin-field"><span>Offer name *</span><input maxLength={120} placeholder="e.g. Zero Upfront Trial" value={offerForm.title} onChange={e => setOfferForm({ ...offerForm, title: e.target.value })} /></label>
+            <div className="admin-field"><span>Offer status *</span><CapsuleSelect ariaLabel="Plan offer status" value={offerForm.status} onChange={value => setOfferForm({ ...offerForm, status: value as "draft" | "published" })} options={[{ value: "draft", label: "Draft" }, { value: "published", label: "Published" }]} /></div>
+          </div>
+          <div className="form-columns">
+            <label className="admin-field"><span>Expires at (India time / IST) *</span><input type="datetime-local" value={offerForm.endsAt} onChange={e => setOfferForm({ ...offerForm, endsAt: e.target.value })} /></label>
+            <div className="admin-field"><span>Payment rule *</span><CapsuleSelect ariaLabel="Plan offer payment rule" value={isUpload ? offerForm.payMode : "pay_later"} onChange={value => setOfferForm({ ...offerForm, payMode: value as PlanOfferForm["payMode"] })} options={[...(isUpload ? [{ value: "limited_uploads", label: "Limited uploads before payment" }] : []), { value: "pay_later", label: "Pay later (uploads stay available)" }]} /></div>
+          </div>
+          <div className="form-columns">
+            {isUpload && offerForm.payMode === "limited_uploads" && <label className="admin-field"><span>Uploads allowed before payment *</span><NumberInput min={1} max={10000} value={Number(offerForm.uploadAllowance || 1)} onValueChange={n => setOfferForm({ ...offerForm, uploadAllowance: String(n) })} /></label>}
+            <label className="admin-field"><span>Payment due after (days) *</span><NumberInput min={0} max={365} value={Number(offerForm.dueDays || 0)} onValueChange={n => setOfferForm({ ...offerForm, dueDays: String(n) })} /></label>
+            <div className="admin-field"><span>Billing cycles *</span><CapsuleSelect ariaLabel="Plan offer cycles" value={offerForm.cycleScope} onChange={value => setOfferForm({ ...offerForm, cycleScope: value as PlanOfferForm["cycleScope"] })} options={[{ value: "first_purchase", label: "First purchase only" }, { value: "every_cycle", label: "Every billing cycle" }]} /></div>
+          </div>
+          <div className={s.row} style={{ justifyContent: "space-between", alignItems: "center" }}>
+            <label className={s.radio}><input type="checkbox" checked={offerForm.includeUniversalTerms} onChange={e => setOfferForm({ ...offerForm, includeUniversalTerms: e.target.checked })} /> Include Universal Terms &amp; Conditions</label>
+            <button type="button" className="admin-action" onClick={() => setUniversalOpen(true)}>View / Edit Universal T&amp;C</button>
+          </div>
+          <div className={s.row}>
+            <button type="button" className="admin-action" onClick={() => setOfferForm(null)}>Cancel</button>
+            {offerForm.base && offerForm.base.status !== "archived" && <DangerButton disabled={busy} onClick={() => void archivePlanOffer(offerForm.base!)}>Delete offer</DangerButton>}
+          </div>
+        </div>}
+        {planOffers.length > 0 && <div className={s.stack} style={{ marginTop: 10 }}>
+          {planOffers.map(offer => {
+            const isRunning = now !== null && offerRunning(offer, now);
+            return <div key={offer.slug} className={s.row} style={{ justifyContent: "space-between", alignItems: "center", paddingTop: 6, borderTop: "1px solid var(--pn-line)" }}>
+              <span><strong>{offer.title}</strong> <small className={s.muted}>· {isRunning ? "Active" : offer.status === "archived" ? "Archived" : offer.status === "draft" ? "Draft" : "Expired"} · {formatIndiaDateTime(offer.endsAt)}</small></span>
+              <span className={s.row}>
+                {isRunning && <Link className="admin-action" href={`/admin/offers/targets/${encodeURIComponent(offer.slug)}`}>Target people →</Link>}
+                <button type="button" className="admin-action" disabled={busy} onClick={() => setOfferForm(planOfferFormFromOffer(offer, isUpload))}>Edit</button>
+                {offer.status !== "archived" && <DangerButton disabled={busy} onClick={() => void archivePlanOffer(offer)}>Delete</DangerButton>}
+              </span>
+            </div>;
+          })}
+        </div>}
+      </fieldset>
+      <UniversalTermsModal open={universalOpen} terms={universalTerms} onClose={() => setUniversalOpen(false)} onSaved={onUniversalTermsSaved} />
+
 
       {purchases.length > 0 && <div className={`${s.box} ${s.preview}`} aria-live="polite">
         <span className={s.label}>Price check (worked out by the portal)</span>
@@ -316,7 +469,7 @@ function PlanEditor({ form, setForm, catalogue, dirty, onBack, onSaved, onCatego
       </div>}
     </fieldset>
     {error && <p className="form-error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    <button className="admin-button" disabled={busy || (!dirty && !!form.planId)}>{busy ? "Saving…" : form.planId ? "Save plan" : "Create plan"}</button>
+    <button className="admin-button" disabled={busy || (!dirty && !offerForm && !!form.planId)}>{busy ? "Saving…" : form.planId ? "Save plan" : "Create plan"}</button>
     </form>
     {confirmDialog}
   </>;

@@ -70,12 +70,12 @@ export function offerView(offer: Offer, item?: DesignSource): OfferView {
  * A package page without a running offer, shaped like an offer so one template draws both: main price
  * crossed out, normal price as the price, no countdown (`endsAt` of the last offer or none).
  */
-export function packageView(item: DesignSource & Pick<SalesPackage, "id" | "regularPrice" | "discountedPrice" | "inclusions" | "terms" | "order">, last?: Offer): OfferView {
+export function packageView(item: DesignSource & Pick<SalesPackage, "id" | "regularPrice" | "discountedPrice" | "inclusions" | "terms" | "order" | "includeUniversalTerms">, last?: Offer): OfferView {
   const normal = item.discountedPrice ?? item.regularPrice;
   const base: Offer = {
     slug: last?.slug ?? "", status: "published", title: item.name, mainPrice: item.regularPrice, discountPrice: normal, offerPrice: normal,
     endsAt: last?.endsAt ?? new Date(0).toISOString(), inclusions: item.inclusions.length ? item.inclusions : ["Included work is confirmed with you."],
-    termsMode: "combined", terms: item.terms, order: item.order, packageId: item.id, pricingRule: "fixed_price", targets: ["projects"],
+    termsMode: item.includeUniversalTerms === false ? "offer" : "combined", terms: item.terms, order: item.order, packageId: item.id, pricingRule: "fixed_price", targets: ["projects"],
     ...(last?.reservationHoldHours ? { reservationHoldHours: last.reservationHoldHours } : {}),
   };
   return offerView(base, { ...item, design: inheritedDesign(item, last ? [last] : []) });

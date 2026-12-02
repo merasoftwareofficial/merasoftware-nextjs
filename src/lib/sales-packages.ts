@@ -10,6 +10,8 @@ export type SalesPackage = {
   id: string; name: string; description: string; status: "draft" | "published" | "archived";
   category: string; regularPrice: number; discountedPrice: number; offerExtraPrice: number;
   offerSlug: string; inclusions: string[]; terms: string[]; linkedPlanIds: string[]; order: number;
+  /** Whether universal offer/package T&C are included alongside package-specific terms (default true). */
+  includeUniversalTerms?: boolean;
   /** Website package pages (lib/package-pages.ts) this package is shown on. Missing on packages saved before pages existed. */
   pages?: string[];
   /** Set by the portal (helpers/salesPackages.js, 12 Nov 2026): when the package was first saved, and when an admin last changed it. ISO text. Missing on packages saved before then; never invented. */

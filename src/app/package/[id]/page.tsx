@@ -39,8 +39,9 @@ export default async function Page({ params }: Props) {
   const universal = settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS;
   const { running, last } = packageOffers(resolvedOffers(settings.offers), item.id);
   const view = running ? offerView(running, item) : packageView(item, last);
-  // Without an offer: the package terms and the universal terms, without an offer validity line.
-  const terms = running ? resolvedTerms(running, universal) : [...new Set([...universal, ...item.terms])];
+  // Without an offer: the package terms (and universal terms if enabled), without an offer validity line.
+  const packageTerms = [...new Set([...(item.includeUniversalTerms !== false ? universal : []), ...item.terms])];
+  const terms = running ? resolvedTerms(running, universal) : packageTerms;
   const user = await getSessionUser();
   const reservations = process.env.OFFER_RESERVATIONS_ENABLED === "true";
   const starts = process.env.PACKAGE_START_REQUESTS_ENABLED === "true";
@@ -52,7 +53,7 @@ export default async function Page({ params }: Props) {
   const home = pages.find(page => item.pages?.includes(page.slug));
   const back = home ? { href: packagePagePath(home.slug), label: home.title } : { href: await packagesHref(), label: "Packages" };
   return <><SiteHeader /><PublicInteraction key={user?._id || "anonymous"} offer={view} terms={terms} reservation={reservation}
-    pkg={{ id: item.id, name: item.name, live: !!running, back, start: starts ? { signedIn: !!user, countries } : undefined, packageTerms: [...new Set([...universal, ...item.terms])],
+    pkg={{ id: item.id, name: item.name, live: !!running, back, start: starts ? { signedIn: !!user, countries } : undefined, packageTerms,
       // A package with its purchase settings is bought on its customize page (src/docs/package.md §3).
       customize: starts && customizable(item) ? packageCustomizePath(item.id) : undefined }} /></>;
 }

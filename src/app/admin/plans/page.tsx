@@ -4,9 +4,11 @@ import { requireStaffPage } from "@/lib/auth";
 import { requireSalesAdmin } from "@/lib/sales-catalogue-server";
 import { readPlanCatalogue } from "@/lib/service-plans-server";
 import type { PlanCatalogue } from "@/lib/service-plans";
+import { settingsRepo } from "@/lib/repo";
+import { DEFAULT_UNIVERSAL_TERMS, resolvedOffers } from "@/lib/offers";
 import { PlansManager } from "./plans-manager";
 export const metadata = { title: "Plans — Admin" };
-export default async function AdminPlans() {
+export default async function AdminPlans({ searchParams }: { searchParams: Promise<{ plan?: string }> }) {
   await requireStaffPage("/admin/plans", "admin");
   let initial: PlanCatalogue | undefined;
   let failure = "";
@@ -17,5 +19,7 @@ export default async function AdminPlans() {
     failure = error instanceof Error ? error.message : "Could not connect to the portal.";
   }
   if (!initial) return <main className="admin-main"><AdminHeader eyebrow="PLANS" title="Plans unavailable" description={failure} /><Link className="admin-action" href="/admin/plans">Try again →</Link></main>;
-  return <main className="admin-main"><AdminHeader eyebrow="PLANS" title="Manage plans" description="Repeat or ongoing work your clients buy in the portal: what each plan includes, how it is priced and which category it belongs to. Prices are always worked out by the portal." /><PlansManager initial={initial} /></main>;
+  const [settings, query] = await Promise.all([settingsRepo.get(), searchParams]);
+  return <main className="admin-main"><AdminHeader eyebrow="PLANS" title="Manage plans" description="Repeat or ongoing work your clients buy in the portal: what each plan includes, how it is priced and which category it belongs to. Prices are always worked out by the portal." />
+    <PlansManager initial={initial} initialOffers={resolvedOffers(settings.offers)} initialUniversalTerms={settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS} openPlanId={query.plan} /></main>;
 }

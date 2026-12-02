@@ -77,7 +77,7 @@ export const offerSchema = z.object({
   }, { message: "Offer display price must match the configured discount rule.", path: ["offerPrice"] })
   .refine(value => !value.packageId || value.pricingRule === "fixed_price", { message: "A package offer uses a fixed offer price.", path: ["pricingRule"] })
   .refine(value => value.paymentPolicy?.minimumAdvance?.type !== "fixed" || value.paymentPolicy.minimumAdvance.value <= value.offerPrice, { message: "Minimum advance cannot exceed the offer price.", path: ["paymentPolicy", "minimumAdvance", "value"] })
-  .refine(value => !!value.packageId || LEGACY_DESIGN_REQUIRED.every(key => !!value[key]?.trim()), { message: "Fill in the page heading, texts and enquiry link.", path: ["heading"] });
+  .refine(value => !!value.packageId || (Boolean(value.targets?.includes("service_plans")) && !value.targets?.includes("projects")) || LEGACY_DESIGN_REQUIRED.every(key => !!value[key]?.trim()), { message: "Fill in the page heading, texts and enquiry link.", path: ["heading"] });
 export type Offer = z.infer<typeof offerSchema>;
 const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 /**

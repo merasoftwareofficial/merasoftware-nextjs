@@ -1,10 +1,9 @@
 import type { Offer } from "./offers";
 
 export const OFFER_SECTIONS = [
-  { id: "details", label: "All Offers", description: "Browse active, expired, draft and archived offers." },
-  { id: "settings", label: "Offer Settings", description: "Choose an offer to manage its pricing, applicability, payment settings and content." },
-  { id: "listing", label: "Content & Preview", description: "Manage the public listing and preview your offer cards." },
-  { id: "terms", label: "Terms & Conditions", description: "Manage common terms. Offer-specific terms are edited in Offer Settings." },
+  { id: "details", label: "All Offers", description: "Overview of all active, expired, draft and archived offers across Packages and Plans." },
+  { id: "terms", label: "Universal T&C", description: "Manage common terms. Packages and Plans choose whether to include them." },
+  { id: "listing", label: "Public Listing", description: "Manage the public /offers page heading and empty-state message." },
 ] as const;
 export type OfferSection = typeof OFFER_SECTIONS[number]["id"];
 export function offerSection(value?: string): OfferSection {

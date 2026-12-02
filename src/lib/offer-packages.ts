@@ -12,7 +12,7 @@ import type { SalesPackage } from "@/lib/sales-packages";
 // - A package has at most one running offer: published and not yet expired. Drafts do not count.
 // Offers saved before package offers existed have no packageId and are left exactly as they are.
 
-export type PackageSource = Pick<SalesPackage, "id" | "name" | "category" | "status" | "regularPrice" | "discountedPrice" | "offerExtraPrice" | "offerSlug" | "inclusions" | "terms">;
+export type PackageSource = Pick<SalesPackage, "id" | "name" | "category" | "status" | "regularPrice" | "discountedPrice" | "offerExtraPrice" | "offerSlug" | "inclusions" | "terms" | "includeUniversalTerms">;
 
 export function syncOfferWithPackage(offer: Offer, item: PackageSource): Offer {
   const synced: Offer = {
@@ -21,9 +21,9 @@ export function syncOfferWithPackage(offer: Offer, item: PackageSource): Offer {
     mainPrice: item.regularPrice,
     discountPrice: item.discountedPrice ?? item.regularPrice,
     inclusions: [...item.inclusions],
-    // Shown as: validity (automatic) + universal terms + the package's terms.
+    // Shown as: validity (automatic) + optional universal terms + the package's terms.
     terms: [...item.terms],
-    termsMode: "combined",
+    termsMode: item.includeUniversalTerms === false ? "offer" : "combined",
     applicableCategories: [item.category],
     pricingRule: "fixed_price",
     targets: ["projects"],

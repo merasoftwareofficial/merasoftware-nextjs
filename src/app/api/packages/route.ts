@@ -76,24 +76,37 @@ export async function PATCH(request: Request) {
     const now = Date.now();
     // Check the offer against the package as it will be saved, before anything is written.
     let offerInput: Offer | null = null;
+    let createAsCopy = false;
+    let adoptLegacy = false;
     if (part?.success) {
       const raw = part.data.offer as Partial<Offer>;
-      const draft = { ...raw, packageId: part.data.creating ? (item.id || "new-package") : raw.packageId, slug: part.data.creating ? "new-offer" : raw.slug } as Offer;
-      if (!part.data.creating && !offers.some(row => row.slug === draft.slug && row.packageId === item.id)) return NextResponse.json({ error: "This offer is not on this package." }, { status: 400 });
+      const existing = !part.data.creating ? offers.find(row => row.slug === raw.slug) : undefined;
+      const isPackageOffer = existing?.packageId === item.id;
+      const isLinkedLegacy = Boolean(existing && !existing.packageId && previous?.offerSlug === existing.slug);
+      if (!part.data.creating && !isPackageOffer && !isLinkedLegacy) return NextResponse.json({ error: "This offer is not on this package." }, { status: 400 });
+      if (isLinkedLegacy && existing) {
+        const sharedLegacy = (catalogue?.packages ?? []).some(row => row.id !== item.id && row.offerSlug === existing.slug)
+          || Boolean(existing.targets?.includes("service_plans"));
+        createAsCopy = sharedLegacy;
+        adoptLegacy = !sharedLegacy;
+      }
+      const isNewOffer = part.data.creating || createAsCopy;
+      const draft = { ...raw, packageId: isNewOffer ? (item.id || "new-package") : item.id, slug: isNewOffer ? "new-offer" : raw.slug } as Offer;
       const problem = packageOfferProblem(draft, { ...item, id: draft.packageId!, status: item.status });
       if (problem) return NextResponse.json({ error: problem }, { status: 400 });
       const synced = syncOfferWithPackage(draft, { ...item, id: draft.packageId! });
       const checked = offerSchema.safeParse(synced);
       if (!checked.success) return NextResponse.json({ error: `Offer: ${checked.error.issues[0]?.message ?? "check the fields"}` }, { status: 400 });
       if (offerRunning(synced, now) && item.id) {
-        const busy = runningOfferForPackage({ id: item.id, offerSlug: previous?.offerSlug ?? "" }, offers, now, part.data.creating ? undefined : draft.slug);
+        const busy = runningOfferForPackage({ id: item.id, offerSlug: previous?.offerSlug ?? "" }, offers, now, isNewOffer ? undefined : draft.slug);
         if (busy) return NextResponse.json({ error: busyPackageMessage(item, busy) }, { status: 409 });
       }
       offerInput = checked.data;
     }
+    const isNewOffer = Boolean(part?.success && (part.data.creating || createAsCopy));
     const running = item.id ? runningOfferForPackage({ id: item.id, offerSlug: previous?.offerSlug ?? "" }, offers, now) : undefined;
     // Ending (or editing) the running offer in this same save is checked with the offer that is being saved.
-    const endingRunning = running && offerInput && !part!.data.creating && offerInput.slug === running.slug && !offerRunning(offerInput, now);
+    const endingRunning = running && offerInput && !isNewOffer && offerInput.slug === running.slug && !offerRunning(offerInput, now);
     if (running && !endingRunning) {
       if (running.packageId && previous?.offerSlug !== running.slug) return NextResponse.json({ error: `The running offer "${running.title}" is not linked to this package yet. Save the package again to link it.` }, { status: 409 });
       if (item.status === "archived" || item.offerSlug !== running.slug) return NextResponse.json({ error: `${busyPackageMessage(item, running)} A package with a running offer cannot be archived, moved to another category or linked to another offer.` }, { status: 409 });
@@ -106,7 +119,7 @@ export async function PATCH(request: Request) {
     if (endingRunning) item.offerSlug = "";
     // If editing the currently running offer alongside package changes, write the validated offer first so
     // the portal's checkOfferFits validates against the new offer values; roll back if portal save fails.
-    const updatingRunning = !!running && !!offerInput && !part!.data.creating && offerInput.slug === running.slug && offerRunning(offerInput, now);
+    const updatingRunning = !!running && !!offerInput && !isNewOffer && offerInput.slug === running.slug && offerRunning(offerInput, now);
     if (updatingRunning) {
       await settingsRepo.saveOffer(offerInput!, false);
       await invalidateBackendOffersCache();
@@ -132,9 +145,12 @@ export async function PATCH(request: Request) {
     invalidatePublicPages();
     let offerResult: Awaited<ReturnType<typeof saveOfferRecord>> | null = null;
     if (offerInput && part?.success) {
-      offerResult = part.data.creating
+      offerResult = isNewOffer
         ? await createPackageOffer({ ...offerInput, packageId: saved.id, slug: undefined } as Omit<Offer, "slug">)
-        : await saveOfferRecord({ ...offerInput, packageId: saved.id }, false);
+        : await saveOfferRecord({ ...offerInput, packageId: saved.id }, false, undefined, adoptLegacy ? { allowAdoptLegacy: true } : undefined);
+      if (offerResult.ok && offerRunning(offerResult.offer, now) && !offerResult.linkError) {
+        saved = { ...saved, offerSlug: offerResult.offer.slug };
+      }
     }
     // The working copy: kept as it was when the offer was not saved, so nothing typed is lost.
     let savedDraft: unknown = null;

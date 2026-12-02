@@ -6,9 +6,10 @@ import { requireSameOrigin } from "@/lib/portfolio/integration-auth";
 import { errorResponse } from "@/lib/api";
 import { settingsRepo } from "@/lib/repo";
 import { offerSchema, offerSlugSchema, packageIdSchema, listingSchema } from "@/lib/offers";
-import { saveOfferRecord } from "@/lib/offer-save-server";
+import { createServicePlanOffer, saveOfferRecord } from "@/lib/offer-save-server";
 const requestSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("offer"), offer: offerSchema, creating: z.boolean() }).strict(),
+  z.object({ kind: z.literal("plan_offer"), offer: z.record(z.string(), z.unknown()), creating: z.boolean() }).strict(),
   z.object({ kind: z.literal("terms"), terms: z.array(z.string().trim().min(1).max(1500)).max(50) }).strict(),
   z.object({ kind: z.literal("listing"), listing: listingSchema }).strict(),
 ]);
@@ -22,10 +23,38 @@ export async function PATCH(request: Request) {
     const origin = request.headers.get("origin");
     if (origin && origin !== new URL(request.url).origin) return NextResponse.json({ error: "Invalid save origin." }, { status: 403 });
     const data = requestSchema.parse(await request.json());
+    if (data.kind === "plan_offer") {
+      const raw = data.offer as Record<string, unknown>;
+      const base = {
+        ...raw,
+        targets: ["service_plans"],
+        mainPrice: 0,
+        discountPrice: 0,
+        offerPrice: 0,
+        inclusions: ["Service plan payment offer"],
+        terms: Array.isArray(raw.terms) ? raw.terms : [],
+        pricingRule: "fixed_price",
+        order: typeof raw.order === "number" ? raw.order : 0,
+      };
+      if (data.creating) {
+        const { slug: _drop, packageId: _pkg, ...rest } = base as Record<string, unknown>;
+        void _drop; void _pkg;
+        const result = await createServicePlanOffer(rest as Parameters<typeof createServicePlanOffer>[0]);
+        if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+        return NextResponse.json(result.offer);
+      }
+      const checked = offerSchema.safeParse(base);
+      if (!checked.success) return NextResponse.json({ error: checked.error.issues[0]?.message ?? "Check the offer fields." }, { status: 400 });
+      const saved = (await settingsRepo.get()).offers?.[checked.data.slug];
+      if (saved?.packageId) return NextResponse.json({ error: "This offer belongs to a package. Edit it in Packages." }, { status: 400 });
+      const result = await saveOfferRecord(checked.data, false);
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+      return NextResponse.json(result.offer);
+    }
     if (data.kind === "offer") {
       // Offers are made, edited and published only in the package form (app/api/packages, src/docs/package-offers.md),
-      // so its prices, design and link stay in sync. This route keeps editing older offers without a package.
-      if (data.creating) return NextResponse.json({ error: "Offers are created in Packages: open a package and press + Add offer." }, { status: 400 });
+      // so its prices, design and link stay in sync. Service-plan offers use kind: "plan_offer" from Plans.
+      if (data.creating) return NextResponse.json({ error: "Offers are created in Packages or Plans." }, { status: 400 });
       const saved = (await settingsRepo.get()).offers?.[data.offer.slug];
       if (data.offer.packageId || saved?.packageId) return NextResponse.json({ error: "This offer belongs to a package. Edit it in Packages." }, { status: 400 });
       const result = await saveOfferRecord(data.offer, false);
@@ -50,14 +79,16 @@ export async function DELETE(request: Request) {
     const { slug, packageId } = parsed.data;
     const saved = (await settingsRepo.get()).offers?.[slug];
     if (!saved) return NextResponse.json({ error: "Offer not found." }, { status: 404 });
-    if (saved.packageId) {
+    if (saved.packageId || (!saved.packageId && saved.targets?.includes("service_plans") && !packageId)) {
       const result = await saveOfferRecord({ ...saved, status: "archived" }, false);
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
       let draftCleared = false;
-      try {
-        const draftRes = await salesBackend(true, { action: "clearOffer", packageId: saved.packageId, offerSlug: saved.slug }, "sales-packages/drafts") as { cleared?: boolean };
-        draftCleared = Boolean(draftRes?.cleared);
-      } catch { /* Non-fatal: draft may not exist or may not hold this offer. */ }
+      if (saved.packageId) {
+        try {
+          const draftRes = await salesBackend(true, { action: "clearOffer", packageId: saved.packageId, offerSlug: saved.slug }, "sales-packages/drafts") as { cleared?: boolean };
+          draftCleared = Boolean(draftRes?.cleared);
+        } catch { /* Non-fatal: draft may not exist or may not hold this offer. */ }
+      }
       return NextResponse.json({
         offer: result.offer,
         draftCleared,
