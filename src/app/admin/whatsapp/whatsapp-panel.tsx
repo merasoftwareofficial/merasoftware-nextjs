@@ -15,7 +15,7 @@ import { message, useWhatsappStatus, whatsappApi } from "./whatsapp-client";
 export { message, whatsappApi };
 
 const STATUS_LABEL: Record<WhatsappQueueStatus, string> = {
-  pending: "Waiting", sending: "Sending now", sent: "Sent", failed: "Not sent", skipped: "Skipped", expired: "Expired", cancelled: "Cancelled",
+  pending: "Waiting", paused: "Paused", sending: "Sending now", sent: "Sent", failed: "Not sent", skipped: "Skipped", expired: "Expired", cancelled: "Cancelled",
 };
 // History holds finished messages only (waiting ones are on the Queue page), in two groups.
 // "not-sent" asks the backend for failed, skipped and expired together.

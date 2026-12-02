@@ -1,5 +1,5 @@
 // Replies of the portal backend's /api/whatsapp-control (backend routes/whatsappControl.js).
-export type WhatsappQueueStatus = "pending" | "sending" | "sent" | "failed" | "skipped" | "expired" | "cancelled";
+export type WhatsappQueueStatus = "pending" | "paused" | "sending" | "sent" | "failed" | "skipped" | "expired" | "cancelled";
 export type WhatsappConnection = "disconnected" | "connecting" | "qr" | "connected" | "logged-out";
 
 export type WhatsappStatus = {
@@ -25,10 +25,12 @@ export type WhatsappStatus = {
 
 export type WhatsappMessage = {
   _id: string;
+  channel?: "whatsapp" | "email";
   to?: string;
   email?: string;
   event?: string;
   application?: "website" | "portal";
+  subject?: string;
   text: string;
   media?: { kind: "image" | "video"; url: string };
   status: WhatsappQueueStatus;
@@ -53,6 +55,7 @@ export type WhatsappUpcoming = {
   rows: WhatsappUpcomingRow[];
   total: number;
   stopped: WhatsappStopped | null;
+  paused?: boolean;
   now: string; // the backend's clock, so the countdown does not depend on this computer's clock
   quietUntil: string | null;
   sentToday: number;

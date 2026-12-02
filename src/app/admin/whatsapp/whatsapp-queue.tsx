@@ -1,4 +1,5 @@
 "use client";
+import { useConfirmDialog } from "@/components/admin-confirm-dialog";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 import { useCallback, useEffect, useState } from "react";
 import { formatIndiaDateTime } from "@/lib/date-time";
@@ -36,6 +37,9 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
   const [data, setData] = useState<{ reply: WhatsappUpcoming; offset: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(() => Date.now());
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState(false);
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
   // offset = the backend clock minus this computer's clock, so a wrong local clock never shifts the countdown.
   const load = useCallback((signal?: AbortSignal) => whatsappApi<WhatsappUpcoming>("queue/upcoming", "GET", signal)
@@ -54,6 +58,7 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
   const next = reply?.rows.find(row => row.eta && row.status === "pending");
   const left = (row: WhatsappUpcomingRow) => {
     if (row.status === "sending") return "Sending now";
+    if (row.status === "paused") return "Paused";
     if (row.willExpire) return "Will expire: it would wait too long";
     if (!row.eta) return "Waiting";
     return `~${timeLeft(new Date(row.eta).getTime() - now)}`;
@@ -61,7 +66,28 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
   const summary: [string, string | undefined][] = [["In the queue", reply?.total.toLocaleString("en-IN")], ["Sent today", reply?.sentToday.toLocaleString("en-IN")],
     ["Next message", !reply ? undefined : next?.eta ? `in ~${timeLeft(new Date(next.eta).getTime() - now)}` : reply.rows.some(row => row.status === "sending") ? "Sending now" : "—"]];
 
+  const rows = reply?.rows || [];
+  const selectedList = rows.map(r => r._id).filter(id => Boolean(selectedIds[id]));
+  const allSelected = rows.length > 0 && selectedList.length === rows.length;
+  const isPaused = Boolean(reply?.paused || reply?.stopped === "paused");
+
+  async function runQueueAction(path: string, body?: unknown, confirmOpts?: { title: string; message: string; confirmLabel: string }) {
+    if (confirmOpts && !(await confirm(confirmOpts))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await whatsappApi(path, "POST", undefined, body);
+      setSelectedIds({});
+      await load();
+    } catch (failure) {
+      setError(message(failure, "Could not update the queue."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <>
+    {confirmDialog}
     {error && <p className={styles.error} role="alert">{error} {!data && <button onClick={() => void load()}>Retry</button>}</p>}
     {reply?.stopped && <div className={styles.banner} role="note"><strong>Queue stopped.</strong> {STOPPED[reply.stopped]}</div>}
     {reply && !reply.stopped && reply.quietUntil && <div className={styles.banner} role="note"><strong>Quiet hours now.</strong> Waiting messages go out from {formatIndiaDateTime(reply.quietUntil)} (IST), one by one.</div>}
@@ -71,18 +97,125 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
     </dl>
 
     <section className={styles.section} aria-labelledby="queue-title">
-      <div className={styles.toolbar}><h2 id="queue-title">Waiting messages</h2></div>
-      <p className={styles.muted}>In the order they will leave. One message at a time, with the gap and “typing…” between them. Times are estimates (the gap has a random part) and are in IST.</p>
-      {!reply ? !error && <Loader label="Loading the queue…" /> : !reply.rows.length ? <p>The queue is empty. A new message leaves within about 10 seconds.</p> : <div className={styles.tableWrap}><table className={styles.table}>
-        <thead><tr><th>#</th><th>To</th><th>Message</th><th>Status</th><th>Leaves (IST)</th><th>Time left</th></tr></thead>
-        <tbody>{reply.rows.map(row => <tr key={row._id}>
-          <td>{row.position}</td>
-          <td><strong>{phoneLabel(row.to)}</strong><small>{row.event === "auto-reply" ? "Auto reply" : row.email || "—"}</small></td>
-          <td><details><summary>{(row.media ? `${row.media.kind === "video" ? "Video" : "Image"}${row.text ? ": " : ""}` : "") + row.text.split("\n")[0].replace(/\*/g, "") || "Message"}</summary><WhatsappText text={row.text} media={row.media} /></details></td>
-          <td><strong>{row.status === "sending" ? "Sending now" : row.attempts ? `Trying again (try ${row.attempts + 1})` : "Waiting"}</strong>{row.lastError && <small>{row.lastError}</small>}</td>
-          <td>{row.eta && row.status === "pending" ? formatIndiaDateTime(row.eta, { second: "2-digit" }) : "—"}</td>
-          <td className={own.left}>{left(row)}</td>
-        </tr>)}</tbody>
+      <div className={styles.toolbar} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <h2 id="queue-title">Waiting messages</h2>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <button
+            type="button"
+            className="admin-action"
+            disabled={busy || !reply}
+            onClick={() => void runQueueAction(isPaused ? "resume" : "pause")}
+          >
+            {isPaused ? "Resume queue" : "Pause queue"}
+          </button>
+          {selectedList.length > 0 && (
+            <>
+              <button type="button" className="admin-action" disabled={busy} onClick={() => void runQueueAction("queue/pause-item", { ids: selectedList })}>
+                Pause selected ({selectedList.length})
+              </button>
+              <button type="button" className="admin-action" disabled={busy} onClick={() => void runQueueAction("queue/resume-item", { ids: selectedList })}>
+                Resume selected ({selectedList.length})
+              </button>
+              <button
+                type="button"
+                className="admin-action"
+                disabled={busy}
+                onClick={() => void runQueueAction("queue/cancel", { ids: selectedList }, {
+                  title: "Stop selected messages?",
+                  message: `Permanently stop and delete ${selectedList.length} selected message(s) from the queue? They will not be sent.`,
+                  confirmLabel: "Stop selected",
+                })}
+              >
+                Stop selected ({selectedList.length})
+              </button>
+            </>
+          )}
+          {rows.length > 0 && (
+            <button
+              type="button"
+              className="admin-action"
+              disabled={busy}
+              onClick={() => void runQueueAction("queue/cancel", { all: true }, {
+                title: "Stop all waiting messages?",
+                message: "Permanently stop and delete every waiting and paused message in the queue? None of them will be sent.",
+                confirmLabel: "Stop all",
+              })}
+            >
+              Stop all
+            </button>
+          )}
+        </div>
+      </div>
+      <p className={styles.muted}>WhatsApp &amp; Email messages waiting to leave. Paused messages stay on hold while the rest continue in order. Stopping a message deletes it permanently.</p>
+      {!reply ? !error && <Loader label="Loading the queue…" /> : !rows.length ? <p>The queue is empty. A new message leaves within about 10 seconds.</p> : <div className={styles.tableWrap}><table className={styles.table}>
+        <thead><tr>
+          <th style={{ width: 32, textAlign: "center" }}>
+            <input
+              type="checkbox"
+              aria-label="Select all waiting messages"
+              checked={allSelected}
+              disabled={busy}
+              onChange={e => {
+                const next: Record<string, boolean> = {};
+                if (e.target.checked) for (const r of rows) next[r._id] = true;
+                setSelectedIds(next);
+              }}
+            />
+          </th>
+          <th>#</th><th>Channel</th><th>To</th><th>Message</th><th>Status</th><th>Leaves (IST)</th><th>Time left</th><th>Control</th>
+        </tr></thead>
+        <tbody>{rows.map(row => {
+          const isEmail = row.channel === "email";
+          const isRowPaused = row.status === "paused";
+          const titleLine = (isEmail && row.subject ? row.subject : (row.media ? `${row.media.kind === "video" ? "Video" : "Image"}${row.text ? ": " : ""}` : "") + row.text.split("\n")[0].replace(/\*/g, "")) || "Message";
+          return <tr key={row._id}>
+            <td style={{ textAlign: "center" }}>
+              <input
+                type="checkbox"
+                aria-label={`Select message ${row.position}`}
+                checked={Boolean(selectedIds[row._id])}
+                disabled={busy}
+                onChange={e => {
+                  const checked = e.target.checked;
+                  setSelectedIds(curr => ({ ...curr, [row._id]: checked }));
+                }}
+              />
+            </td>
+            <td>{row.position}</td>
+            <td><strong>{isEmail ? "Email" : "WhatsApp"}</strong></td>
+            <td><strong>{isEmail ? (row.email || "Email") : phoneLabel(row.to)}</strong><small>{row.event === "auto-reply" ? "Auto reply" : row.email || "—"}</small></td>
+            <td><details><summary>{titleLine}</summary><WhatsappText text={row.text} media={row.media} /></details></td>
+            <td><strong>{row.status === "sending" ? "Sending now" : isRowPaused ? "Paused" : row.attempts ? `Trying again (try ${row.attempts + 1})` : "Waiting"}</strong>{row.lastError && <small>{row.lastError}</small>}</td>
+            <td>{row.eta && row.status === "pending" ? formatIndiaDateTime(row.eta, { second: "2-digit" }) : "—"}</td>
+            <td className={own.left}>{left(row)}</td>
+            <td>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {row.status !== "sending" && (
+                  <button
+                    type="button"
+                    className="admin-action"
+                    disabled={busy}
+                    onClick={() => void runQueueAction(isRowPaused ? "queue/resume-item" : "queue/pause-item", { id: row._id })}
+                  >
+                    {isRowPaused ? "Resume" : "Pause"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="admin-action"
+                  disabled={busy}
+                  onClick={() => void runQueueAction("queue/cancel", { id: row._id }, {
+                    title: "Stop this message?",
+                    message: "Stop and delete this message from the queue? It will not be sent.",
+                    confirmLabel: "Stop message",
+                  })}
+                >
+                  Stop
+                </button>
+              </div>
+            </td>
+          </tr>;
+        })}</tbody>
       </table></div>}
       {reply && reply.total > reply.rows.length && <p className={styles.muted}>Showing the first {reply.rows.length.toLocaleString("en-IN")} of {reply.total.toLocaleString("en-IN")} waiting messages.</p>}
     </section>

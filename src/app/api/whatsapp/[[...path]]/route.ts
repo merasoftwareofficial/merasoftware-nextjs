@@ -8,7 +8,7 @@ import { PortalApiError, portalApiRequest } from "@/lib/portal-api";
 type Context = { params: Promise<{ path?: string[] }> };
 const allowed = (method: string, path: string) => (
   (method === "GET" && (path === "status" || path === "queue" || path === "queue/upcoming" || path === "settings")) ||
-  (method === "POST" && (path === "pause" || path === "resume" || path === "unlink" || path === "reconnect" || path === "settings" || path === "settings/reset" || /^queue\/[a-f\d]{24}\/retry$/i.test(path)))
+  (method === "POST" && (path === "pause" || path === "resume" || path === "unlink" || path === "reconnect" || path === "settings" || path === "settings/reset" || path === "queue/pause-item" || path === "queue/resume-item" || path === "queue/cancel" || /^queue\/[a-f\d]{24}\/retry$/i.test(path)))
 );
 async function handle(request: Request, context: Context) {
   try {
@@ -27,8 +27,9 @@ async function handle(request: Request, context: Context) {
         if (value !== null) query.set(key, value);
       }
     }
-    // Only saving the sending rules carries a body; the backend checks every value.
-    const body = request.method === "POST" && path === "settings" ? await request.json().catch(() => ({})) : undefined;
+    const body = request.method === "POST" && ["settings", "queue/pause-item", "queue/resume-item", "queue/cancel"].includes(path)
+      ? await request.json().catch(() => ({}))
+      : undefined;
     const data = await portalApiRequest("WhatsApp", `/api/whatsapp-control/${path}${query.size ? `?${query}` : ""}`, request.method, { Cookie: `token=${token}` }, body);
     return NextResponse.json({ data }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

@@ -91,7 +91,7 @@ const EMAIL_STATUS: Record<string, { label: string; reason: string; action: stri
   expired: { label: "Expired", reason: "Expired before sending", action: "View history →", tone: "muted", tab: "history" },
 };
 const WHATSAPP_STATUS: Record<WhatsappQueueStatus, [string, Activity["tone"]]> = {
-  sent: ["Sent", "ok"], pending: ["Waiting", "muted"], sending: ["Sending", "muted"], failed: ["Failed", "bad"], skipped: ["Skipped", "muted"], expired: ["Expired", "muted"], cancelled: ["Cancelled", "muted"],
+  sent: ["Sent", "ok"], pending: ["Waiting", "muted"], paused: ["Paused", "warn"], sending: ["Sending", "muted"], failed: ["Failed", "bad"], skipped: ["Skipped", "muted"], expired: ["Expired", "muted"], cancelled: ["Cancelled", "muted"],
 };
 /** Always show date + time: "1 Dec, 4:38 pm" (IST). */
 function when(at: string) {
