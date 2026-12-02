@@ -947,6 +947,7 @@ const SAMPLE_PREVIEW_VALUES: Record<string, string> = {
   graceEndDate: "22 Dec 2026",
   progress: "60%",
   remainingLimit: "2",
+  workStatus: "60% (2 updates left)",
   rejectionReason: "UTR number did not match bank statement",
   reason: "UTR number did not match bank statement",
   deactivationDays: "3",
