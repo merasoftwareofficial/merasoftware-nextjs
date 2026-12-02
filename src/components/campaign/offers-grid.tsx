@@ -1,7 +1,8 @@
 "use client";
 import { useServerTime } from "@/components/use-server-time";
 import { endedFromQuote, sortEnded, type OfferCard } from "@/lib/offers-page";
-import { PackageCard, packageOfferRunning } from "./package-card";
+import { OfferCardView } from "./offer-card";
+import { packageOfferRunning } from "./package-card";
 import s from "./campaign.module.css";
 
 /**
@@ -10,11 +11,16 @@ import s from "./campaign.module.css";
  */
 export function OffersGrid({ title, emptyMessage, cards }: { title: string; emptyMessage: string; cards: OfferCard[] }) {
   const now = useServerTime();
-  const live = cards.map(card => ({ item: card.item, ended: packageOfferRunning(card.item, now) ? null : card.ended ?? endedFromQuote(card.item) }));
+  const live = cards.map(card => ({
+    item: card.item,
+    ended: card.ended ?? (packageOfferRunning(card.item, now) ? null : endedFromQuote(card.item)),
+  }));
   const shown = [...live.filter(card => !card.ended), ...sortEnded(live.filter(card => card.ended))];
   return <div className={s.staff}>
     <header className={s.pkgHero}><p className={s.kicker}>OFFERS</p><h1>{title}</h1></header>
     {!shown.length && <p>{emptyMessage}</p>}
-    <div className={s.pkgGrid}>{shown.map(({ item, ended }) => <PackageCard key={item.id} item={item} ended={ended} now={now} />)}</div>
+    <div className={s.pkgGrid}>{shown.map(({ item, ended }) => (
+      <OfferCardView key={ended ? `${item.id}-ended-${ended.slug}` : item.id} item={item} ended={ended} now={now} />
+    ))}</div>
   </div>;
 }

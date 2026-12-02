@@ -1,6 +1,8 @@
 import Link from "@/components/link";
 import { BRAND_LOGO } from "@/lib/brand";
 import { Suspense } from "react";
+import { OfferAnnouncement } from "@/components/campaign/offer-announcement";
+import { readOffersPage } from "@/lib/offers-page-server";
 import { portalAddresses } from "@/lib/portal";
 import { MobileMenu, type MenuEntry, type MenuLink } from "@/components/mobile-menu";
 import { NavDropdown } from "@/components/nav-dropdown";
@@ -45,6 +47,7 @@ function navEntries(packageLinks: MenuLink[] | null): MenuEntry[] {
     entries.push({ label: "Packages", links: packageLinks ?? [] });
   }
   entries.push(
+    ["Offers", "/offers"],
     { label: "Community", links: COMMUNITY_LINKS },
     { label: "About", links: ABOUT_LINKS },
   );
@@ -54,28 +57,53 @@ function navEntries(packageLinks: MenuLink[] | null): MenuEntry[] {
 /** The header is on every public page; the list itself lives in lib/package-pages-server.ts (shared with the footer). */
 const packageLinks = packageMenuLinks;
 
-function NavLinks({ entries }: { entries: MenuEntry[] }) {
+function NavLinks({ entries, hasLiveOffer = false }: { entries: MenuEntry[]; hasLiveOffer?: boolean }) {
   return (
     <nav>
       {entries.map(entry => Array.isArray(entry)
-        ? <Link key={entry[1]} href={entry[1]}>{entry[0]}</Link>
+        ? (
+          <Link key={entry[1]} href={entry[1]}>
+            {entry[0]}
+            {entry[1] === "/offers" && hasLiveOffer ? <span className="nav-live-pill">Live</span> : null}
+          </Link>
+        )
         : <NavDropdown key={entry.label} label={entry.label} links={entry.links} />)}
     </nav>
   );
 }
 
 async function NavSlot() {
-  return <NavLinks entries={navEntries(await packageLinks())} />;
+  const [links, offersData] = await Promise.all([
+    packageLinks(),
+    readOffersPage(),
+  ]);
+  const hasLiveOffer = offersData.cards.some(card => !card.ended);
+  return <NavLinks entries={navEntries(links)} hasLiveOffer={hasLiveOffer} />;
 }
 
 async function MobileMenuSlot() {
   return <MobileMenu links={navEntries(await packageLinks())} />;
 }
 
+async function OfferAnnouncementSlot() {
+  const data = await readOffersPage();
+  if (!data.catalogue) return null;
+  return (
+    <OfferAnnouncement
+      cards={data.cards}
+      showBar={data.listing.showAnnouncementBar ?? true}
+      customText={data.listing.announcementText}
+    />
+  );
+}
+
 export function SiteHeader({ dark = true }: { dark?: boolean }) {
   return (
     <header className={`site-header ${dark ? "header-dark" : "header-light"}`}>
       <HeaderScroll />
+      <Suspense fallback={null}>
+        <OfferAnnouncementSlot />
+      </Suspense>
       <div className="container header-inner">
         <Link className="brand brand-logo" href="/">
           {/* Static SVGs (text already converted to paths): no font needed, cached by the browser. CSS shows the version matching the header background, including while scrolling. */}

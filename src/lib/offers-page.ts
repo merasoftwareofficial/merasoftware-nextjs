@@ -10,18 +10,41 @@ import type { QuotedPackage } from "@/lib/sales-packages";
  *   nothing ends it automatically. Same "latest ended" rule as the admin package form (packages-manager.tsx).
  * Running cards come first, then expired cards, latest end first.
  */
-export type EndedOffer = { slug: string; title: string; offerPrice: number; endsAt: string };
+export type EndedOffer = {
+  slug: string;
+  title: string;
+  offerPrice: number;
+  endsAt: string;
+  /** Present when this same package currently has another live offer running. */
+  activeOfferTitle?: string;
+  activeOfferPrice?: number;
+};
 export type OfferCard = { item: QuotedPackage; ended: EndedOffer | null };
 
 export function offerCards(packages: QuotedPackage[], offers: Offer[], now: number): OfferCard[] {
   const running: OfferCard[] = [];
   const ended: OfferCard[] = [];
   for (const item of packages) {
-    if (item.quote.offer) { running.push({ item, ended: null }); continue; }
+    if (item.quote.offer) {
+      running.push({ item, ended: null });
+    }
     const last = offers
       .filter(offer => offer.status === "published" && offer.packageId === item.id && Date.parse(offer.endsAt) <= now)
       .sort((a, b) => Date.parse(b.endsAt) - Date.parse(a.endsAt))[0];
-    if (last) ended.push({ item, ended: { slug: last.slug, title: last.title, offerPrice: last.offerPrice, endsAt: last.endsAt } });
+    if (last) {
+      ended.push({
+        item,
+        ended: {
+          slug: last.slug,
+          title: last.title,
+          offerPrice: last.offerPrice,
+          endsAt: last.endsAt,
+          ...(item.quote.offer
+            ? { activeOfferTitle: item.quote.offer.title, activeOfferPrice: item.quote.finalPrice }
+            : {}),
+        },
+      });
+    }
   }
   return [...running, ...sortEnded(ended)];
 }

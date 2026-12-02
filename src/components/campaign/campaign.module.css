@@ -111,4 +111,35 @@
 @media(max-width:640px){.pkgFilterRow{width:100%;border-radius:var(--r-md,16px);padding:6px}.pkgFilterLabel{width:100%;padding:4px 8px 2px}.pkgSort{margin-left:0;width:100%}.pkgSortTrigger{width:100%;justify-content:space-between}.pkgSortChev{margin-left:auto}.pkgSortPanel{left:0;right:0;min-width:0}}
 @media(max-width:900px){.pkgGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:540px){.pkgHero{padding:24px 0 18px}.pkgTab{width:100%;justify-content:center}.pkgEnds{flex-basis:100%;padding-left:16px}.pkgGrid{grid-template-columns:1fr;grid-auto-rows:auto}.pkgCard{padding:22px}.pkgBand{margin:0 -22px 14px;padding:10px 22px}.pkgName,.pkgCard>.pkgDesc{min-height:0}}
-@media(prefers-reduced-motion:reduce){.pkgCard,.pkgOffer,.pkgTabOffer i,.pkgChip,.pkgTab,.pkgButton,.pkgSortTrigger,.pkgSortChev,.pkgSortPanel,.pkgSortPanel button{animation:none;transition:none}.pkgCard:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){.pkgCard,.pkgOffer,.pkgTabOffer i,.pkgChip,.pkgTab,.pkgButton,.pkgSortTrigger,.pkgSortChev,.pkgSortPanel,.pkgSortPanel button,.offerCard{animation:none;transition:none}.pkgCard:hover,.offerCardLive:hover{transform:none}}
+
+/* Simple dedicated Offer Cards (/offers & homepage live offers) */
+.offerCard{display:flex;flex-direction:column;gap:14px;padding:24px;border-radius:var(--r-lg,24px);border:1px solid var(--brand-line);background:var(--brand-white);color:var(--brand-navy);text-decoration:none;min-width:0;transition:border-color .22s ease,box-shadow .24s ease,transform .24s ease}
+.offerCardLive{border:1.5px solid #ff794d;background:linear-gradient(180deg,#fff5f0,var(--brand-white) 55%);box-shadow:0 8px 28px rgb(255 121 77 / .12)}
+.offerCardLive:hover{border-color:#e85a2c;box-shadow:0 14px 36px rgb(255 121 77 / .2);transform:translateY(-3px)}
+.offerCardExpired{background:#f8fafc;border:1.5px solid #475569;color:var(--brand-navy);cursor:default;box-shadow:var(--shadow-sm)}
+.offerCardTop{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.offerPkgName{font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--brand-muted)}
+.offerCardExpired .offerPkgName{color:#475569}
+.offerBadgeLive{flex:none;padding:4px 10px;border-radius:999px;background:#ff794d;color:#fff;font-size:12px;font-weight:800;letter-spacing:.04em}
+.offerBadgeExpired{flex:none;padding:4px 10px;border-radius:999px;background:#334155;color:#fff;font-size:12px;font-weight:700;letter-spacing:.04em}
+.offerCardTitle{margin:0;font-size:21px;line-height:1.25;font-weight:700;letter-spacing:-.02em;color:inherit}
+.offerPrices{display:grid;gap:4px;padding:12px 0;border-top:1px solid rgb(0 0 0 / .09);border-bottom:1px solid rgb(0 0 0 / .09)}
+.offerPrices p{margin:0}
+.offerPriceNow{font-size:30px;font-weight:800;color:var(--brand-teal);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.offerPriceNow small{font-size:15px;font-weight:500;color:var(--brand-muted)}
+.offerPriceWas{font-size:15px;color:var(--brand-muted)}.offerPriceWas b{color:#0f7a4f;font-weight:700}
+.offerExpiredNowBox{margin-top:8px;padding:10px 12px;border-radius:12px;background:#eef2f6;border:1px solid #cbd5e1;display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.offerExpiredNowLabel{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#334155}
+.offerExpiredNow{font-size:26px;font-weight:800;color:var(--brand-navy);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.offerExpiredNow small{font-size:14px;font-weight:500;color:#475569}
+.offerExpiredPrice{font-size:15px;font-weight:600;color:#475569;font-variant-numeric:tabular-nums}
+.offerExpiredPrice del{color:#b8441d;font-weight:700}
+.offerExpiredNote{font-size:14px;font-weight:600;color:#475569}
+.offerCardFoot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14.5px}
+.offerCountdown{color:#b8441d;font-weight:600;font-variant-numeric:tabular-nums}.offerCountdown b{color:var(--brand-navy);margin-left:3px}
+.offerArrow{font-weight:800;color:var(--brand-navy)}
+.offerReplacement{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:12px 14px;border-radius:12px;background:#fff5f0;border:1.5px solid #ff794d;font-size:14px;color:var(--brand-navy)}
+.offerReplacement>div{display:grid;gap:2px}
+.offerReplacementLabel{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#b8441d}
+.offerReplacement a{font-weight:800;color:var(--brand-navy);text-decoration:underline;text-underline-offset:3px}

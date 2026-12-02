@@ -15,6 +15,9 @@ import { loadPageVisuals } from "@/lib/section-visuals";
 import { SectionVisual } from "@/components/section-visual";
 import { pageMetadata } from "@/lib/page-seo";
 import { packagesHref } from "@/lib/package-pages-server";
+import { readOffersPage } from "@/lib/offers-page-server";
+import { HomepageOffers } from "@/components/campaign/homepage-offers";
+import { notifyOffered } from "@/components/subscribe/notify-strip";
 import { jsonLd, organisationLd } from "@/lib/structured-data";
 
 export const revalidate = 3600;
@@ -28,11 +31,12 @@ export function generateMetadata() {
 }
 
 export default async function Home() {
-  const [posts, settings, portfolio, packagesLink] = await Promise.all([
+  const [posts, settings, portfolio, packagesLink, offersData] = await Promise.all([
     blogRepo.listCards({ type: "official", status: "published", visibility: "public", limit: 3 }),
     settingsRepo.get(),
     portfolioRepo.list(true),
     packagesHref(),
+    readOffersPage(),
   ]);
   const content = resolveHomepageContent(settings.homepageContent ?? DEFAULT_HOMEPAGE_CONTENT);
   const visuals = await loadPageVisuals("home", settings);
@@ -79,6 +83,15 @@ export default async function Home() {
         <p className={cta.packages}>Find the right support for your online presence. <Link className="text-link" href={packagesLink}>Compare packages &amp; pricing <span aria-hidden="true">→</span></Link></p>
 
       </div></section>
+
+      {offersData ? (
+        <HomepageOffers
+          cards={offersData.cards}
+          title={offersData.listing.title}
+          showOnHomepage={offersData.listing.showOnHomepage ?? true}
+          notifyEnabled={notifyOffered()}
+        />
+      ) : null}
 
       <section className="statement section-navy visual-home-statement">
         <div className="container">

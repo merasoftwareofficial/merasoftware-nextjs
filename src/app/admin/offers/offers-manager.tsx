@@ -157,6 +157,18 @@ export function OffersManager({
             <span>Message when no offers are published</span>
             <input required maxLength={300} value={listing.emptyMessage} onChange={e => setListing({ ...listing, emptyMessage: e.target.value })} />
           </label>
+          <label className="admin-check">
+            <input type="checkbox" checked={listing.showAnnouncementBar ?? true} onChange={e => setListing({ ...listing, showAnnouncementBar: e.target.checked })} />
+            <span>Show top announcement bar across the website</span>
+          </label>
+          <label className="admin-field">
+            <span>Custom announcement bar message (optional)</span>
+            <input maxLength={180} placeholder="Leave blank to show the live offer title automatically" value={listing.announcementText ?? ""} onChange={e => setListing({ ...listing, announcementText: e.target.value })} />
+          </label>
+          <label className="admin-check">
+            <input type="checkbox" checked={listing.showOnHomepage ?? true} onChange={e => setListing({ ...listing, showOnHomepage: e.target.checked })} />
+            <span>Show Offers section on the homepage</span>
+          </label>
           <p>Offer cards update automatically from live package offers.</p>
           {notices}
           <button className="admin-button" disabled={busy || !dirty}>

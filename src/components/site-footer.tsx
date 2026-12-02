@@ -81,6 +81,7 @@ export function SiteFooter({ whatsappSubject }: { whatsappSubject?: string } = {
           <p className="footer-label">COMPANY</p>
           <Link href="/about">About</Link>
           {FEATURES.portfolio ? <Link href="/work">Our work</Link> : null}
+          <Link href="/offers">Offers</Link>
           <Link href="/blog">Blog</Link>
           <Link href="/community">Community</Link>
           {notify ? <Link href="/subscribe">Get notified</Link> : null}

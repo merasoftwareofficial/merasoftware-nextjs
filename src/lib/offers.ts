@@ -105,9 +105,21 @@ export const DEFAULT_OFFER: Offer = {
   applicableCategories: ["standard_websites"], packageIds: [], pricingRule: "fixed_price",
 };
 export const DEFAULT_UNIVERSAL_TERMS = starterOffer.terms.universal;
-export const listingSchema = z.object({ title: short(120), emptyMessage: short(300) }).strict();
+export const listingSchema = z.object({
+  title: short(120),
+  emptyMessage: short(300),
+  showAnnouncementBar: z.boolean().optional(),
+  announcementText: z.string().trim().max(180).optional(),
+  showOnHomepage: z.boolean().optional(),
+}).strict();
 export type OfferListing = z.infer<typeof listingSchema>;
-export const DEFAULT_OFFER_LISTING: OfferListing = { title: "Offers", emptyMessage: "No offers available right now. Please check back soon." };
+export const DEFAULT_OFFER_LISTING: OfferListing = {
+  title: "Offers",
+  emptyMessage: "No offers available right now. Please check back soon.",
+  showAnnouncementBar: true,
+  announcementText: "",
+  showOnHomepage: true,
+};
 export function resolvedOffers(saved?: Record<string, Offer>): Offer[] {
   // Only offers an admin saved exist; DEFAULT_OFFER is just the new-offer form template.
   return Object.values(saved ?? {}).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
