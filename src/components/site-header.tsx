@@ -47,7 +47,6 @@ function navEntries(packageLinks: MenuLink[] | null): MenuEntry[] {
     entries.push({ label: "Packages", links: packageLinks ?? [] });
   }
   entries.push(
-    ["Offers", "/offers"],
     { label: "Community", links: COMMUNITY_LINKS },
     { label: "About", links: ABOUT_LINKS },
   );
@@ -57,28 +56,18 @@ function navEntries(packageLinks: MenuLink[] | null): MenuEntry[] {
 /** The header is on every public page; the list itself lives in lib/package-pages-server.ts (shared with the footer). */
 const packageLinks = packageMenuLinks;
 
-function NavLinks({ entries, hasLiveOffer = false }: { entries: MenuEntry[]; hasLiveOffer?: boolean }) {
+function NavLinks({ entries }: { entries: MenuEntry[] }) {
   return (
     <nav>
       {entries.map(entry => Array.isArray(entry)
-        ? (
-          <Link key={entry[1]} href={entry[1]}>
-            {entry[0]}
-            {entry[1] === "/offers" && hasLiveOffer ? <span className="nav-live-pill">Live</span> : null}
-          </Link>
-        )
+        ? <Link key={entry[1]} href={entry[1]}>{entry[0]}</Link>
         : <NavDropdown key={entry.label} label={entry.label} links={entry.links} />)}
     </nav>
   );
 }
 
 async function NavSlot() {
-  const [links, offersData] = await Promise.all([
-    packageLinks(),
-    readOffersPage(),
-  ]);
-  const hasLiveOffer = offersData.cards.some(card => !card.ended);
-  return <NavLinks entries={navEntries(links)} hasLiveOffer={hasLiveOffer} />;
+  return <NavLinks entries={navEntries(await packageLinks())} />;
 }
 
 async function MobileMenuSlot() {
