@@ -3073,13 +3073,15 @@ function ReminderCard({
 
       {/* 3. Send only if (live SSOT trigger-specific conditions — multi-select chips, auto-hidden when only Always) + Repeat + Stop + Escalation */}
       <div className={s.grid2}>
-        <ConditionsField
-          visibleConditions={visibleConditions}
-          conditions={safeConditions}
-          conditionValues={conditionValues}
-          fallbackValue={reminder.conditionValue}
-          onChange={next => set(next)}
-        />
+        <div className={s.fieldFull} data-outline-section={`${stagePrefix}-condition`}>
+          <ConditionsField
+            visibleConditions={visibleConditions}
+            conditions={safeConditions}
+            conditionValues={conditionValues}
+            fallbackValue={reminder.conditionValue}
+            onChange={next => set(next)}
+          />
+        </div>
 
         <div className={`${s.stackField} ${s.fieldFull}`}>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
@@ -3262,7 +3264,7 @@ function ReminderCard({
         </div>
 
         {/* 4. Stop triggers (searchable multi-select SSOT) */}
-        <div className={`${s.stackField} ${s.fieldFull}`}>
+        <div className={`${s.stackField} ${s.fieldFull}`} data-outline-section={`${stagePrefix}-stop`}>
           <label className={s.stackLabel}>Stop when</label>
           <MultiTriggerSelect
             tone="stop"
@@ -3320,7 +3322,7 @@ function ReminderCard({
 
         {/* 5. After Wait / Timeout: Condition (Left) -> System Action (Right) — hidden on Permanent repeat */}
         {reminder.repeatMode !== "permanent" && (
-        <div className={`${s.timeoutBox} ${s.fieldFull}`} data-enabled={timeoutCfg.enabled}>
+        <div className={`${s.timeoutBox} ${s.fieldFull}`} data-outline-section={`${stagePrefix}-timeout`} data-enabled={timeoutCfg.enabled}>
           <div className={s.timeoutHead}>
             <label className={s.timeoutToggle}>
               <input
@@ -3731,6 +3733,21 @@ function FormDialog({
   }), [openBoxIds]);
 
   const [collapsedOutline, setCollapsedOutline] = useState<Record<string, boolean>>({});
+  const [outlineWidth, setOutlineWidth] = useState(280);
+  const startOutlineResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = outlineWidth;
+    const onMove = (ev: PointerEvent) => {
+      setOutlineWidth(Math.max(220, Math.min(440, startW + (ev.clientX - startX))));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
 
   function toggleOutlineFold(stagePrefix: string) {
     setCollapsedOutline(curr => ({ ...curr, [stagePrefix]: !curr[stagePrefix] }));
@@ -4459,9 +4476,24 @@ function FormDialog({
         </div>
       )}
 
-      <div className={!isFocused ? s.dialogSplit : undefined} style={isFocused ? { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 } : undefined}>
+      <div
+        className={!isFocused ? s.dialogSplit : undefined}
+        style={
+          isFocused
+            ? { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }
+            : ({ "--outline-width": `${outlineWidth}px` } as React.CSSProperties)
+        }
+      >
         {!isFocused && (
           <aside className={s.outlineRail} aria-label="Trail outline">
+            <div
+              className={s.outlineResizeHandle}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize trail outline"
+              title="Drag to resize outline"
+              onPointerDown={startOutlineResize}
+            />
             <div className={s.outlineHeading}>Trail outline</div>
 
             <button
@@ -4480,6 +4512,23 @@ function FormDialog({
 
             {(() => {
               const { triggerStages, subStagesByRoot } = buildStageHierarchy(form.stages);
+              const summarizeConditions = (rem: { conditions?: string[] } | null) => {
+                if (!rem) return "";
+                const keys = (rem.conditions || []).filter(c => c && c !== "any" && c !== "anytime");
+                if (!keys.length) return "";
+                const first = catalogConditions.find(c => c.key === keys[0])?.label || keys[0];
+                return keys.length > 1 ? `Condition: ${first} +${keys.length - 1}` : `Condition: ${first}`;
+              };
+              const summarizeStops = (rem: { stopOn?: string[] } | null) => {
+                if (!rem || !rem.stopOn?.length) return "";
+                const first = workLabel(rem.stopOn[0], byKey).split("(")[0].trim();
+                return rem.stopOn.length > 1 ? `Stops: ${first} +${rem.stopOn.length - 1}` : `Stops: ${first}`;
+              };
+              const summarizeAudience = (aud: string, count?: number) => {
+                if (aud === "off") return "Off";
+                const who = aud === "both" ? "Both" : aud === "admin" ? "Admin" : "Client";
+                return count !== undefined ? `${who} · ${count}` : who;
+              };
               return [
                 {
                   rootId: 0,
@@ -4521,7 +4570,6 @@ function FormDialog({
                           className={s.outlineCardBtn}
                           onClick={() => jumpToOutline(item.prefix)}
                         >
-                          <span className={s.outlineNum}>{item.num}</span>
                           <span className={s.outlineText}>
                             <span className={s.outlineTitle}>{item.title}</span>
                             <span className={s.outlineSub}>{item.sub}</span>
@@ -4542,66 +4590,63 @@ function FormDialog({
                         <button
                           type="button"
                           className={s.outlineSubLink}
-                          data-active={activeOutline === `${item.prefix}-instant`}
+                          data-active={activeOutline === `${item.prefix}-instant` || activeOutline === `${item.prefix}-tpl-client` || activeOutline === `${item.prefix}-tpl-admin`}
                           onClick={() => jumpToOutline(`${item.prefix}-instant`)}
                         >
                           <span>Instant auto message</span>
-                          <span>{item.instant.audience === "off" ? "Off" : ""}</span>
+                          <span>{summarizeAudience(item.instant.audience)}</span>
                         </button>
-                        {showInstClient && (
-                          <button
-                            type="button"
-                            className={`${s.outlineSubLink} ${s.outlineLeafLink}`}
-                            data-active={activeOutline === `${item.prefix}-tpl-client`}
-                            onClick={() => jumpToOutline(`${item.prefix}-tpl-client`)}
-                          >
-                            <span>Client</span>
-                            <span>{item.instant.client.templates?.length || 1}</span>
-                          </button>
-                        )}
-                        {showInstAdmin && (
-                          <button
-                            type="button"
-                            className={`${s.outlineSubLink} ${s.outlineLeafLink}`}
-                            data-active={activeOutline === `${item.prefix}-tpl-admin`}
-                            onClick={() => jumpToOutline(`${item.prefix}-tpl-admin`)}
-                          >
-                            <span>Admin / Team</span>
-                            <span>{item.instant.admin.templates?.length || 1}</span>
-                          </button>
-                        )}
 
                         <button
                           type="button"
                           className={s.outlineSubLink}
-                          data-active={activeOutline === `${item.prefix}-reminder`}
+                          data-active={activeOutline === `${item.prefix}-reminder` || activeOutline === `${item.prefix}-rem-client` || activeOutline === `${item.prefix}-rem-admin`}
                           onClick={() => jumpToOutline(`${item.prefix}-reminder`)}
                         >
                           <span>Follow-up reminder</span>
-                          <span>{item.rem ? "" : "Off"}</span>
+                          <span>
+                            {item.rem
+                              ? summarizeAudience(
+                                  item.rem.audience,
+                                  item.rem.audience === "admin"
+                                    ? item.rem.adminSteps.length
+                                    : item.rem.audience === "both"
+                                      ? item.rem.clientSteps.length + item.rem.adminSteps.length
+                                      : item.rem.clientSteps.length,
+                                )
+                              : "Off"}
+                          </span>
                         </button>
-                        {showRemClient && item.rem && (
-                          <button
-                            type="button"
-                            className={`${s.outlineSubLink} ${s.outlineLeafLink}`}
-                            data-active={activeOutline === `${item.prefix}-rem-client`}
-                            onClick={() => jumpToOutline(`${item.prefix}-rem-client`)}
-                          >
-                            <span>Client</span>
-                            <span>{item.rem.clientSteps.length}</span>
-                          </button>
-                        )}
-                        {showRemAdmin && item.rem && (
-                          <button
-                            type="button"
-                            className={`${s.outlineSubLink} ${s.outlineLeafLink}`}
-                            data-active={activeOutline === `${item.prefix}-rem-admin`}
-                            onClick={() => jumpToOutline(`${item.prefix}-rem-admin`)}
-                          >
-                            <span>Admin / Team</span>
-                            <span>{item.rem.adminSteps.length}</span>
-                          </button>
-                        )}
+                        {(() => {
+                          const condText = summarizeConditions(item.rem);
+                          const stopText = summarizeStops(item.rem);
+                          return (
+                            <>
+                              {condText && (
+                                <button
+                                  type="button"
+                                  className={`${s.outlineSubLink} ${s.outlineDocNote}`}
+                                  data-active={activeOutline === `${item.prefix}-condition`}
+                                  onClick={() => jumpToOutline(`${item.prefix}-condition`)}
+                                  title={condText}
+                                >
+                                  <span>{condText}</span>
+                                </button>
+                              )}
+                              {stopText && (
+                                <button
+                                  type="button"
+                                  className={`${s.outlineSubLink} ${s.outlineDocNote}`}
+                                  data-active={activeOutline === `${item.prefix}-stop`}
+                                  onClick={() => jumpToOutline(`${item.prefix}-stop`)}
+                                  title={stopText}
+                                >
+                                  <span>{stopText}</span>
+                                </button>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                     )}
                   </div>
@@ -4610,7 +4655,15 @@ function FormDialog({
                       {subItems.map(sub => {
                         const subPrefix = `st${sub.stage.id}`;
                         const subActive = activeOutline === subPrefix || activeOutline.startsWith(`${subPrefix}-`);
+                        const subFolded = Boolean(collapsedOutline[subPrefix]);
                         const subRem = stageRemindersOf(sub.stage)[0] || null;
+                        const subInst = sub.stage.instant;
+                        const subStartAction = (sub.stage.onStartActions || [])[0];
+                        const subStartLabel = subStartAction
+                          ? `Start: ${catalogActions.find(a => a.key === subStartAction.key)?.label || subStartAction.key}`
+                          : "";
+                        const subCondText = summarizeConditions(subRem);
+                        const subStopText = summarizeStops(subRem);
                         const subSteps = subRem ? (subRem.clientSteps.length + subRem.adminSteps.length) : 0;
                         const subRepeat = subRem && subRem.repeatMode !== "off" ? "Repeat" : "";
                         const subSummary = [
@@ -4618,16 +4671,93 @@ function FormDialog({
                           subRepeat,
                         ].filter(Boolean).join(" · ") || "Timeout";
                         return (
-                          <button
-                            key={sub.stage.id}
-                            type="button"
-                            className={s.outlineSubBtn}
-                            data-active={subActive}
-                            onClick={() => jumpToOutline(subPrefix)}
-                          >
-                            <span>↳ {sub.label}</span>
-                            <span style={{ opacity: 0.75 }}>{subSummary}</span>
-                          </button>
+                          <div key={sub.stage.id} style={{ display: "grid", gap: "2px" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "2px" }}>
+                              <button
+                                type="button"
+                                className={s.outlineSubBtn}
+                                data-active={subActive}
+                                onClick={() => jumpToOutline(subPrefix)}
+                              >
+                                <span>↳ {sub.label}</span>
+                                <span style={{ opacity: 0.75 }}>{subSummary}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className={s.outlineFoldBtn}
+                                aria-label={subFolded ? `Expand ${sub.label}` : `Collapse ${sub.label}`}
+                                onClick={() => toggleOutlineFold(subPrefix)}
+                              >
+                                {subFolded ? "▸" : "▾"}
+                              </button>
+                            </div>
+                            {!subFolded && (
+                              <div className={s.outlineSubList}>
+                                {subStartLabel && (
+                                  <button
+                                    type="button"
+                                    className={`${s.outlineSubLink} ${s.outlineDocNote}`}
+                                    data-active={activeOutline === `${subPrefix}-start`}
+                                    onClick={() => jumpToOutline(`${subPrefix}-start`)}
+                                    title={subStartLabel}
+                                  >
+                                    <span>{subStartLabel}</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className={s.outlineSubLink}
+                                  data-active={activeOutline === `${subPrefix}-instant` || activeOutline === `${subPrefix}-tpl-client` || activeOutline === `${subPrefix}-tpl-admin`}
+                                  onClick={() => jumpToOutline(`${subPrefix}-instant`)}
+                                >
+                                  <span>Instant auto message</span>
+                                  <span>{summarizeAudience(subInst.audience)}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className={s.outlineSubLink}
+                                  data-active={activeOutline === `${subPrefix}-reminder` || activeOutline === `${subPrefix}-rem-client` || activeOutline === `${subPrefix}-rem-admin`}
+                                  onClick={() => jumpToOutline(`${subPrefix}-reminder`)}
+                                >
+                                  <span>Follow-up reminder</span>
+                                  <span>
+                                    {subRem
+                                      ? summarizeAudience(
+                                          subRem.audience,
+                                          subRem.audience === "admin"
+                                            ? subRem.adminSteps.length
+                                            : subRem.audience === "both"
+                                              ? subRem.clientSteps.length + subRem.adminSteps.length
+                                              : subRem.clientSteps.length,
+                                        )
+                                      : "Off"}
+                                  </span>
+                                </button>
+                                {subCondText && (
+                                  <button
+                                    type="button"
+                                    className={`${s.outlineSubLink} ${s.outlineDocNote}`}
+                                    data-active={activeOutline === `${subPrefix}-condition`}
+                                    onClick={() => jumpToOutline(`${subPrefix}-condition`)}
+                                    title={subCondText}
+                                  >
+                                    <span>{subCondText}</span>
+                                  </button>
+                                )}
+                                {subStopText && (
+                                  <button
+                                    type="button"
+                                    className={`${s.outlineSubLink} ${s.outlineDocNote}`}
+                                    data-active={activeOutline === `${subPrefix}-stop`}
+                                    onClick={() => jumpToOutline(`${subPrefix}-stop`)}
+                                    title={subStopText}
+                                  >
+                                    <span>{subStopText}</span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         );
                       })}
                     </div>
@@ -4875,7 +5005,7 @@ function FormDialog({
                     </div>
                   </div>
 
-                  <div className={s.stageStartBox}>
+                  <div className={s.stageStartBox} data-outline-section={`st${st.id}-start`}>
                     <div className={s.stageStartHead}>
                       <strong>On {sub.label} Start — System Action (Optional)</strong>
                       <span className={s.stackHint}>Runs automatically the moment this sub-stage begins (e.g. Start Deactivation Countdown)</span>
