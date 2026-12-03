@@ -23,6 +23,8 @@ export function CapsuleSelect<T extends string>({
   align = "left",
   openOnHover = true,
   className,
+  placeholder,
+  showSelectedTick = false,
 }: {
   id?: string;
   prefix?: string;
@@ -34,13 +36,18 @@ export function CapsuleSelect<T extends string>({
   align?: "left" | "right";
   openOnHover?: boolean;
   className?: string;
+  placeholder?: string;
+  showSelectedTick?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const box = useRef<HTMLDivElement>(null);
   const lastPointer = useRef("");
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const current = options.find(item => item.value === value) ?? options[0];
+  const matched = options.find(item => item.value === value);
+  const isEmpty = !matched || matched.value === "";
+  const current = matched ?? options[0];
+  const displayLabel = isEmpty ? (placeholder ?? current?.label ?? "Select One") : current.label;
 
   const clearClose = () => {
     if (closeTimer.current) {
@@ -120,29 +127,38 @@ export function CapsuleSelect<T extends string>({
         }}
       >
         {prefix && <span className="capsule-prefix">{prefix}</span>}
-        <b>{current?.label ?? ""}</b>
+        {showSelectedTick && !isEmpty && (
+          <span className="capsule-selected-tick" aria-hidden="true">✓</span>
+        )}
+        <b className={isEmpty && placeholder ? "capsule-placeholder" : undefined}>{displayLabel}</b>
         <span className="capsule-chev" aria-hidden="true">▾</span>
       </button>
       {open && !disabled && (
         <div id={listId} className="capsule-panel" role="listbox" aria-label={ariaLabel ?? prefix}>
-          {options.map(option => (
-            <button
-              key={option.value}
-              type="button"
-              role="option"
-              data-value={option.value}
-              disabled={option.disabled}
-              aria-selected={option.value === value}
-              onClick={() => {
-                if (option.disabled) return;
-                clearClose();
-                onChange(option.value);
-                setOpen(false);
-              }}
-            >
-              {option.label}
-            </button>
-          ))}
+          {options.map(option => {
+            const selected = option.value === value && option.value !== "";
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="option"
+                data-value={option.value}
+                disabled={option.disabled}
+                aria-selected={option.value === value}
+                onClick={() => {
+                  if (option.disabled) return;
+                  clearClose();
+                  onChange(option.value);
+                  setOpen(false);
+                }}
+              >
+                {showSelectedTick && selected && (
+                  <span className="capsule-selected-tick" aria-hidden="true">✓</span>
+                )}
+                {option.label}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

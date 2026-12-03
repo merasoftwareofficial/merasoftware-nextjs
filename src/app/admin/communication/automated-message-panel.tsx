@@ -1753,6 +1753,7 @@ function MessageEditor({
                   className={s.compactSelect}
                   ariaLabel={`${title} unit`}
                   value={step.unit}
+                  showSelectedTick
                   onChange={value => onChange({ unit: value as Unit })}
                   options={[{ value: "days", label: "days" }, { value: "hours", label: "hours" }]}
                 />
@@ -1761,6 +1762,7 @@ function MessageEditor({
                 className={s.select}
                 ariaLabel={`${title} position`}
                 value={effectivePos}
+                showSelectedTick
                 onChange={value => onChange({ pos: value as TimingPos })}
                 options={[
                   { value: "before", label: timingPositionLabel("before", baseDate) },
@@ -1779,6 +1781,7 @@ function MessageEditor({
               className={s.select}
               ariaLabel={`${title} channel`}
               value={step.channel}
+              showSelectedTick
               onChange={value => onChange({ channel: value as Channel })}
               options={[
                 { value: "whatsapp", label: "WhatsApp only" },
@@ -2679,7 +2682,7 @@ function ActionControlField({
     return (
       <div className={s.stackField}>
         <label className={s.stackLabel}>{ctrl.label}</label>
-        <CapsuleSelect className={s.select} ariaLabel={ctrl.label} value={val} onChange={onChange} options={(ctrl.options || []).map(opt => ({ value: opt.value, label: opt.label }))} />
+        <CapsuleSelect className={s.select} ariaLabel={ctrl.label} value={val} placeholder="Select One" showSelectedTick onChange={onChange} options={(ctrl.options || []).map(opt => ({ value: opt.value, label: opt.label }))} />
       </div>
     );
   }
@@ -2719,7 +2722,7 @@ function SystemActionsEditor({
   actions,
   availableActions,
   onChange,
-  emptyLabel = "+ Select system action…",
+  emptyLabel = "Select One",
 }: {
   actions: SystemActionItem[];
   availableActions: SystemActionCatalogItem[];
@@ -2764,7 +2767,10 @@ function SystemActionsEditor({
         return (
           <div key={`${item.key}-${idx}`} className={s.actionItemRow}>
             <div className={s.actionItemHead}>
-              <span className={s.actionItemTitle}>{def?.label || item.key}</span>
+              <span className={s.actionItemTitle}>
+                <span className={s.actionSelectedTick} aria-hidden="true">✓</span>
+                {def?.label || item.key}
+              </span>
               <button type="button" className={s.miniDangerBtn} onClick={() => removeAction(idx)}>
                 Remove
               </button>
@@ -2790,9 +2796,11 @@ function SystemActionsEditor({
           className={s.select}
           ariaLabel="Add system action"
           value=""
+          placeholder={actions.length > 0 ? "+ Add another action (Select One)" : emptyLabel}
+          showSelectedTick
           onChange={addAction}
           options={[
-            { value: "", label: emptyLabel },
+            { value: "", label: actions.length > 0 ? "+ Add another action (Select One)" : emptyLabel },
             ...groupedPickable.flatMap(([group, items]) => items.map(a => ({ value: a.key, label: `${group} · ${a.label}` }))),
           ]}
         />
@@ -3081,6 +3089,7 @@ function ReminderCard({
                 className={s.select}
                 ariaLabel="Repeat mode"
                 value={reminder.repeatMode}
+                showSelectedTick
                 onChange={value => {
                   const nextMode = value as RepeatMode;
                   set({
@@ -3089,10 +3098,10 @@ function ReminderCard({
                   });
                 }}
                 options={[
-                  { value: "off", label: "Off (No repeat — scheduled only)" },
-                  ...(isDueAnchored ? [{ value: "until_due", label: `Until ${dueTargetLabel}` }] : []),
-                  { value: "permanent", label: "Permanent (until stop trigger)" },
-                  { value: "limited", label: "Fixed days limit" },
+                  { value: "off", label: "Off — No repeat (run scheduled steps once)" },
+                  ...(isDueAnchored ? [{ value: "until_due", label: `Repeat until ${dueTargetLabel}` }] : []),
+                  { value: "permanent", label: "Repeat daily until stopped" },
+                  { value: "limited", label: "Repeat for fixed number of days" },
                 ]}
               />
             </div>
@@ -3130,6 +3139,7 @@ function ReminderCard({
                     className={s.select}
                     ariaLabel="Per day frequency"
                     value={String(reminder.repeatPerDay)}
+                    showSelectedTick
                     onChange={value => {
                       const nextPerDay = Number(value || 1);
                       set({
@@ -3324,7 +3334,7 @@ function ReminderCard({
                   });
                 }}
               />
-              <span>{isDueAnchored ? `On ${dueTargetLabel} — run System Action` : "If not stopped after wait period — run System Action"}</span>
+              <span>{isDueAnchored ? `On ${dueTargetLabel} — do this next` : "If still unpaid / not stopped after waiting — do this next"}</span>
             </label>
             {timeoutCfg.enabled && (
               <div className={s.timeoutWaitRow}>
@@ -3347,7 +3357,7 @@ function ReminderCard({
             <div className={s.stackField}>
               {/* System Action (SSOT from backend, trigger-filtered) */}
               <div className={s.stackField}>
-                <label className={s.stackLabel}>System Action (what system does if still not stopped)</label>
+                <label className={s.stackLabel}>Action to run next</label>
                 <SystemActionsEditor
                   actions={timeoutCfg.actions}
                   availableActions={liveEscalationActions}
@@ -3366,11 +3376,13 @@ function ReminderCard({
                       className={s.select}
                       ariaLabel="Target timeout stage"
                       value={timeoutCfg.nextStageId !== null && timeoutCfg.nextStageId !== undefined ? String(timeoutCfg.nextStageId) : ""}
+                      placeholder="Select One"
+                      showSelectedTick
                       onChange={value => setTimeoutCfg({ nextStageId: value ? Number(value) : null })}
                       options={(() => {
                         const { labelById } = buildStageHierarchy(currentStages || []);
                         return [
-                          { value: "", label: "Select linked sub-stage…" },
+                          { value: "", label: "Select One" },
                           ...timeoutStages.map(st => ({
                             value: String(st.id),
                             label: `${labelById.get(st.id) || `Sub-stage ${st.id}`} (After timeout)`,
@@ -4598,6 +4610,13 @@ function FormDialog({
                       {subItems.map(sub => {
                         const subPrefix = `st${sub.stage.id}`;
                         const subActive = activeOutline === subPrefix || activeOutline.startsWith(`${subPrefix}-`);
+                        const subRem = stageRemindersOf(sub.stage)[0] || null;
+                        const subSteps = subRem ? (subRem.clientSteps.length + subRem.adminSteps.length) : 0;
+                        const subRepeat = subRem && subRem.repeatMode !== "off" ? "Repeat" : "";
+                        const subSummary = [
+                          subSteps > 0 ? `${subSteps} step${subSteps === 1 ? "" : "s"}` : "",
+                          subRepeat,
+                        ].filter(Boolean).join(" · ") || "Timeout";
                         return (
                           <button
                             key={sub.stage.id}
@@ -4607,7 +4626,7 @@ function FormDialog({
                             onClick={() => jumpToOutline(subPrefix)}
                           >
                             <span>↳ {sub.label}</span>
-                            <span style={{ opacity: 0.7 }}>Timeout</span>
+                            <span style={{ opacity: 0.75 }}>{subSummary}</span>
                           </button>
                         );
                       })}
@@ -4733,9 +4752,11 @@ function FormDialog({
                     className={s.select}
                     ariaLabel="Package scope"
                     value={form.scope}
+                    placeholder="Select One"
+                    showSelectedTick
                     onChange={value => set({ scope: value as PackageScopeMode, selectedPackages: [] })}
                     options={[
-                      ...(form.scope === "" ? [{ value: "" as const, label: "Choose package scope…", disabled: true }] : []),
+                      ...(form.scope === "" ? [{ value: "" as const, label: "Select One", disabled: true }] : []),
                       ...PACKAGE_SCOPES.map(item => ({ value: item.id, label: item.label })),
                     ]}
                   />
@@ -4747,6 +4768,7 @@ function FormDialog({
                       className={s.select}
                       ariaLabel="Universal trail override"
                       value={form.overrideUniversal !== false ? "replace" : "both"}
+                      showSelectedTick
                       onChange={value => set({ overrideUniversal: value === "replace" })}
                       options={[
                         { value: "replace", label: "Replace universal / broader trail (Recommended)" },
@@ -4815,7 +4837,16 @@ function FormDialog({
                   <div className={s.subStageHead}>
                     <div className={s.subStageTitleWrap}>
                       <span className={s.subStageTitle}>↳ {sub.label}</span>
-                      <span className={s.subStageSub}>After timeout (Grace / Follow-up)</span>
+                      <span className={s.subStageSub}>
+                        {(() => {
+                          const rem = stageRemindersOf(st)[0];
+                          const startCount = (st.onStartActions || []).length;
+                          const parts: string[] = ["Runs after timeout"];
+                          if (startCount > 0) parts.push(`${startCount} start action`);
+                          if (rem && rem.repeatMode !== "off") parts.push("Repeat active");
+                          return parts.join(" · ");
+                        })()}
+                      </span>
                     </div>
                     <div className={s.subStageActions}>
                       {sub.siblingCount > 1 && (
@@ -4852,7 +4883,7 @@ function FormDialog({
                     <SystemActionsEditor
                       actions={st.onStartActions || []}
                       availableActions={subStartActionsAvail}
-                      emptyLabel="+ Add start action (e.g. Plan Deactivation Countdown)…"
+                      emptyLabel="Select One"
                       onChange={onStartActions => updateStage(st.id, { onStartActions })}
                     />
                   </div>
