@@ -62,6 +62,18 @@ export const getSession = cache(async function getSession(): Promise<{ user: Use
   };
 });
 
+export type BuyerBlockReason = "admin_or_staff" | "switch_role";
+
+/** SSOT guard for website package/plan purchase pages: only members or active customers can buy. */
+export function buyerAccountNotice(session: { portalRoles: string[]; portalActiveRole: string } | null): BuyerBlockReason | null {
+  if (!session) return null;
+  const roles = session.portalRoles || [];
+  const isMember = roles.length > 0 && roles.every(role => role === "member");
+  if (isMember) return null;
+  if (roles.includes("customer")) return session.portalActiveRole === "customer" ? null : "switch_role";
+  return "admin_or_staff";
+}
+
 /** The signed-in user, or null. Never throws — safe for public pages. */
 export async function getSessionUser(): Promise<User | null> {
   return (await getSession())?.user ?? null;

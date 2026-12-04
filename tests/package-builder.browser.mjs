@@ -139,7 +139,7 @@ try {
     quoteKey: 'qk-business-starter', dueNow: 2999.7, creationKey: 'string', upiTransactionId: '123456789012' });
   assert.match(purchases[0].creationKey, /^[a-zA-Z0-9-]{16,80}$/);
   assert.equal(await side.getByRole('link', { name: /Open my project in the portal/ }).getAttribute('href'), 'https://portal.example.test/order-detail/o1');
-  assert.equal(await side.getByRole('button', { name: /Proceed to pay|Continue to UPI|Sign in to proceed/ }).count(), 0, 'nothing left to buy again');
+  assert.equal(await side.getByRole('button', { name: /Proceed to buy|Continue to UPI|Sign in to proceed/ }).count(), 0, 'nothing left to buy again');
 
   // A wallet that covers the payment: no QR, no reference, and the project is created at once.
   balance = 20000; purchaseApproved = true;
@@ -159,7 +159,7 @@ try {
   // This page only buys: one button, "Proceed to pay", and no callback (a callback is asked for on the package page).
   const shots = process.env.SHOT_DIR;
   await open(ONE_TIME, '&signed=1');
-  const get = side.getByRole('button', { name: /Proceed to pay →|Continue to UPI/ });
+  const get = side.getByRole('button', { name: /Proceed to buy →|Continue to UPI/ });
   await get.waitFor();
   assert.equal(await page.getByRole('button', { name: /callback/i }).count(), 0, 'no callback button on the customize page');
   assert.equal(await page.getByRole('dialog', { name: 'Arrange a callback for this package?' }).count(), 0, 'no callback dialog on the customize page');
@@ -191,7 +191,7 @@ try {
   // Coming back signed in with that address: the same choice, sent once.
   await page.goto(`${origin}/?pkg=${encodeURIComponent(JSON.stringify(MONTHLY))}&signed=1&cycle=quarterly&months=6`);
   // The request goes out on return; the button then goes on to the payment (the same label before and after).
-  await side.getByRole('button', { name: /Proceed to pay →|Continue to UPI/ }).waitFor();
+  await side.getByRole('button', { name: /Proceed to buy →|Continue to UPI/ }).waitFor();
   for (let i = 0; i < 50 && requests.at(-1)?.packageId !== 'data-entry'; i++) await page.waitForTimeout(100);
   assert.deepEqual(requests.at(-1), { packageId: 'data-entry', kind: 'buy', choice: { billingCycle: 'quarterly', tenureMonths: 6 } });
 

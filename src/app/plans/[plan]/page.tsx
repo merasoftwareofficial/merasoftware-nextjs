@@ -4,7 +4,7 @@ import Link from "@/components/link";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { PlanBuilder, type PlanViewer } from "@/components/plans/plan-builder";
-import { getSession } from "@/lib/auth";
+import { buyerAccountNotice, getSession } from "@/lib/auth";
 import { pageMetadata } from "@/lib/page-seo";
 import { phoneCountries } from "@/lib/phone-countries";
 import { portalAddresses } from "@/lib/portal";
@@ -43,8 +43,8 @@ export default async function Page({ params, searchParams }: Props) {
   let portalUrl = "";
   try { portalUrl = portalAddresses().portalUrl; } catch { /* Clients then ask the team instead. */ }
   const viewer: PlanViewer = !session ? "visitor" : session.portalRoles.includes("customer") && portalUrl ? "client" : "member";
-  const otherRole = viewer === "client" && session?.portalActiveRole !== "customer";
-  const countries = session ? await phoneCountries() : [];
+  const buyerBlocked = buyerAccountNotice(session);
+  const countries = session && !buyerBlocked ? await phoneCountries() : [];
 
   const category = catalogue!.categories.find(entry => entry.key === plan.categoryKey)?.label;
   const description = plainText(plan.description || "");
@@ -70,7 +70,7 @@ export default async function Page({ params, searchParams }: Props) {
         <div className={c.wrap}>
           {heading}
           {initial
-            ? <PlanBuilder plan={plan} initial={initial} viewer={viewer} portalUrl={portalUrl} otherRole={otherRole} countries={countries} />
+            ? <PlanBuilder plan={plan} initial={initial} viewer={viewer} portalUrl={portalUrl} buyerBlocked={buyerBlocked} countries={countries} />
             : <p style={{ textAlign: "center" }}>This plan cannot be bought right now. <a className="text-link" href="mailto:contact@merasoftware.com">Contact us →</a></p>}
         </div>
       </main>

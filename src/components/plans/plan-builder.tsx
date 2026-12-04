@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { BuyerBlockReason } from "@/lib/auth";
 import { PhoneField, type PhoneCountry, type PhoneValue } from "@/components/phone-field";
 import { InlineLoader, onLeaveClick } from "@/components/loading/navigation";
 import {
@@ -101,11 +102,12 @@ function QuoteBill({ plan, quote, loading, error }: { plan: PublicPlan; quote: P
   );
 }
 
-export function PlanBuilder({ plan, initial, viewer, portalUrl, otherRole = false, countries }: {
-  plan: PublicPlan; initial: PlanChoice; viewer: PlanViewer; portalUrl: string; otherRole?: boolean; countries: PhoneCountry[];
+export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = null, countries }: {
+  plan: PublicPlan; initial: PlanChoice; viewer: PlanViewer; portalUrl: string; buyerBlocked?: BuyerBlockReason | null; countries: PhoneCountry[];
 }) {
   const flexible = plan.pricingMode === "flexible";
   const signedIn = viewer !== "visitor";
+  const blocked = Boolean(buyerBlocked);
   const purchases = useMemo(() => purchaseChoices(plan), [plan]);
   const files = useMemo(() => fileChoices(plan), [plan]);
   const updates = useMemo(() => updateChoices(plan), [plan]);
@@ -171,11 +173,11 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, otherRole = fals
   }, [signature]);
 
   useEffect(() => {
-    if (!signedIn || otherRole) return;
+    if (!signedIn || blocked) return;
     let active = true;
     readPayInfo("/api/plan-purchase").then(value => { if (active) setInfo(value); }).catch(() => {});
     return () => { active = false; };
-  }, [signedIn, otherRole]);
+  }, [signedIn, blocked]);
 
   const split = useMemo(() => (info && quote ? packagePaymentSplit(quote.firstPayment, info.walletBalance) : null), [info, quote]);
   const upiLink = info && split && split.upi > 0
@@ -227,7 +229,7 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, otherRole = fals
   }, [quote, signature, request, quoteKey, needsPhone, phone]);
 
   const begin = useCallback(async () => {
-    if (!quote || otherRole) return;
+    if (!quote || blocked) return;
     setBusy(true);
     setPayError("");
     try {
@@ -246,7 +248,7 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, otherRole = fals
     }
     setBusy(false);
     await buy("");
-  }, [quote, otherRole, buy]);
+  }, [quote, blocked, buy]);
 
   const payView = {
     info,
@@ -260,12 +262,12 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, otherRole = fals
     back: () => { setStep("review"); setPayError(""); },
   };
 
-  const mainButton = (short = false) => signedIn ? (
+  const mainButton = (short = false) => blocked ? null : signedIn ? (
     <button
       type="button"
       className={s.button}
       onClick={() => void begin()}
-      disabled={!ready || busy || !!purchased || otherRole || (needsPhone && !phone.phone.trim())}
+      disabled={!ready || busy || !!purchased || (needsPhone && !phone.phone.trim())}
     >
       {busy ? <><InlineLoader />Processing…</> : short ? "Proceed to buy →" : ready && split ? (split.upi === 0 ? `Pay ${formatMoney(split.wallet)} from wallet` : "Continue to UPI") : "Proceed to buy →"}
     </button>
@@ -343,7 +345,7 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, otherRole = fals
         </> : <>
           <div><p className={s.fine}>Your plan</p><h2 className={s.choiceTitle}>{flexible ? summary : `${plan.serviceName}, ${BUY_WORDS[choice.purchase]}`}</h2></div>
           <QuoteBill plan={plan} quote={quote} loading={loading} error={error} />
-          {signedIn && !otherRole && !purchased && ready && <WalletSplit pay={payView} itemNoun="plan" />}
+          {signedIn && !blocked && !purchased && ready && <WalletSplit pay={payView} itemNoun="plan" />}
           {needsPhone && !purchased && (
             <PhoneField className="auth-field" countries={countries.length ? countries : [{ code: "+91", label: "India", digits: 10 }]} value={phone} onChange={setPhone} />
           )}
@@ -356,7 +358,10 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, otherRole = fals
           ) : mainButton(false)}
         </>}
         {payError && <p className={s.error} role="alert">{payError}</p>}
-        {!purchased && otherRole && (
+        {!purchased && buyerBlocked === "admin_or_staff" && (
+          <p className={s.note}>You are signed in as Admin/Staff. Please sign in or sign up with a normal customer or member account to buy this plan.</p>
+        )}
+        {!purchased && buyerBlocked === "switch_role" && (
           <p className={s.note}>You are signed in under a staff role. Switch to your customer role in the portal to buy this plan.</p>
         )}
         {!purchased && !signedIn && (

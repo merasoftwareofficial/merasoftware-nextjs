@@ -5,7 +5,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { PackageBuilder } from "@/components/packages/package-builder";
 import { VisualText } from "@/components/visual-text-editor";
-import { getSessionUser } from "@/lib/auth";
+import { buyerAccountNotice, getSession } from "@/lib/auth";
 import { portalAddresses } from "@/lib/portal";
 import { pageMetadata } from "@/lib/page-seo";
 import { phoneCountries } from "@/lib/phone-countries";
@@ -34,8 +34,10 @@ export default async function Page({ params, searchParams }: Props) {
   const item = (await readCustomizablePackages()).find(row => row.id === id);
   if (!item) notFound();
   const initial = initialPackageChoice(item, await searchParams);
-  const user = await getSessionUser();
-  const countries = user ? await phoneCountries() : [];
+  const session = await getSession();
+  const user = session?.user ?? null;
+  const buyerBlocked = buyerAccountNotice(session);
+  const countries = user && !buyerBlocked ? await phoneCountries() : [];
   // Where "Open my project" goes after paying; without it the popup still works and links to the site's own portal page.
   let portalUrl = "";
   try { portalUrl = portalAddresses().portalUrl; } catch { /* The success link then points to the portal root. */ }
@@ -56,7 +58,7 @@ export default async function Page({ params, searchParams }: Props) {
           </header>
           {initial
             ? <PackageBuilder item={{ id: item.id, name: item.name, billing: item.billing, portalUploads: item.portalUploads, paymentOptions: item.paymentOptions, monthly: item.monthly, inclusions: item.inclusions }}
-                terms={terms} initial={initial} signedIn={!!user} countries={countries} path={packageCustomizePath(item.id)} portalUrl={portalUrl} />
+                terms={terms} initial={initial} signedIn={!!user} buyerBlocked={buyerBlocked} countries={countries} path={packageCustomizePath(item.id)} portalUrl={portalUrl} />
             : <p style={{ textAlign: "center" }}>This package cannot be bought right now. <a className="text-link" href="mailto:contact@merasoftware.com">Contact us →</a></p>}
         </div>
       </main>
