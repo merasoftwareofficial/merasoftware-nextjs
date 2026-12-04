@@ -107,17 +107,17 @@ export function PublicInteraction({ offer, terms, preview = false, reservation, 
     if (cta.kind !== "reserve" && cta.kind !== "start") return null;
     const get = cta.kind === "reserve" && pkg?.customize;
     return place === "bar"
-      ? <div className={s.stickyActions}>{mainButton(className, cta.kind === "reserve" ? "Reserve price" : "Start my project", false)}{get ? <Link className={s.stickyQuiet} href={pkg.customize!}>Get this package</Link> : callbackButton(s.stickyQuiet, true)}</div>
-      : <div className={s.ctaPair}>{mainButton(className, cta.label)}{get && <Link className={`${s.claim} ${s.claimQuiet}`} href={pkg.customize!}>Get this package<Arrow /></Link>}{callbackButton(`${s.claim} ${s.claimQuiet}`)}</div>;
+      ? <div className={s.stickyActions}>{mainButton(className, cta.kind === "reserve" ? "Reserve price" : "Start my project", false)}{get ? <Link className={s.stickyQuiet} href={pkg.customize!}>Buy this package</Link> : callbackButton(s.stickyQuiet, true)}</div>
+      : <div className={s.ctaPair}>{mainButton(className, cta.label)}{get && <Link className={`${s.claim} ${s.claimQuiet}`} href={pkg.customize!}>Buy this package<Arrow /></Link>}{callbackButton(`${s.claim} ${s.claimQuiet}`)}</div>;
   };
   const action = (className: string | undefined, enquireLabel: string, place: "card" | "bar" | "" = "") => pkgButtons && (cta.kind === "reserve" || cta.kind === "start")
     ? withOffer(className, place)
     : packageButtons && pkg?.customize
     ? (place === "card"
-      ? <div className={s.ctaPair}><Link className={className} href={pkg.customize}>Get this package<Arrow /></Link>{callbackButton(`${s.claim} ${s.claimQuiet}`)}</div>
+      ? <div className={s.ctaPair}><Link className={className} href={pkg.customize}>Buy this package<Arrow /></Link>{callbackButton(`${s.claim} ${s.claimQuiet}`)}</div>
       : place === "bar"
-      ? <div className={s.stickyActions}><Link href={pkg.customize}>Get this package</Link>{callbackButton(s.stickyQuiet, true)}</div>
-      : <Link className={className} href={pkg.customize}>Get this package<Arrow /></Link>)
+      ? <div className={s.stickyActions}><Link href={pkg.customize}>Buy this package</Link>{callbackButton(s.stickyQuiet, true)}</div>
+      : <Link className={className} href={pkg.customize}>Buy this package<Arrow /></Link>)
     : packageButtons
     ? callbackButton(className, place === "bar")
     : cta.kind === "reserve" || cta.kind === "start"

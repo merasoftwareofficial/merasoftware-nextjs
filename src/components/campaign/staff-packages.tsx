@@ -30,7 +30,7 @@ function FilterRow({ label, choices, selected, onPick }: { label: string; choice
  * the admin's order, so an offer never leaves a half-empty row. "All packages" / "Offers running" switch the list while an
  * offer runs. Plans are not packages and never appear here.
  */
-export function StaffPackages({ title, intro, items, categories }: { title: string; intro: string; items: QuotedPackage[]; categories: ProjectCategory[] }) {
+export function StaffPackages({ title, intro, items, categories, startsEnabled = false }: { title: string; intro: string; items: QuotedPackage[]; categories: ProjectCategory[]; startsEnabled?: boolean }) {
   const now = useServerTime();
   const [chosen, setChosen] = useState<PackageListOptions>(DEFAULT_PACKAGE_LIST);
   const isOffer = (item: QuotedPackage) => packageOfferRunning(item, now);
@@ -58,6 +58,6 @@ export function StaffPackages({ title, intro, items, categories }: { title: stri
       {items.length > 1 && <SortMenu options={SORTS} value={options.sort} onChange={sort => change({ sort })} />}
     </div>}
     {items.length > 0 && !shown.length && <div className={s.pkgFilterEmpty}><p>No packages match this filter.</p><button type="button" className={s.pkgChip} onClick={() => setChosen(DEFAULT_PACKAGE_LIST)}>Show all packages</button></div>}
-    <div className={s.pkgGrid}>{shown.map(item => <PackageCard key={item.id} item={item} now={now} />)}</div>
+    <div className={s.pkgGrid}>{shown.map(item => <PackageCard key={item.id} item={item} now={now} startsEnabled={startsEnabled} />)}</div>
   </div>;
 }

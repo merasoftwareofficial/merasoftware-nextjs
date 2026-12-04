@@ -46,10 +46,10 @@ test('package page: card buttons one above the other, sticky bar buttons side by
         const page = await browser.newPage({ viewport: { width, height } }); page.on('pageerror', error => errors.push(error.message));
         await page.goto(origin);
         const card = page.locator('section[aria-label]');
-        const cardGet = card.getByRole('link', { name: 'Get this package' });
+        const cardGet = card.getByRole('link', { name: 'Buy this package' });
         const cardCall = card.getByRole('button', { name: asked ? 'Callback requested · our team will contact you' : 'Arrange a callback' });
         const bar = page.locator('div[class*="sticky"]').first();
-        const barGet = bar.getByRole('link', { name: 'Get this package' });
+        const barGet = bar.getByRole('link', { name: 'Buy this package' });
         const barCall = bar.getByRole('button', { name: asked ? 'Callback requested ✓' : 'Arrange a callback' });
         await cardGet.waitFor(); await cardCall.waitFor(); await barGet.waitFor(); await barCall.waitFor();
         const label = `${width}px${asked ? ' after a callback' : ''}`;

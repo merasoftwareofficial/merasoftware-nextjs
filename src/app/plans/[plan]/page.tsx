@@ -44,7 +44,7 @@ export default async function Page({ params, searchParams }: Props) {
   try { portalUrl = portalAddresses().portalUrl; } catch { /* Clients then ask the team instead. */ }
   const viewer: PlanViewer = !session ? "visitor" : session.portalRoles.includes("customer") && portalUrl ? "client" : "member";
   const otherRole = viewer === "client" && session?.portalActiveRole !== "customer";
-  const countries = viewer === "client" ? [] : await phoneCountries();
+  const countries = session ? await phoneCountries() : [];
 
   const category = catalogue!.categories.find(entry => entry.key === plan.categoryKey)?.label;
   const description = plainText(plan.description || "");

@@ -20,31 +20,31 @@ import s from "@/components/plans/plans.module.css";
 
 const money = (value: number) => `₹${Number(value).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const cents = (value: number) => Math.round(value * 100);
-type PayInfo = { walletBalance: number; upiId: string; payeeName: string };
+export type PayInfo = { walletBalance: number; upiId: string; payeeName: string };
 /** `plan`: a monthly package bought as a plan (backend helpers/packagePlanOrder.js). */
 export type PurchaseResult = { orderId: string; approved: boolean; walletPaid?: number; upiPending?: number; reused?: boolean; plan?: boolean };
 
 // One purchase key per choice, kept in this tab (as the portal keeps it, frontend helpers/planCheckout.js) until the
 // purchase succeeds: a retry after a slow answer, a second click or a reload is the same purchase, never a second one.
 const KEY_PREFIX = "package-purchase-key:";
-function storedKey(signature: string): string {
+export function storedKey(signature: string, prefix = KEY_PREFIX): string {
   try {
-    const kept = sessionStorage.getItem(KEY_PREFIX + signature);
+    const kept = sessionStorage.getItem(prefix + signature);
     if (kept) return kept;
     const made = crypto.randomUUID();
-    sessionStorage.setItem(KEY_PREFIX + signature, made);
+    sessionStorage.setItem(prefix + signature, made);
     return made;
   } catch { return crypto.randomUUID(); }
 }
-function forgetKey(signature: string) { try { sessionStorage.removeItem(KEY_PREFIX + signature); } catch { /* nothing kept */ } }
+export function forgetKey(signature: string, prefix = KEY_PREFIX) { try { sessionStorage.removeItem(prefix + signature); } catch { /* nothing kept */ } }
 
 export function packagePaymentSplit(dueNow: number, walletBalance: number) {
   const wallet = Math.min(cents(walletBalance), cents(dueNow));
   return { wallet: wallet / 100, upi: (cents(dueNow) - wallet) / 100 };
 }
 
-async function readPayInfo(): Promise<PayInfo> {
-  const response = await fetch("/api/package-purchase", { cache: "no-store" });
+export async function readPayInfo(endpoint = "/api/package-purchase"): Promise<PayInfo> {
+  const response = await fetch(endpoint, { cache: "no-store" });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "Could not load your payment details");
   return data;
@@ -124,20 +124,32 @@ export function usePackagePayment({ packageId, packageName, choice, quote, signe
   };
 }
 
+export type PaymentView = {
+  info: PayInfo | null;
+  split: { wallet: number; upi: number } | null;
+  upiLink: string;
+  busy: boolean;
+  reference: string;
+  referenceOk: boolean;
+  setReference: (value: string) => void;
+  sendUpi: () => void;
+  back: () => void;
+};
+
 /** What the wallet and UPI will pay of this payment, before the customer pays. */
-export function WalletSplit({ pay }: { pay: ReturnType<typeof usePackagePayment> }) {
+export function WalletSplit({ pay, itemNoun = "project" }: { pay: PaymentView; itemNoun?: "project" | "plan" }) {
   if (!pay.info || !pay.split) return null;
   return (
     <div className={s.gives}>
       <div className={s.row}><span>Paid from wallet</span><span>{money(pay.split.wallet)}</span></div>
       {pay.split.upi > 0 && <div className={s.row}><span>To pay by UPI</span><span>{money(pay.split.upi)}</span></div>}
-      <span>Wallet balance: {money(pay.info.walletBalance)}. {pay.split.upi > 0 ? "The UPI part is checked by our team; your project starts when it is approved." : "Your wallet covers it, so your project is created at once."}</span>
+      <span>Wallet balance: {money(pay.info.walletBalance)}. {pay.split.upi > 0 ? `The UPI part is checked by our team; your ${itemNoun} starts when it is approved.` : `Your wallet covers it, so your ${itemNoun} is created at once.`}</span>
     </div>
   );
 }
 
 /** The UPI remainder: the QR, the payee, the reference of the customer's payment and the button that sends it. */
-export function UpiStep({ pay }: { pay: ReturnType<typeof usePackagePayment> }) {
+export function UpiStep({ pay, itemNoun = "project" }: { pay: PaymentView; itemNoun?: "project" | "plan" }) {
   if (!pay.info || !pay.split) return null;
   return (
     <>
@@ -154,7 +166,7 @@ export function UpiStep({ pay }: { pay: ReturnType<typeof usePackagePayment> }) 
         {pay.busy ? <><InlineLoader />Processing…</> : `I have paid ${money(pay.split.upi)}`}
       </button>
       <button type="button" className={s.payQuiet} onClick={pay.back} disabled={pay.busy}>Back</button>
-      <p className={s.note}>Your project is created with this payment. A UPI payment is checked by our team before work starts.</p>
+      <p className={s.note}>Your {itemNoun} is created with this payment. A UPI payment is checked by our team before work starts.</p>
     </>
   );
 }

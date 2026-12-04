@@ -1,5 +1,5 @@
 "use client";
-import { priceUnit, type QuotedPackage } from "@/lib/sales-packages";
+import { customizable, packageCustomizePath, priceUnit, type QuotedPackage } from "@/lib/sales-packages";
 import { offerDiscountPercent } from "@/lib/offers";
 import { formatIndiaDate } from "@/lib/date-time";
 import type { EndedOffer } from "@/lib/offers-page";
@@ -34,7 +34,7 @@ export function timeLeft(endsAt: string, now: number | null) {
  * /package/<id>. A running offer gets the highlighted card with its countdown. On the /offers page
  * (offers-grid.tsx) a package whose offer has ended gets `ended`: the expired card, normal price.
  */
-export function PackageCard({ item, now, ended }: { item: QuotedPackage; now: number | null; ended?: EndedOffer | null }) {
+export function PackageCard({ item, now, ended, startsEnabled = false }: { item: QuotedPackage; now: number | null; ended?: EndedOffer | null; startsEnabled?: boolean }) {
   const offer = packageOfferRunning(item, now) ? item.quote.offer : null;
   const expired = offer ? null : ended ?? null;
   const discountedPrice = item.discountedPrice ?? item.regularPrice;
@@ -42,6 +42,7 @@ export function PackageCard({ item, now, ended }: { item: QuotedPackage; now: nu
   const percent = offer ? offerDiscountPercent({ mainPrice: item.regularPrice, offerPrice: price }) : 0;
   const more = item.inclusions.length - CARD_INCLUSIONS;
   const href = `/package/${encodeURIComponent(item.id)}`;
+  const canBuy = startsEnabled && customizable(item);
   return <article className={`${s.pkgCard}${offer ? ` ${s.pkgOffer}` : expired ? ` ${s.pkgEnded}` : ""}`} data-package-card={item.id} data-offer-state={offer ? "running" : expired ? "expired" : undefined}>
     {offer && <div className={s.pkgBand}><b><small>Limited offer</small>{offer.title}</b>{percent > 0 && <span className={s.pkgPercent}>{percent}% OFF</span>}</div>}
     {expired && <div className={s.pkgBand}><b><small>Offer ended</small>{expired.title}</b><span className={s.pkgPercent}>Expired</span></div>}
@@ -60,7 +61,8 @@ export function PackageCard({ item, now, ended }: { item: QuotedPackage; now: nu
     <ul className={s.pkgList}>{item.inclusions.slice(0, CARD_INCLUSIONS).map((line, i) => <li key={i} title={line}>{line}</li>)}</ul>
     {more > 0 && <p className={s.pkgMore}>+ {more} more</p>}
     <div className={s.pkgFoot}>
-      <span className={s.pkgButton} aria-hidden="true">{offer ? "View offer →" : "View package →"}</span>
+      <Link className={`${s.pkgButton}${canBuy ? ` ${s.pkgButtonQuiet}` : ""}`} href={href}>{offer ? "View offer details" : "View details"}</Link>
+      {canBuy && <Link className={s.pkgButton} href={packageCustomizePath(item.id)}>Buy this package →</Link>}
     </div>
   </article>;
 }

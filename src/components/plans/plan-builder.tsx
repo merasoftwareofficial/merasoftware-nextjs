@@ -2,17 +2,21 @@
 
 /**
  * One plan's own page (/plans/<name>-<id>): the visitor customizes the plan and sees its price,
- * without signing in. Same steps, order and wording as the portal builder
- * (frontend/src/components/PlanBuilder.js); every price is the portal backend's quote through
- * /api/plan-quote. Nothing is bought here. "Get this plan":
- *   client  → the portal's checkout with this same choice (frontend PlanCheckout.js reads it), to pay there;
- *   member  → one click sends the choice to the team (/api/plan-request), who call back;
- *   visitor → a short form (name, email, mobile) does the same, or "Already a client? Sign in" keeps the choice.
+ * without signing in. Every price is the portal backend's quote through /api/plan-quote.
+ * Buying happens right here under the backend SSOT (customerCreateServicePlanOrder.js →
+ * servicePlanPurchase.js) via /api/plan-purchase:
+ *   - signed-in user → Wallet + UPI split (same payment UI as PackageBuilder)
+ *   - visitor        → "Sign in to proceed →" (/login?next=...) keeps the customized choice.
  */
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PhoneField, type PhoneCountry, type PhoneValue } from "@/components/phone-field";
-import { onLeaveClick } from "@/components/loading/navigation";
+import { InlineLoader, onLeaveClick } from "@/components/loading/navigation";
+import {
+  forgetKey, packagePaymentSplit, readPayInfo, storedKey, UpiStep, WalletSplit,
+  type PayInfo, type PurchaseResult,
+} from "@/components/packages/package-payment";
+import { projectHref, PurchasedDialog } from "@/components/packages/package-purchase-dialogs";
 import {
   BUY_WORDS, canChooseRelease, choiceQuery, choiceSummary, CYCLE_MONTHS, fileChoices, filePresets, formatMoney, lengthChoices,
   PERIOD_WORDS, planPagePath, purchaseChoices, PURCHASE_LABELS, quoteRequest, slabRows, tenureLabel, updateChoices,
@@ -21,6 +25,7 @@ import {
 import s from "./plans.module.css";
 
 export type PlanViewer = "visitor" | "member" | "client";
+const PLAN_KEY_PREFIX = "plan-purchase-key:";
 
 export function Step({ title, extra, children, large }: { title: string; extra?: ReactNode; children: ReactNode; large?: boolean }) {
   return (
@@ -31,7 +36,6 @@ export function Step({ title, extra, children, large }: { title: string; extra?:
   );
 }
 
-// A small ⓘ button that opens a bubble; closes on a click outside or Escape.
 function InfoBubble({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -101,6 +105,7 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, otherRole = fals
   plan: PublicPlan; initial: PlanChoice; viewer: PlanViewer; portalUrl: string; otherRole?: boolean; countries: PhoneCountry[];
 }) {
   const flexible = plan.pricingMode === "flexible";
+  const signedIn = viewer !== "visitor";
   const purchases = useMemo(() => purchaseChoices(plan), [plan]);
   const files = useMemo(() => fileChoices(plan), [plan]);
   const updates = useMemo(() => updateChoices(plan), [plan]);
@@ -113,10 +118,10 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, otherRole = fals
   const releaseChoice = canChooseRelease(plan, cycleMonths);
   const set = (part: Partial<PlanChoice>) => setChoice(current => ({ ...current, ...part }));
 
-  // The quote request; its JSON is also the key of the answer, so "loading" is simply
-  // "the last answer was for a different choice". Only the newest answer counts.
   const request = useMemo(() => JSON.stringify(quoteRequest(plan, choice)), [plan, choice]);
-  const [answer, setAnswer] = useState<{ request: string; error: string; quote: PlanQuote | null }>({ request: "", error: "", quote: null });
+  const [answer, setAnswer] = useState<{ request: string; error: string; quote: PlanQuote | null; quoteKey: string }>({
+    request: "", error: "", quote: null, quoteKey: "",
+  });
   const ticket = useRef(0);
   useEffect(() => {
     const mine = ++ticket.current;
@@ -126,10 +131,10 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, otherRole = fals
         const result = await response.json().catch(() => ({}));
         if (ticket.current !== mine) return;
         if (!response.ok || !result.quote) throw new Error(result.error || "The price could not be worked out right now.");
-        setAnswer({ request, error: "", quote: result.quote });
+        setAnswer({ request, error: "", quote: result.quote, quoteKey: String(result.quoteKey || "") });
       } catch (error) {
         if (ticket.current !== mine) return;
-        setAnswer({ request, error: error instanceof Error ? error.message : "The price could not be worked out right now.", quote: null });
+        setAnswer({ request, error: error instanceof Error ? error.message : "The price could not be worked out right now.", quote: null, quoteKey: "" });
       }
     }, 250);
     return () => clearTimeout(timer);
@@ -137,79 +142,136 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, otherRole = fals
   const loading = answer.request !== request;
   const error = loading ? "" : answer.error;
   const quote = answer.quote;
+  const quoteKey = answer.quoteKey;
+  const ready = Boolean(quote) && !loading && !error;
 
   const choosePurchase = (value: PlanChoice["purchase"]) => set({ purchase: value, tenureMonths: purchases.find(option => option.value === value)?.months ?? null });
 
   const summary = choiceSummary(plan, choice);
   const query = choiceQuery(plan, choice);
   const price = quote && !loading ? `${formatMoney(quote.firstPayment)} ${oneTime ? "one-time" : `/ ${PERIOD_WORDS[choice.purchase as BillingCycle]}`}` : "…";
+  const loginHref = `/login?next=${encodeURIComponent(`${planPagePath(plan)}${query ? `?${query}` : ""}`)}`;
 
-  // A non-client's request to the team. It is for this exact choice: changing the choice starts over.
-  const [ask, setAsk] = useState<{ for: string; open: boolean; busy: boolean; sent: boolean; error: string; needsPhone: boolean }>(
-    { for: request, open: false, busy: false, sent: false, error: "", needsPhone: false });
-  const current = ask.for === request ? ask : { for: request, open: ask.open, busy: false, sent: false, error: "", needsPhone: ask.needsPhone };
-  const [contact, setContact] = useState({ name: "", email: "", website: "" });
+  // On-site SSOT payment state (same Wallet + UPI split pattern as PackageBuilder).
+  const [info, setInfo] = useState<PayInfo | null>(null);
+  const [step, setStep] = useState<"review" | "upi">("review");
+  const [reference, setReference] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [payError, setPayError] = useState("");
+  const [needsPhone, setNeedsPhone] = useState(false);
   const [phone, setPhone] = useState<PhoneValue>({ countryCode: countries[0]?.code ?? "+91", phone: "" });
+  const [purchased, setPurchased] = useState<PurchaseResult | null>(null);
+  const [purchasedOpen, setPurchasedOpen] = useState(false);
   const sideRef = useRef<HTMLElement>(null);
-  const ready = Boolean(quote) && !loading && !error;
 
-  async function sendRequest() {
-    if (!ready || current.busy) return;
-    setAsk({ ...current, busy: true, error: "" });
-    const visitor = viewer === "visitor";
-    const body = {
-      ...JSON.parse(request),
-      ...(visitor ? { name: contact.name.trim(), email: contact.email.trim(), website: contact.website || undefined } : {}),
-      ...(visitor || current.needsPhone ? { countryCode: phone.countryCode, phone: phone.phone.trim() } : {}),
-    };
+  const signature = JSON.stringify({ planId: plan._id, request, quoteKey });
+  const key = useRef({ signature: "", value: "" });
+  useEffect(() => {
+    if (key.current.signature !== signature) key.current = { signature, value: storedKey(signature, PLAN_KEY_PREFIX) };
+  }, [signature]);
+
+  useEffect(() => {
+    if (!signedIn || otherRole) return;
+    let active = true;
+    readPayInfo("/api/plan-purchase").then(value => { if (active) setInfo(value); }).catch(() => {});
+    return () => { active = false; };
+  }, [signedIn, otherRole]);
+
+  const split = useMemo(() => (info && quote ? packagePaymentSplit(quote.firstPayment, info.walletBalance) : null), [info, quote]);
+  const upiLink = info && split && split.upi > 0
+    ? `upi://pay?pa=${info.upiId}&pn=${encodeURIComponent(info.payeeName)}&am=${split.upi}&cu=INR&tn=${encodeURIComponent(`${plan.serviceName} plan`)}`
+    : "";
+  const referenceOk = /^\d{12,}$/.test(reference.trim());
+  const upiStep = !purchased && step === "upi" && Boolean(upiLink);
+
+  useEffect(() => {
+    if (upiStep && window.matchMedia("(max-width: 900px)").matches) sideRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [upiStep]);
+
+  const buy = useCallback(async (upiReference: string) => {
+    if (!quote) return;
+    if (key.current.signature !== signature) key.current = { signature, value: storedKey(signature, PLAN_KEY_PREFIX) };
+    setBusy(true);
+    setPayError("");
     try {
-      const response = await fetch("/api/plan-request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const result = await response.json().catch(() => ({}));
-      // An older account without a mobile number is asked for one once (same as offer reservations).
-      if (response.status === 428) return setAsk({ ...current, busy: false, open: true, needsPhone: true, error: result.error || "Add your mobile number so our team can call you." });
-      if (!response.ok) throw new Error(result.error || "Your request could not be sent. Please try again.");
-      setAsk({ ...current, busy: false, sent: true, error: "" });
-    } catch (failure) {
-      setAsk({ ...current, busy: false, error: failure instanceof Error ? failure.message : "Your request could not be sent. Please try again." });
+      const payload = {
+        ...JSON.parse(request),
+        quoteKey,
+        purchaseKey: key.current.value,
+        ...(upiReference ? { upiTransactionId: upiReference } : {}),
+        ...(needsPhone && phone.phone.trim() ? { countryCode: phone.countryCode, phone: phone.phone.trim() } : {}),
+      };
+      const response = await fetch("/api/plan-purchase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 428) {
+        setStep("review");
+        setNeedsPhone(true);
+        setPayError(data.error || "Add your mobile number to buy this plan.");
+        return;
+      }
+      if (!response.ok) {
+        throw new Error(response.status === 503 ? "We could not confirm your payment yet. Press the button again in a moment; it will not charge you twice." : data.error || "The payment could not be completed");
+      }
+      forgetKey(signature, PLAN_KEY_PREFIX);
+      setPurchased(data);
+      setPurchasedOpen(true);
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : "The payment could not be completed");
+    } finally {
+      setBusy(false);
     }
-  }
-  function submit(event: FormEvent) { event.preventDefault(); void sendRequest(); }
-  // The main button: a member asks at once; a visitor first sees the form (on a phone, scrolled to it).
-  function start() {
-    if (viewer === "member" && !current.needsPhone) { void sendRequest(); return; }
-    setAsk({ ...current, open: true });
-    if (window.matchMedia("(max-width: 900px)").matches) sideRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
+  }, [quote, signature, request, quoteKey, needsPhone, phone]);
 
-  // Straight to the portal's checkout with this choice (frontend pages/PlanCheckout.js): the client chose
-  // here, so the portal does not show the builder again. from=website brings them back here afterwards.
-  const clientHref = `${portalUrl}/checkout/${plan._id}?${query ? `${query}&` : ""}from=website`;
-  const mainButton = viewer === "client"
-    ? <a className={s.button} href={clientHref} onClick={onLeaveClick}>Get this plan →</a>
-    : <button type="button" className={s.button} onClick={start} disabled={!ready || current.busy || current.sent}>{current.busy ? "Sending…" : "Get this plan →"}</button>;
-  const showForm = viewer !== "client" && current.open && !current.sent && (viewer === "visitor" || current.needsPhone);
-  const action = current.sent ? (
-    <div className={s.sent} role="status">
-      <b>✓ Request received</b>
-      <span>Our team will contact you soon about this plan. Nothing has been charged.</span>
-    </div>
-  ) : showForm ? (
-    <form className={s.ask} onSubmit={submit}>
-      {/* Hidden from people; a bot that fills it is ignored (as the subscribe form's trap). */}
-      <input className="subscribe-trap" tabIndex={-1} autoComplete="off" aria-hidden="true" name="website" value={contact.website} onChange={event => setContact({ ...contact, website: event.target.value })} />
-      {viewer === "visitor" && (
-        <>
-          <label className="auth-field"><span>Your name</span><input required minLength={2} maxLength={80} autoComplete="name" value={contact.name} onChange={event => setContact({ ...contact, name: event.target.value })} /></label>
-          <label className="auth-field"><span>Email</span><input required type="email" maxLength={120} autoComplete="email" value={contact.email} onChange={event => setContact({ ...contact, email: event.target.value })} /></label>
-        </>
-      )}
-      <PhoneField className="auth-field" countries={countries.length ? countries : [{ code: "+91", label: "India", digits: 10 }]} value={phone} onChange={setPhone} />
-      <button type="submit" className={s.button} disabled={!ready || current.busy}>{current.busy ? "Sending…" : "Send request →"}</button>
-    </form>
-  ) : mainButton;
-  const note = viewer === "client"
-    ? otherRole ? "Opens in your client portal. Switch to your client role there, then pay." : "You pay in your client portal, where your plan lives: send files, follow the work, see bills."
-    : current.sent ? "" : "Our team will call you to start this plan. Nothing is charged now.";
+  const begin = useCallback(async () => {
+    if (!quote || otherRole) return;
+    setBusy(true);
+    setPayError("");
+    try {
+      const fresh = await readPayInfo("/api/plan-purchase");
+      setInfo(fresh);
+      if (packagePaymentSplit(quote.firstPayment, fresh.walletBalance).upi > 0) {
+        setReference("");
+        setStep("upi");
+        setBusy(false);
+        return;
+      }
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : "Could not load your payment details");
+      setBusy(false);
+      return;
+    }
+    setBusy(false);
+    await buy("");
+  }, [quote, otherRole, buy]);
+
+  const payView = {
+    info,
+    split,
+    upiLink,
+    busy,
+    reference,
+    referenceOk,
+    setReference: (value: string) => setReference(value.replace(/\D/g, "")),
+    sendUpi: () => void buy(reference.trim()),
+    back: () => { setStep("review"); setPayError(""); },
+  };
+
+  const mainButton = (short = false) => signedIn ? (
+    <button
+      type="button"
+      className={s.button}
+      onClick={() => void begin()}
+      disabled={!ready || busy || !!purchased || otherRole || (needsPhone && !phone.phone.trim())}
+    >
+      {busy ? <><InlineLoader />Processing…</> : short ? "Proceed to buy →" : ready && split ? (split.upi === 0 ? `Pay ${formatMoney(split.wallet)} from wallet` : "Continue to UPI") : "Proceed to buy →"}
+    </button>
+  ) : (
+    <a className={s.button} href={loginHref} onClick={onLeaveClick}>{short ? "Sign in →" : "Sign in to proceed →"}</a>
+  );
 
   const steps: ReactNode[] = [];
   if (flexible && files.length) {
@@ -275,20 +337,45 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, otherRole = fals
     <div className={s.builder}>
       <div className={s.steps}>{steps.length ? steps : <Step title="One-time purchase"><p className={s.hint}>Nothing to choose: this plan is bought once.</p></Step>}</div>
       <aside ref={sideRef} className={s.side} aria-label="Your plan">
-        <div><p className={s.fine}>Your plan</p><h2 className={s.choiceTitle}>{flexible ? summary : `${plan.serviceName}, ${BUY_WORDS[choice.purchase]}`}</h2></div>
-        <QuoteBill plan={plan} quote={quote} loading={loading} error={error} />
-        {action}
-        {current.error && <p className={s.error} role="alert">{current.error}</p>}
-        {note && <p className={s.note}>{note}</p>}
-        {viewer === "visitor" && !current.sent && (
-          <p className={s.note}>Already a client? <a className="text-link" href={`/login?next=${encodeURIComponent(`${planPagePath(plan)}?${query}`)}`}>Sign in</a> to buy it in your portal.</p>
+        {upiStep ? <>
+          <div><p className={s.fine}>Your plan</p><h2 className={s.choiceTitle}>Pay {formatMoney(split?.upi ?? 0)} by UPI</h2></div>
+          <UpiStep pay={payView} itemNoun="plan" />
+        </> : <>
+          <div><p className={s.fine}>Your plan</p><h2 className={s.choiceTitle}>{flexible ? summary : `${plan.serviceName}, ${BUY_WORDS[choice.purchase]}`}</h2></div>
+          <QuoteBill plan={plan} quote={quote} loading={loading} error={error} />
+          {signedIn && !otherRole && !purchased && ready && <WalletSplit pay={payView} itemNoun="plan" />}
+          {needsPhone && !purchased && (
+            <PhoneField className="auth-field" countries={countries.length ? countries : [{ code: "+91", label: "India", digits: 10 }]} value={phone} onChange={setPhone} />
+          )}
+          {purchased ? (
+            <div className={s.sent} role="status">
+              <b>{purchased.approved ? "✓ Plan started" : "✓ Payment submitted"}</b>
+              <span>{purchased.approved ? "Your plan is active in your client portal." : "Our team is checking your UPI payment; your plan starts once approved."}</span>
+              {portalUrl && <a className="text-link" href={projectHref(portalUrl, purchased.orderId, true)}>Open my plan →</a>}
+            </div>
+          ) : mainButton(false)}
+        </>}
+        {payError && <p className={s.error} role="alert">{payError}</p>}
+        {!purchased && otherRole && (
+          <p className={s.note}>You are signed in under a staff role. Switch to your customer role in the portal to buy this plan.</p>
+        )}
+        {!purchased && !signedIn && (
+          <p className={s.note}>Sign in or create an account to buy this plan right here with your wallet or UPI.</p>
         )}
       </aside>
-      {/* Phones: the price and the button stay in reach while the steps scroll. */}
-      <div className={s.mobileBar}>
-        <div><span>Your plan</span><strong>{error ? "—" : price}</strong></div>
-        {current.sent ? <strong className={s.good}>✓ Sent</strong> : mainButton}
-      </div>
+      {!upiStep && (
+        <div className={s.mobileBar}>
+          <div><span>Your plan</span><strong>{error ? "—" : price}</strong></div>
+          {purchased ? <strong className={s.good}>✓ Paid</strong> : mainButton(true)}
+        </div>
+      )}
+      <PurchasedDialog
+        orderId={purchasedOpen && purchased ? purchased.orderId : null}
+        approved={purchased?.approved ?? false}
+        plan
+        portalUrl={portalUrl}
+        onStay={() => setPurchasedOpen(false)}
+      />
     </div>
   );
 }

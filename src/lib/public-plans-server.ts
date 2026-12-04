@@ -17,8 +17,8 @@ export async function readPublicPlansOrNone(): Promise<PublicPlanCatalogue["plan
   try { return (await readPublicPlans()).plans; } catch { return []; }
 }
 
-export async function quotePublicPlan(body: PlanQuoteRequest): Promise<{ planId: string; quote: PlanQuote }> {
-  return await salesBackend(false, body, "plan-catalogue/quote") as { planId: string; quote: PlanQuote };
+export async function quotePublicPlan(body: PlanQuoteRequest): Promise<{ planId: string; quote: PlanQuote; quoteKey?: string }> {
+  return await salesBackend(false, body, "plan-catalogue/quote") as { planId: string; quote: PlanQuote; quoteKey?: string };
 }
 
 /** A visitor's plan request (no account): sent with the website's integration key. */

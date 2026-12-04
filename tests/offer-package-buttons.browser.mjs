@@ -38,8 +38,8 @@ test('package page with a running offer: Get this package, Reserve, Start my pro
   const errors = [];
   // state -> [card buttons in order, bar buttons in order]
   const expected = {
-    normal: [['Get this package', 'Arrange a callback'], ['Get this package', 'Arrange a callback']],
-    open: [[/^Reserve price for \d+ hours$/, 'Get this package', 'Arrange a callback'], ['Reserve price', 'Get this package']],
+    normal: [['Buy this package', 'Arrange a callback'], ['Buy this package', 'Arrange a callback']],
+    open: [[/^Reserve price for \d+ hours$/, 'Buy this package', 'Arrange a callback'], ['Reserve price', 'Buy this package']],
     reserved: [[/^Start my project/, 'Arrange a callback'], ['Start my project', 'Arrange a callback']],
   };
   try {

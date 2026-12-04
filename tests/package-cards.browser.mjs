@@ -85,7 +85,7 @@ try {
   const tops = await page.$$eval('[data-package-card]', cards => cards.slice(0, 3).map(card => Math.round(card.getBoundingClientRect().top)));
   assert.equal(new Set(tops).size, 1, 'offer card shares its row with two packages');
   const offerCard = page.locator('[data-package-card="all-in-one"]');
-  for (const text of [/Digital Growth Kit/, /86% OFF/, /₹3,499/, /Save ₹21,501/, /View offer →/]) assert.match(await offerCard.innerText(), text);
+  for (const text of [/Digital Growth Kit/, /86% OFF/, /₹3,499/, /Save ₹21,501/, /View offer details/]) assert.match(await offerCard.innerText(), text);
   const clock = async () => (await offerCard.getByRole('timer').innerText()).replace(/\s+/g, '');
   const first = await clock(); await page.waitForTimeout(1300);
   assert.match(first, /^(\d+d)?\d{2}h\d{2}m\d{2}s$/); assert.notEqual(await clock(), first, 'the countdown runs');
