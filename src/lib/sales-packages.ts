@@ -27,6 +27,12 @@ export type SalesPackage = {
   paymentDueDays?: number;
   /** One-time packages only: what happens after unpaid grace days end when paidAmount === 0. */
   graceEndAction?: "keep_open" | "auto_cancel";
+  /** One-time package payment rule (UI / upcoming backend integration). */
+  paymentRule?: OneTimePaymentRule;
+  /** One-time paid inactivity deactivation days (0 = off). */
+  inactivityDeactivateDays?: number;
+  /** One-time paid inactivity deactivation condition. */
+  inactivityCondition?: InactivityCondition;
   /** Packages priced from their category and add-ons (backend helpers/salesPackages.js, 10 + 11 Nov 2026; monthly: the price of a month): the add-ons chosen
    * (what the form sends) and the prices frozen when it was saved (read only; the backend ignores a copy sent back).
    * Missing on packages priced by hand. */
@@ -41,11 +47,24 @@ export type AddOn = { id: string; name: string; unitPrice: number; description: 
   terms: string[]; createdAt?: string; updatedAt?: string };
 export type PackageBilling = "one_time" | "monthly";
 export type PackagePaymentOption = "full" | "installments_2" | "installments_3";
+export type OneTimePaymentMode = "current" | "advance" | "limited_uploads" | "pay_later";
+export type OneTimePaymentRule = {
+  mode: OneTimePaymentMode;
+  advanceType?: "fixed" | "percentage";
+  advanceValue?: number;
+  balanceDueBasis?: "days" | "progress";
+  balanceDueProgress?: number;
+  uploadAllowance?: number;
+  dueDays?: number;
+};
+export type InactivityCondition = "upload_pending" | "incomplete";
 export type PackageCycle = import("./public-plans").BillingCycle;
+export type GraceUploadRule = "same" | "limited" | "blocked";
 /** One fixed monthly price (no per file, owner decision 11 Nov 2026). With portal uploads: `uploadsPerMonth` updates a
  * month, reset every month (null or missing = unlimited); without uploads the team posts work updates. */
 export type PackageMonthly = {
   billingOptions: { billingCycle: PackageCycle; discountPercent: number }[]; maxTenureMonths: number; uploadsPerMonth?: number | null;
+  graceUploadRule?: GraceUploadRule; graceUploadLimit?: number; preDueReminderDays?: number; graceReminderDays?: number;
 };
 /** What a customer chooses on /package/<id>/customize (backend helpers/salesPackages.js quoteChoice). */
 export type PackageChoice = { paymentOption?: PackagePaymentOption; advanceAmount?: number; billingCycle?: PackageCycle; tenureMonths?: number };

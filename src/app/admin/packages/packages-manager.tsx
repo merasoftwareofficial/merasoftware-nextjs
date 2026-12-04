@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "@/components/link";
-import { categoryChoices, categoryLabel, PACKAGE_PAYMENT_OPTIONS, priceUnit, type AddOn, type PackageCycle, type PackageDraft, type PackageMonthly, type SalesCatalogue, type SalesPackage } from "@/lib/sales-packages";
+import { categoryChoices, categoryLabel, PACKAGE_PAYMENT_OPTIONS, priceUnit, type AddOn, type GraceUploadRule, type InactivityCondition, type OneTimePaymentMode, type OneTimePaymentRule, type PackageCycle, type PackageDraft, type PackageMonthly, type SalesCatalogue, type SalesPackage } from "@/lib/sales-packages";
 import { addOnLine, addOnOffered, choicesForCategory, isAddOnLine, previewPrice, termsBoxText, typedFromTermsBox, typedTermsOf, type SavedPricing } from "@/lib/package-pricing";
 import { PackagePriceBuilder } from "./package-price-builder";
 import { readPriceMode, rememberPriceMode, type PriceMode } from "@/lib/package-price-mode";
@@ -38,10 +38,9 @@ import s from "./packages-manager.module.css";
 
 // repriceFromCurrent: "Update to current prices" was pressed; it is sent with the save and is not kept on the package.
 type Item = SalesPackage & { design: PackageDesign; repriceFromCurrent?: boolean };
-type PayMode = "" | "current" | "advance" | "limited_uploads" | "pay_later";
 type OfferForm = {
-  base?: Offer; title: string; status: "draft" | "published"; offerPrice: string; endsAt: string; payMode: PayMode;
-  advanceType: "fixed" | "percentage"; advanceValue: string; uploadAllowance: string; dueDays: string; reserveWindowHours: string; reservationHoldHours: string;
+  base?: Offer; title: string; status: "draft" | "published"; offerPrice: string; endsAt: string;
+  reserveWindowHours: string; reservationHoldHours: string;
 };
 type Errors = Record<string, string>;
 // A new project category is saved by the portal backend through the plan catalogue route, as the plan form does.
@@ -52,19 +51,25 @@ async function sendCategory<T>(body: Record<string, unknown>): Promise<T> {
   return result as T;
 }
 
+const blankPaymentRule: OneTimePaymentRule = { mode: "current", advanceType: "fixed", balanceDueBasis: "days", balanceDueProgress: 50, uploadAllowance: 1, dueDays: 7 };
 // A new package starts one-time and fully paid; whether it has portal uploads and its category are always chosen.
 const blank: SalesPackage = { id: "", name: "", description: "", status: "draft", category: "", regularPrice: 0, discountedPrice: 0, offerExtraPrice: 0, offerSlug: "", inclusions: [], terms: [], linkedPlanIds: [], order: 0, pages: [],
   billing: "one_time", portalUploads: undefined, paymentOptions: ["full"], monthly: undefined, paymentDueDays: 0,
+  paymentRule: { ...blankPaymentRule }, inactivityDeactivateDays: 0, inactivityCondition: "incomplete",
   // A new one-time package is priced from its category and add-ons (services: []); an older package has none and keeps its typed price.
   services: [], pricing: undefined };
 // A package switched to monthly starts billed every month, for up to a year, at one fixed monthly price, with
 // unlimited updates when it has portal uploads (src/docs/monthlypackage.md; no price per file).
-const blankMonthly: PackageMonthly = { billingOptions: [{ billingCycle: "monthly", discountPercent: 0 }], maxTenureMonths: 12, uploadsPerMonth: null };
+const blankMonthly: PackageMonthly = { billingOptions: [{ billingCycle: "monthly", discountPercent: 0 }], maxTenureMonths: 12, uploadsPerMonth: null, graceUploadRule: "same", graceUploadLimit: 1, preDueReminderDays: 5, graceReminderDays: 1 };
 // Only today's monthly settings: a copy saved with the old price-per-file fields loses them (the portal refuses them).
 const cleanMonthly = (raw: Partial<PackageMonthly> & Record<string, unknown>): PackageMonthly => ({
   billingOptions: Array.isArray(raw.billingOptions) ? raw.billingOptions : blankMonthly.billingOptions,
   maxTenureMonths: Number.isInteger(raw.maxTenureMonths) ? Number(raw.maxTenureMonths) : 12,
-  uploadsPerMonth: Number.isInteger(raw.uploadsPerMonth) ? Number(raw.uploadsPerMonth) : null });
+  uploadsPerMonth: Number.isInteger(raw.uploadsPerMonth) ? Number(raw.uploadsPerMonth) : null,
+  graceUploadRule: raw.graceUploadRule === "limited" || raw.graceUploadRule === "blocked" ? raw.graceUploadRule : "same",
+  graceUploadLimit: Number.isInteger(raw.graceUploadLimit) && Number(raw.graceUploadLimit) >= 1 ? Number(raw.graceUploadLimit) : 1,
+  preDueReminderDays: Number.isInteger(raw.preDueReminderDays) && Number(raw.preDueReminderDays) >= 0 ? Number(raw.preDueReminderDays) : 5,
+  graceReminderDays: Number.isInteger(raw.graceReminderDays) && Number(raw.graceReminderDays) >= 0 ? Number(raw.graceReminderDays) : 1 });
 const CYCLES = Object.keys(CYCLE_MONTHS) as PackageCycle[];
 const KEYS = Object.keys(blank) as (keyof SalesPackage)[];
 const rupee = (value: number) => `₹${Number(value || 0).toLocaleString("en-IN")}`;
@@ -77,6 +82,13 @@ function toItem(row: SalesPackage, offers: Offer[] = []): Item {
   const config = Object.fromEntries(KEYS.map(key => [key, row[key]])) as SalesPackage;
   if (config.discountedPrice === undefined) config.discountedPrice = config.regularPrice;
   if (config.paymentDueDays === undefined) config.paymentDueDays = 0;
+  if (config.billing !== "monthly") {
+    config.paymentDueDays = 0;
+    config.graceEndAction = undefined;
+  }
+  config.paymentRule = { ...blankPaymentRule, ...(row.paymentRule ?? {}) };
+  config.inactivityDeactivateDays = typeof row.inactivityDeactivateDays === "number" && Number.isFinite(row.inactivityDeactivateDays) ? row.inactivityDeactivateDays : 0;
+  config.inactivityCondition = row.inactivityCondition ?? "incomplete";
   if (!config.pages) config.pages = [];
   // What the form edits of the frozen pricing is only which add-ons and how many. A hand-priced package has none (its row has no
   // services either); a new package starts with an empty list, so it is priced from its category and add-ons.
@@ -104,7 +116,11 @@ function fromDraft(draft: PackageDraft, offers: Offer[]): { item: Item; form: Of
     linkedPlanIds: Array.isArray(raw.linkedPlanIds) ? raw.linkedPlanIds : [], pages: Array.isArray(raw.pages) ? raw.pages : [],
     // Only what the copy holds: an older package's copy gets no purchase settings it never had.
     billing: raw.billing, portalUploads: raw.portalUploads, paymentOptions: raw.paymentOptions, monthly: raw.monthly ? cleanMonthly(raw.monthly as PackageMonthly & Record<string, unknown>) : undefined,
-    paymentDueDays: typeof raw.paymentDueDays === "number" && Number.isFinite(raw.paymentDueDays) ? raw.paymentDueDays : 0,
+    paymentDueDays: raw.billing === "monthly" && typeof raw.paymentDueDays === "number" && Number.isFinite(raw.paymentDueDays) ? raw.paymentDueDays : 0,
+    graceEndAction: raw.billing === "monthly" ? raw.graceEndAction : undefined,
+    paymentRule: { ...blankPaymentRule, ...(raw.paymentRule ?? {}) },
+    inactivityDeactivateDays: typeof raw.inactivityDeactivateDays === "number" && Number.isFinite(raw.inactivityDeactivateDays) ? raw.inactivityDeactivateDays : 0,
+    inactivityCondition: raw.inactivityCondition ?? "incomplete",
     // A copy made before add-on pricing has no services and keeps its typed price; nothing is filled in for it.
     services: Array.isArray(raw.services) ? raw.services : undefined, pricing: raw.pricing, repriceFromCurrent: raw.repriceFromCurrent === true ? true : undefined,
     design: { ...defaultPackageDesign({ name: String(raw.name ?? draft.name) }), ...(raw.design ?? {}) } };
@@ -122,12 +138,10 @@ function fromDraft(draft: PackageDraft, offers: Offer[]): { item: Item; form: Of
 function blankOffer(): OfferForm {
   const end = new Date(Date.now() + 7 * 86400000);
   const day = toIndiaInput(end).slice(0, 10);
-  return { title: "", status: "draft", offerPrice: "", endsAt: `${day}T23:59`, payMode: "", advanceType: "fixed", advanceValue: "", uploadAllowance: "1", dueDays: "7", reserveWindowHours: "", reservationHoldHours: "" };
+  return { title: "", status: "draft", offerPrice: "", endsAt: `${day}T23:59`, reserveWindowHours: "", reservationHoldHours: "" };
 }
 function formFromOffer(offer: Offer): OfferForm {
-  const policy = offer.paymentPolicy;
   return { base: offer, title: offer.title, status: offer.status === "published" ? "published" : "draft", offerPrice: String(offer.offerPrice), endsAt: toIndiaInput(offer.endsAt),
-    payMode: policy?.mode ?? "current", advanceType: policy?.minimumAdvance?.type ?? "fixed", advanceValue: policy?.minimumAdvance ? String(policy.minimumAdvance.value) : "", uploadAllowance: String(policy?.uploadAllowance || 1), dueDays: String(policy?.dueDays ?? 7),
     reserveWindowHours: offer.reserveWindowHours ? String(offer.reserveWindowHours) : "",
     reservationHoldHours: offer.reservationHoldHours ? String(offer.reservationHoldHours) : "" };
 }
@@ -135,12 +149,10 @@ const hours = (value: string) => value.trim() === "" ? undefined : Number(value)
 
 /** The offer part of a save: what the admin typed; the server adds the package values and checks it all. */
 function offerPayload(form: OfferForm, item: Item): Partial<Offer> {
-  const mode = (form.payMode || "current") as Exclude<PayMode, "">;
   const payload: Partial<Offer> = {
     ...(form.base ?? {}), title: form.title.trim(), status: form.status, offerPrice: Number(form.offerPrice),
     endsAt: indiaInputToUtc(form.endsAt, true), order: item.order,
-    paymentPolicy: { mode, ...(mode === "advance" && form.advanceValue ? { minimumAdvance: { type: form.advanceType, value: Number(form.advanceValue) } } : {}), uploadAllowance: mode === "limited_uploads" ? Number(form.uploadAllowance) : 0, dueDays: Number(form.dueDays || 0),
-      cycleScope: form.base?.paymentPolicy?.cycleScope ?? "first_purchase", reminderOffsets: [] },
+    paymentPolicy: form.base?.paymentPolicy ?? { mode: "current", uploadAllowance: 0, dueDays: 0, cycleScope: "first_purchase", reminderOffsets: [] },
   };
   const window = hours(form.reserveWindowHours), hold = hours(form.reservationHoldHours);
   if (window === undefined) delete payload.reserveWindowHours; else payload.reserveWindowHours = window;
@@ -158,7 +170,35 @@ function check(item: Item, offer: OfferForm | null, now: number, extra: Errors =
   if (!(item.regularPrice > 0)) errors.regularPrice = item.services !== undefined ? "The main price must be above ₹0: set the category's base price or tick an add-on." : "Enter a main price above ₹0.";
   if (!(item.discountedPrice >= 0) || item.discountedPrice > item.regularPrice) errors.discountedPrice = "Must not be more than the main price.";
   if (!Number.isInteger(item.order) || item.order < 0 || item.order > 9999) errors.order = "Enter a whole number from 0 to 9999.";
-  if (item.paymentDueDays !== undefined && (!Number.isInteger(item.paymentDueDays) || item.paymentDueDays < 0 || item.paymentDueDays > 365)) errors.paymentDueDays = "Enter whole days between 0 and 365.";
+  if (item.billing === "monthly" && item.paymentDueDays !== undefined && (!Number.isInteger(item.paymentDueDays) || item.paymentDueDays < 0 || item.paymentDueDays > 365)) errors.paymentDueDays = "Enter whole days between 0 and 365.";
+  if (item.billing) {
+    const rule = item.paymentRule;
+    if (rule?.mode === "advance") {
+      const advType = rule.advanceType ?? "fixed";
+      const advVal = Number(rule.advanceValue ?? 0);
+      if (!(advVal > 0) || (advType === "percentage" && advVal > 100)) {
+        errors.advanceValue = advType === "percentage" ? "Enter a percentage from 0.01 to 100." : "Enter a minimum advance above ₹0.";
+      } else if (advType === "fixed" && item.discountedPrice > 0 && advVal > item.discountedPrice) {
+        errors.advanceValue = "Cannot exceed the normal price.";
+      }
+      if (item.billing !== "monthly" && rule.balanceDueBasis === "progress") {
+        const prog = Number(rule.balanceDueProgress ?? 0);
+        if (!Number.isInteger(prog) || prog < 1 || prog > 100) {
+          errors.balanceDueProgress = "Enter whole percentage from 1 to 100.";
+        }
+      }
+    }
+    if (rule?.mode === "limited_uploads" && !(Number.isInteger(Number(rule.uploadAllowance)) && Number(rule.uploadAllowance) >= 1)) {
+      errors.uploadAllowance = "Allow at least 1 upload.";
+    }
+    if (rule?.mode && rule.mode !== "current") {
+      const due = Number(rule.dueDays ?? -1);
+      if (rule.dueDays === undefined || !Number.isInteger(due) || due < 0 || due > 365) errors.dueDays = "Between 0 and 365 days.";
+    }
+    if (item.billing !== "monthly" && item.inactivityDeactivateDays !== undefined && (!Number.isInteger(item.inactivityDeactivateDays) || item.inactivityDeactivateDays < 0 || item.inactivityDeactivateDays > 365)) {
+      errors.inactivityDeactivateDays = "Enter whole days between 0 and 365.";
+    }
+  }
   // How customers buy it: all three together (package.md decision 7). An older package without them may stay as it is.
   if (item.billing || item.portalUploads !== undefined || item.paymentOptions?.length) {
     if (!item.billing) errors.billing = "Choose how this package is billed.";
@@ -174,6 +214,9 @@ function check(item: Item, offer: OfferForm | null, now: number, extra: Errors =
     if (!whole(m.maxTenureMonths, 1, 12)) errors.monthlyLength = "From 1 to 12 months.";
     else if (m.billingOptions.some(option => CYCLE_MONTHS[option.billingCycle] > m.maxTenureMonths)) errors.monthlyLength = "Must not be shorter than a ticked billing cycle.";
     if (item.portalUploads && m.uploadsPerMonth !== null && m.uploadsPerMonth !== undefined && !whole(m.uploadsPerMonth, 1, 31)) errors.monthlyUploads = "From 1 to 31 updates a month, or unlimited.";
+    if (item.portalUploads && (item.paymentDueDays ?? 0) > 0 && m.graceUploadRule === "limited" && !whole(m.graceUploadLimit, 1, 100)) errors.graceUploadLimit = "From 1 to 100 uploads.";
+    if (m.preDueReminderDays !== undefined && !whole(m.preDueReminderDays, 0, 30)) errors.preDueReminderDays = "From 0 to 30 days.";
+    if ((item.paymentDueDays ?? 0) > 0 && m.graceReminderDays !== undefined && !whole(m.graceReminderDays, 0, 365)) errors.graceReminderDays = "From 0 to 365 days.";
   }
   const design = packageDesignSchema.safeParse(item.design);
   if (!design.success) for (const issue of design.error.issues) errors[`design.${String(issue.path[0])}`] ??= issue.message;
@@ -185,15 +228,6 @@ function check(item: Item, offer: OfferForm | null, now: number, extra: Errors =
     let end = NaN;
     try { end = Date.parse(indiaInputToUtc(offer.endsAt, true)); } catch { /* reported below */ }
     if (!Number.isFinite(end) || (offer.status === "published" && end <= now)) errors.endsAt = "Choose a date and time in the future.";
-    if (!offer.payMode) errors.payMode = "Choose how the project is paid.";
-    if (offer.payMode === "advance" && (!(Number(offer.advanceValue) > 0) || (offer.advanceType === "percentage" && Number(offer.advanceValue) > 100))) errors.advanceValue = offer.advanceType === "percentage" ? "Enter a percentage from 0.01 to 100." : "Enter a minimum advance above ₹0.";
-    if (offer.payMode === "advance" && item.billing === "monthly") errors.payMode = "Advance token payment is only for one-time project packages.";
-    if (offer.payMode === "advance" && offer.advanceType === "fixed" && Number(offer.advanceValue) > Number(offer.offerPrice)) errors.advanceValue = "Cannot exceed the offer price.";
-    if (offer.payMode === "limited_uploads" && !(Number.isInteger(Number(offer.uploadAllowance)) && Number(offer.uploadAllowance) >= 1)) errors.uploadAllowance = "Allow at least 1 upload.";
-    if (offer.payMode && offer.payMode !== "current") {
-      const due = Number(offer.dueDays);
-      if (offer.dueDays === "" || !Number.isInteger(due) || due < 0 || due > 365) errors.dueDays = "Between 0 and 365 days.";
-    }
     for (const key of ["reserveWindowHours", "reservationHoldHours"] as const) {
       const value = hours(offer[key]);
       if (value !== undefined && !(Number.isInteger(value) && value >= 1 && value <= 720)) errors[key] = "Between 1 and 720 hours.";
@@ -384,6 +418,9 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
       return next;
     });
   }
+  function setPaymentRule(patch: Partial<OneTimePaymentRule>) {
+    setItem(current => current ? { ...current, paymentRule: { ...blankPaymentRule, ...(current.paymentRule ?? {}), ...patch } } : current);
+  }
   // One-time is sold with payment options; monthly with its billing cycles and length (package.md decision 7).
   function chooseBilling(billing: SalesPackage["billing"]) {
     setError("");
@@ -391,9 +428,12 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
     setItem(current => {
       if (!current) return current;
       const services = current.services ?? (savedRow || readPriceMode() === "manual" ? undefined : []);
+      const rule = current.paymentRule ?? { ...blankPaymentRule };
       const next: Item = { ...current, billing, services, ...(billing === "monthly"
-        ? { paymentOptions: undefined, monthly: current.monthly ?? { ...blankMonthly }, offerExtraPrice: 0 }
-        : { paymentOptions: current.paymentOptions?.length ? current.paymentOptions : ["full"], monthly: undefined }) };
+        ? { paymentOptions: undefined, monthly: current.monthly ?? { ...blankMonthly }, offerExtraPrice: 0,
+            paymentRule: rule.balanceDueBasis === "progress" ? { ...rule, balanceDueBasis: "days" } : rule }
+        : { paymentOptions: current.paymentOptions?.length ? current.paymentOptions : ["full"], monthly: undefined, paymentDueDays: 0, graceEndAction: undefined,
+            paymentRule: rule, inactivityDeactivateDays: current.inactivityDeactivateDays ?? 0, inactivityCondition: current.inactivityCondition ?? "incomplete" }) };
       return services === undefined ? withTypedCategory(next) : next;
     });
   }
@@ -883,7 +923,26 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   const packageTerms = [...new Set([...(includeUniversal ? universalTerms : []), ...lines(item.terms), ...(auto?.terms ?? [])])];
   const percent = showOffer ? offerDiscountPercent(view) : 0;
   const leftMs = running ? Date.parse(savedOffer!.endsAt) - (now ?? 0) : 0;
-  const payMode = offerForm?.payMode ?? "";
+  const rule = item.paymentRule ?? blankPaymentRule;
+  const isMonthly = item.billing === "monthly";
+  const paymentRuleFields = <>
+    <div className="admin-field"><span>{isMonthly ? "1st cycle / Demo payment rule" : "Payment rule"}</span><CapsuleSelect ariaLabel="Payment rule" value={rule.mode} onChange={value => setPaymentRule({ mode: value as OneTimePaymentMode })} options={[{ value: "current", label: isMonthly ? "Standard (pay to start)" : "Keep current system rules" }, { value: "advance", label: isMonthly ? "Advance / Token (1st cycle demo)" : "Advance payment" }, { value: "limited_uploads", label: "Limited uploads before payment" }, { value: "pay_later", label: "Pay later (uploads stay available)" }]} /><small>{isMonthly ? "Applies only to the 1st billing cycle (after that, regular monthly + grace rules apply)." : "Controls how a customer pays for and starts this one-time package."}</small></div>
+    {rule.mode !== "current" && <div className={s.dep}>
+      <div className="form-columns">
+        {rule.mode === "advance" && <>
+          <div className="admin-field"><span>Minimum advance type *</span><CapsuleSelect ariaLabel="Minimum advance type" value={rule.advanceType ?? "fixed"} onChange={value => setPaymentRule({ advanceType: value as "fixed" | "percentage" })} options={[{ value: "fixed", label: "Fixed amount (₹)" }, { value: "percentage", label: "Percentage (%)" }]} /></div>
+          <label className={`admin-field ${bad("advanceValue") ?? ""}`}><span>Minimum advance *</span><NumberInput aria-label="Minimum advance" min={0.01} max={(rule.advanceType ?? "fixed") === "percentage" ? 100 : 10000000} step="0.01" value={rule.advanceValue ?? Number.NaN} onValueChange={n => setPaymentRule({ advanceValue: n })} onEmpty={() => setPaymentRule({ advanceValue: undefined })} /><small>The customer may pay this amount or more to start.</small>{err("advanceValue")}</label>
+          {!isMonthly && <>
+            <div className="admin-field"><span>Balance due based on *</span><CapsuleSelect ariaLabel="Balance due based on" value={rule.balanceDueBasis ?? "days"} onChange={value => setPaymentRule({ balanceDueBasis: value as "days" | "progress" })} options={[{ value: "days", label: "Days (from project creation)" }, { value: "progress", label: "Project progress (%)" }]} /></div>
+            {(rule.balanceDueBasis ?? "days") === "progress" && <label className={`admin-field ${bad("balanceDueProgress") ?? ""}`}><span>Due at progress (%) *</span><NumberInput aria-label="Due at progress (%)" min={1} max={100} value={rule.balanceDueProgress ?? 50} onValueChange={n => setPaymentRule({ balanceDueProgress: n })} onEmpty={() => setPaymentRule({ balanceDueProgress: undefined })} /><small>Due timer starts once project reaches this progress %.</small>{err("balanceDueProgress")}</label>}
+          </>}
+        </>}
+        {rule.mode === "limited_uploads" && <label className={`admin-field ${bad("uploadAllowance") ?? ""}`}><span>Uploads allowed before payment *</span><NumberInput aria-label="Pre-payment upload allowance" min={1} max={10000} value={rule.uploadAllowance ?? 1} onValueChange={n => setPaymentRule({ uploadAllowance: n })} onEmpty={() => setPaymentRule({ uploadAllowance: undefined })} />{err("uploadAllowance")}</label>}
+        <label className={`admin-field ${bad("dueDays") ?? ""}`}><span>{rule.mode === "advance" ? (!isMonthly && (rule.balanceDueBasis ?? "days") === "progress" ? "Due after reaching progress (days) *" : "Balance due after (days) *") : "Payment due after (days) *"}</span><NumberInput aria-label="Payment due days" min={0} max={365} value={rule.dueDays ?? 7} onValueChange={n => setPaymentRule({ dueDays: n })} onEmpty={() => setPaymentRule({ dueDays: undefined })} /><small>{rule.mode === "advance" && !isMonthly && (rule.balanceDueBasis ?? "days") === "progress" ? "Days after reaching the progress % above (0 = due immediately)." : isMonthly ? "Days from 1st cycle start to pay the remaining 1st cycle bill." : "From project creation."}</small>{err("dueDays")}</label>
+      </div>
+      <p className={s.note}>Payment reminders run automatically from the Automated Message System based on this due date.</p>
+    </div>}
+  </>;
 
   return <>
     <button className="admin-action" disabled={busy} onClick={() => choose(null)}>← All packages</button>
@@ -904,10 +963,19 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
           </div>
           <fieldset className={s.pages}><legend>How customers buy this package</legend>
             {!item.billing && item.portalUploads === undefined && !item.paymentOptions?.length && <p><span className={s.warn}>Older settings</span> This package works as before. Choose these options to turn on its customize page.</p>}
-            {item.billing !== "monthly" ? <div className={`${s.choices} ${s.paymentChoices}`} role="group" aria-label="Ways to pay"><span>Ways to pay *</span>
-              {PACKAGE_PAYMENT_OPTIONS.map(option => <label key={option.value}><input type="checkbox" checked={!!item.paymentOptions?.includes(option.value)} onChange={e => update("paymentOptions", PACKAGE_PAYMENT_OPTIONS.map(row => row.value).filter(value => value === option.value ? e.target.checked : !!item.paymentOptions?.includes(value)))} /> {option.label}</label>)}
-              {err("paymentOptions")}</div> : monthly && <>
-              <p className={s.note}>A monthly package runs as a plan in the client portal: a bill every billing period, at the price bought for the whole length. The client can stop it any time; it ends after the period paid for.</p>
+            {item.billing !== "monthly" ? <>
+              <div className={`${s.choices} ${s.paymentChoices}`} role="group" aria-label="Ways to pay"><span>Ways to pay *</span>
+                {PACKAGE_PAYMENT_OPTIONS.map(option => <label key={option.value}><input type="checkbox" checked={!!item.paymentOptions?.includes(option.value)} onChange={e => update("paymentOptions", PACKAGE_PAYMENT_OPTIONS.map(row => row.value).filter(value => value === option.value ? e.target.checked : !!item.paymentOptions?.includes(value)))} /> {option.label}</label>)}
+                {err("paymentOptions")}</div>
+              {paymentRuleFields}
+              <div className={s.twoFields}>
+                <label className={`admin-field ${bad("inactivityDeactivateDays") ?? ""}`}><span>Auto-deactivate inactive paid project (days)</span><NumberInput aria-label="Auto-deactivate inactive paid project days" min={0} max={365} value={item.inactivityDeactivateDays ?? 0} onValueChange={n => update("inactivityDeactivateDays", n)} onEmpty={() => update("inactivityDeactivateDays", 0)} /><small>0 = off. Applies only to new paid projects under 100% progress.</small>{err("inactivityDeactivateDays")}</label>
+                {(item.inactivityDeactivateDays ?? 0) > 0 && (
+                  <div className="admin-field"><span>Deactivate when</span><CapsuleSelect ariaLabel="Deactivate when" value={item.inactivityCondition ?? "incomplete"} onChange={value => update("inactivityCondition", value as InactivityCondition)} options={[{ value: "upload_pending", label: "Client upload pending" }, { value: "incomplete", label: "Project incomplete (< 100%)" }]} /><small>Soft-locks uploads and fires Project Deactivated trigger.</small></div>
+                )}
+              </div>
+            </> : monthly && <>
+              <p className={s.note}>A monthly package runs as a plan in the client portal: its billing cycle starts when the client makes the first payment (not when created). The client can stop it any time; it ends after the period paid for.</p>
               {item.portalUploads && <div className={s.twoFields}>
                 <div className={`admin-field ${bad("monthlyUploads") ?? ""}`}><span>Updates a month *</span><CapsuleSelect ariaLabel="Updates a month" value={monthly.uploadsPerMonth !== null && monthly.uploadsPerMonth !== undefined ? "limited" : "unlimited"} onChange={value => setMonthly({ uploadsPerMonth: value === "limited" ? (Number.isInteger(monthly.uploadsPerMonth) && monthly.uploadsPerMonth! > 0 ? monthly.uploadsPerMonth : 4) : null })} options={[{ value: "unlimited", label: "Unlimited" }, { value: "limited", label: "Limited" }]} />{err("monthlyUploads")}</div>
                 {monthly.uploadsPerMonth !== null && monthly.uploadsPerMonth !== undefined && <label className="admin-field"><span>Number of updates a month</span><NumberInput aria-label="Number of updates a month" min={1} max={31} value={monthly.uploadsPerMonth} onValueChange={n => setMonthly({ uploadsPerMonth: n })} onEmpty={() => setMonthly({ uploadsPerMonth: Number.NaN })} /><small>Opens again every month.</small></label>}
@@ -919,11 +987,17 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
                 </label>; })}
                 {err("monthlyCycles")}</div>
               <label className={`admin-field ${bad("monthlyLength") ?? ""}`}><span>Longest length (months) *</span><NumberInput aria-label="Longest length in months" min={1} max={12} value={monthly.maxTenureMonths} onValueChange={n => setMonthly({ maxTenureMonths: n })} onEmpty={() => setMonthly({ maxTenureMonths: Number.NaN })} /><small>The client buys 1 to 12 months; to continue after that, they buy it again.</small>{err("monthlyLength")}</label>
+              {paymentRuleFields}
+              <label className={`admin-field ${bad("paymentDueDays") ?? ""}`}><span>Renewal grace days</span><NumberInput aria-label="Renewal grace days" min={0} max={365} value={item.paymentDueDays ?? 0} onValueChange={n => update("paymentDueDays", n)} onEmpty={() => update("paymentDueDays", 0)} /><small>Due date = billing cycle date. Plan stays active for this many grace days, then auto-pauses (0 = pause immediately).</small>{err("paymentDueDays")}</label>
+              {item.portalUploads && (item.paymentDueDays ?? 0) > 0 && <div className={s.twoFields}>
+                <div className="admin-field"><span>Uploads during grace period</span><CapsuleSelect ariaLabel="Uploads during grace period" value={monthly.graceUploadRule ?? "same"} onChange={value => setMonthly({ graceUploadRule: value as GraceUploadRule })} options={[{ value: "same", label: "Same as monthly limit" }, { value: "limited", label: "Limited uploads during grace" }, { value: "blocked", label: "Pause uploads during grace (view only)" }]} /><small>Controls client uploads while renewal is in grace.</small></div>
+                {monthly.graceUploadRule === "limited" && <label className={`admin-field ${bad("graceUploadLimit") ?? ""}`}><span>Max uploads in grace period *</span><NumberInput aria-label="Max uploads in grace period" min={1} max={100} value={monthly.graceUploadLimit ?? 1} onValueChange={n => setMonthly({ graceUploadLimit: n })} onEmpty={() => setMonthly({ graceUploadLimit: Number.NaN })} />{err("graceUploadLimit")}</label>}
+              </div>}
+              <div className={s.twoFields}>
+                <label className={`admin-field ${bad("preDueReminderDays") ?? ""}`}><span>Pre-due reminder starts (days before billing date)</span><NumberInput aria-label="Pre-due reminder days" min={0} max={30} value={monthly.preDueReminderDays ?? 5} onValueChange={n => setMonthly({ preDueReminderDays: n })} onEmpty={() => setMonthly({ preDueReminderDays: 0 })} /><small>0 = off. Automated Message System starts pre-due reminders from here.</small>{err("preDueReminderDays")}</label>
+                {(item.paymentDueDays ?? 0) > 0 && <label className={`admin-field ${bad("graceReminderDays") ?? ""}`}><span>Grace reminder starts (days after due date)</span><NumberInput aria-label="Grace reminder days" min={0} max={365} value={monthly.graceReminderDays ?? 1} onValueChange={n => setMonthly({ graceReminderDays: n })} onEmpty={() => setMonthly({ graceReminderDays: 0 })} /><small>Triggers grace-period reminders before grace ends.</small>{err("graceReminderDays")}</label>}
+              </div>
             </>}
-            <label className={`admin-field ${bad("paymentDueDays") ?? ""}`}><span>Unpaid grace days</span><NumberInput aria-label="Unpaid grace days" min={0} max={365} value={item.paymentDueDays ?? 0} onValueChange={n => update("paymentDueDays", n)} onEmpty={() => update("paymentDueDays", 0)} /><small>{item.billing === "monthly" ? "Due date = billing cycle date. Plan stays active for this many grace days, then auto-pauses (0 = pause immediately)." : "Days after due date before unpaid grace ends (0 = no auto-cancel). Reminders run from Automated Message System."}</small>{err("paymentDueDays")}</label>
-            {item.billing !== "monthly" && (item.paymentDueDays ?? 0) > 0 && (
-              <div className="admin-field"><span>After grace ends</span><CapsuleSelect ariaLabel="After grace ends" value={item.graceEndAction ?? "keep_open"} onChange={value => update("graceEndAction", value as "keep_open" | "auto_cancel")} options={[{ value: "keep_open", label: "Keep open (reminders only)" }, { value: "auto_cancel", label: "Auto-cancel / expire (₹0 paid only)" }]} /><small>Advance or partial-paid orders are never auto-cancelled.</small></div>
-            )}
           <div className={s.pricingHeader}>
           <h3 className={s.pricingTitle}>Price &amp; project scope</h3>
           {item.billing && (
@@ -997,15 +1071,6 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
               <label className={`admin-field ${bad("offerPrice") ?? ""}`}><span>Offer price (₹{item.billing === "monthly" ? ` ${priceUnit(item)}` : ""}) *</span><input aria-label="Offer price (₹)" type="number" min={0} max={10000000} step="0.01" value={offerForm.offerPrice} onChange={e => offerField("offerPrice", e.target.value)} /><small>{percent ? `Shown as ${percent}% OFF the main price.` : "Must be below the normal price."}</small>{err("offerPrice")}</label>
               <label className={`admin-field ${bad("endsAt") ?? ""}`}><span>Expires at (India time / IST) *</span><input aria-label="Expires at (India time / IST)" type="datetime-local" value={offerForm.endsAt} onChange={e => offerField("endsAt", e.target.value)} /><small>One fixed deadline. Starts the countdown.</small>{err("endsAt")}</label>
             </div>
-            <div className={`admin-field ${bad("payMode") ?? ""}`}><span>Payment rule *</span><CapsuleSelect ariaLabel="Payment rule" value={payMode} onChange={value => offerField("payMode", value as PayMode)} options={[{ value: "", label: "Choose a payment rule", disabled: true }, { value: "current", label: "Keep current system rules" }, { value: "advance", label: "Advance payment" }, { value: "limited_uploads", label: "Limited uploads before payment" }, { value: "pay_later", label: "Pay later (uploads stay available)" }]} /><small>Frozen onto each project started with this offer.</small>{err("payMode")}</div>
-            {payMode && payMode !== "current" && <div className={s.dep}>
-              <div className="form-columns">
-                {payMode === "advance" && <><div className="admin-field"><span>Minimum advance type *</span><CapsuleSelect ariaLabel="Minimum advance type" value={offerForm.advanceType} onChange={value => offerField("advanceType", value as OfferForm["advanceType"])} options={[{ value: "fixed", label: "Fixed amount (₹)" }, { value: "percentage", label: "Percentage" }]} /></div><label className={`admin-field ${bad("advanceValue") ?? ""}`}><span>Minimum advance *</span><input aria-label="Minimum advance" type="number" min={0.01} max={offerForm.advanceType === "percentage" ? 100 : 10000000} step="0.01" value={offerForm.advanceValue} onChange={e => offerField("advanceValue", e.target.value)} /><small>The customer may pay this amount or more to start the project.</small>{err("advanceValue")}</label></>}
-                {payMode === "limited_uploads" && <label className={`admin-field ${bad("uploadAllowance") ?? ""}`}><span>Uploads allowed before payment *</span><input aria-label="Pre-payment upload allowance" type="number" min={1} max={10000} value={offerForm.uploadAllowance} onChange={e => offerField("uploadAllowance", e.target.value)} />{err("uploadAllowance")}</label>}
-                <label className={`admin-field ${bad("dueDays") ?? ""}`}><span>Payment due after (days) *</span><input aria-label="Payment due days" type="number" min={0} max={365} value={offerForm.dueDays} onChange={e => offerField("dueDays", e.target.value)} /><small>From project creation.</small>{err("dueDays")}</label>
-              </div>
-              <p className={s.note}>Payment reminders run automatically from the Automated Message System based on this due date.</p>
-            </div>}
             <fieldset className={s.pages}><legend>Reservation (optional)</legend>
             <p className={s.note}>When customers may hold the offer price before it ends. Leave empty for the usual times.</p>
             <div className="form-columns">
