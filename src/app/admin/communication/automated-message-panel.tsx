@@ -210,6 +210,7 @@ type TrailForm = {
   scope: PackageScopeMode | "";
   selectedPackages: string[];
   overrideUniversal: boolean;
+  conditionPolicy?: "package_default" | "force_trail";
   instant: InstantBlockState;
   reminders: Reminder[];
   stages: TrailStage[];
@@ -367,6 +368,7 @@ const emptyForm = (): TrailForm => ({
   scope: "",
   selectedPackages: [],
   overrideUniversal: true,
+  conditionPolicy: "package_default",
   instant: blankInstant("client"),
   reminders: [],
   stages: [],
@@ -633,6 +635,7 @@ function normalizeTrail(raw: unknown): TrailForm {
     scope: t.scope === "monthly" || t.scope === "onetime" || t.scope === "include" || t.scope === "exclude" ? t.scope : "all",
     selectedPackages: Array.isArray(t.selectedPackages) ? t.selectedPackages.filter((s): s is string => typeof s === "string" && Boolean(s)) : [],
     overrideUniversal: t.overrideUniversal !== false,
+    conditionPolicy: t.conditionPolicy === "force_trail" ? "force_trail" : "package_default",
     instant: normalizeInstant(t.instant),
     reminders,
     stages,
@@ -1296,6 +1299,7 @@ function formSnapshotKey(f: TrailForm): string {
     scope: f.scope,
     selectedPackages: f.selectedPackages,
     overrideUniversal: f.overrideUniversal !== false,
+    conditionPolicy: f.conditionPolicy === "force_trail" ? "force_trail" : "package_default",
     instant: f.instant,
     reminders: f.reminders,
     stages: f.stages,
@@ -4909,6 +4913,26 @@ function FormDialog({
                 )}
               </div>
 
+              <div className={s.stackField}>
+                <label className={s.stackLabel}>Package rules vs Trail conditions</label>
+                <CapsuleSelect
+                  className={s.select}
+                  ariaLabel="Package rules vs Trail conditions"
+                  value={form.conditionPolicy === "force_trail" ? "force_trail" : "package_default"}
+                  showSelectedTick
+                  onChange={value => set({ conditionPolicy: value === "force_trail" ? "force_trail" : "package_default" })}
+                  options={[
+                    { value: "package_default", label: "Use Package Default Conditions (Recommended)" },
+                    { value: "force_trail", label: "Force Trail Conditions (override package rules)" },
+                  ]}
+                />
+                <span className={s.stackHint}>
+                  {form.conditionPolicy === "force_trail"
+                    ? "Trail conditions and lifecycle actions (countdown, pause, expire) override the package's default due/grace rules."
+                    : "Package's own due/grace/after-grace rules remain active; this trail only sends reminders & messages."}
+                </span>
+              </div>
+
               {(form.scope === "include" || form.scope === "exclude") && (
                 <SearchableMultiSelect
                   ariaLabel="Pick packages"
@@ -6136,6 +6160,9 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
                     {hasScope && scopeLabel && <span className={s.badge}>{scopeLabel}</span>}
                     {hasScope && (trail.scope === "monthly" || trail.scope === "onetime" || trail.scope === "include") && (
                       <span className={s.badge}>{trail.overrideUniversal !== false ? "Replaces universal" : "Runs with universal"}</span>
+                    )}
+                    {hasScope && (
+                      <span className={s.badge}>{trail.conditionPolicy === "force_trail" ? "Force trail" : "Package default"}</span>
                     )}
                     {(trail.control === "review" || trail.adminActionControl === "review" || trail.userActionControl === "review") && <span className={s.reviewBadge}>Review</span>}
                     <span className={s.liveTag} data-live={isOn}>
