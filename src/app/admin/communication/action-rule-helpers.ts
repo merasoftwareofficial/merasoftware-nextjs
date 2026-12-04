@@ -113,6 +113,7 @@ export type SystemActionControlOption = {
 export type SystemActionControlDef = {
   key: string;
   label: string;
+  description?: string;
   type: "number" | "select" | "boolean" | "text";
   defaultVal: number | string | boolean;
   min?: number;

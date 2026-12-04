@@ -318,6 +318,12 @@ function mergeMultiConditions(prev: string[], nextRaw: string[]): string[] {
   return specific.length ? specific : ["any"];
 }
 
+const InfoTip = ({ text }: { text: string }) => (
+  <span title={text} aria-label={text} style={{ opacity: 0.72, cursor: "help", marginLeft: 4 }}>
+    ⓘ
+  </span>
+);
+
 let nextId = 1;
 const newReminder = (defaultStops: string[] = [], triggerKey?: string): Reminder => {
   const timing = defaultReminderTiming(triggerKey);
@@ -346,7 +352,7 @@ const newReminder = (defaultStops: string[] = [], triggerKey?: string): Reminder
     stopOn: [...defaultStops],
     onTimeout: {
       enabled: false,
-      afterDays: isDueAnchored ? 0 : 5,
+      afterDays: 0,
       condition: isPaymentDue ? "unpaid" : "not_stopped",
       conditionValue: 50,
       actions: [],
@@ -2200,7 +2206,10 @@ function ConditionsField({
     <div className={`${s.field} ${s.fieldFull}`}>
       {onChangePolicy && (
         <div className={s.stackField} style={{ marginBottom: showCustom ? "8px" : "0" }}>
-          <label className={s.stackLabel}>Condition mode</label>
+          <label className={s.stackLabel}>
+            Which rules should decide if this sends?
+            <InfoTip text="Choose whether the package's built-in payment/grace rules decide, or your own custom conditions below." />
+          </label>
           <CapsuleSelect
             className={s.select}
             ariaLabel="Condition mode"
@@ -2208,15 +2217,20 @@ function ConditionsField({
             showSelectedTick
             onChange={value => onChangePolicy(value === "force_trail" ? "force_trail" : "package_default")}
             options={[
-              { value: "package_default", label: "Use Package Default (no manual conditions needed)" },
-              { value: "force_trail", label: "Force Custom Conditions" },
+              { value: "package_default", label: "Use Package Rules (automatic — based on package payment/grace settings)" },
+              { value: "force_trail", label: "Use My Custom Conditions below (ignore package rules)" },
             ]}
           />
         </div>
       )}
       {showCustom && visibleConditions.length > 1 && (
         <>
-          <label className={s.labelRow}><span>Send only if</span></label>
+          <label className={s.labelRow}>
+            <span>
+              Send only if
+              <InfoTip text="Message will only send if ALL selected conditions are true at that moment." />
+            </span>
+          </label>
           <SearchableMultiSelect
         tone="condition"
         ariaLabel="Send only if conditions"
@@ -2319,7 +2333,10 @@ function InstantAutoMsgBlock({
     <div className={s.stageSection} data-outline-section={`${stagePrefix}-instant`}>
       <div className={s.blockHead}>
         <div className={s.blockTitle}>
-          <span className={s.sectionTitle}>Instant Auto Message</span>
+          <span className={s.sectionTitle}>
+            Instant Auto Message
+            <InfoTip text="Sends immediately once when the trigger happens (if conditions match). Turn Off if you only want delayed follow-up reminders." />
+          </span>
         </div>
         <div className={s.inlineGroup}>
           <CapsuleSelect
@@ -2714,7 +2731,10 @@ function ActionControlField({
           checked={value !== undefined ? Boolean(value) : Boolean(ctrl.defaultVal)}
           onChange={e => onChange(e.target.checked)}
         />
-        <span>{ctrl.label}</span>
+        <span>
+          {ctrl.label}
+          {ctrl.description && <InfoTip text={ctrl.description} />}
+        </span>
       </label>
     );
   }
@@ -2817,34 +2837,56 @@ function SystemActionsEditor({
               </button>
             </div>
             {def?.description && <span className={s.stackHint}>{def.description}</span>}
-            {def && def.controls.length > 0 && (
-              <div className={s.actionControlsGrid}>
-                {def.controls.map(ctrl => (
-                  <ActionControlField
-                    key={ctrl.key}
-                    ctrl={ctrl}
-                    value={item.config[ctrl.key]}
-                    onChange={val => updateActionConfig(idx, ctrl.key, val)}
-                  />
-                ))}
-              </div>
-            )}
+            {def && def.controls.length > 0 && (() => {
+              const mainCtrls = def.controls.filter(c => c.type !== "boolean");
+              const boolCtrls = def.controls.filter(c => c.type === "boolean");
+              return (
+                <>
+                  {mainCtrls.length > 0 && (
+                    <div className={s.actionControlsGrid}>
+                      {mainCtrls.map(ctrl => (
+                        <ActionControlField
+                          key={ctrl.key}
+                          ctrl={ctrl}
+                          value={item.config[ctrl.key]}
+                          onChange={val => updateActionConfig(idx, ctrl.key, val)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                  {boolCtrls.length > 0 && (
+                    <div className={s.actionChecksGrid}>
+                      {boolCtrls.map(ctrl => (
+                        <ActionControlField
+                          key={ctrl.key}
+                          ctrl={ctrl}
+                          value={item.config[ctrl.key]}
+                          onChange={val => updateActionConfig(idx, ctrl.key, val)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         );
       })}
       {pickable.length > 0 && actions.length < 5 && (
-        <CapsuleSelect
-          className={s.select}
-          ariaLabel="Add system action"
-          value=""
-          placeholder={actions.length > 0 ? "+ Add another action (Select One)" : emptyLabel}
-          showSelectedTick
-          onChange={addAction}
-          options={[
-            { value: "", label: actions.length > 0 ? "+ Add another action (Select One)" : emptyLabel },
-            ...groupedPickable.flatMap(([group, items]) => items.map(a => ({ value: a.key, label: `${group} · ${a.label}` }))),
-          ]}
-        />
+        <div className={actions.length > 0 ? s.actionAddWrap : undefined}>
+          <CapsuleSelect
+            className={s.select}
+            ariaLabel="Add system action"
+            value=""
+            placeholder={actions.length > 0 ? "+ Add another action (Select One)" : emptyLabel}
+            showSelectedTick
+            onChange={addAction}
+            options={[
+              { value: "", label: actions.length > 0 ? "+ Add another action (Select One)" : emptyLabel },
+              ...groupedPickable.flatMap(([group, items]) => items.map(a => ({ value: a.key, label: `${group} · ${a.label}` }))),
+            ]}
+          />
+        </div>
       )}
     </div>
   );
@@ -2927,7 +2969,7 @@ function ReminderCard({
       : safeBaseDate === "deadline_date"
         ? "project deadline"
         : "due date";
-  const timeoutCfg: TimeoutConfig = reminder.onTimeout || defaultTimeoutConfig(isDueAnchored ? 0 : (reminder.repeatForDays || 5));
+  const timeoutCfg: TimeoutConfig = reminder.onTimeout || defaultTimeoutConfig(0);
   const setTimeoutCfg = (patch: Partial<TimeoutConfig>) => set({ onTimeout: { ...timeoutCfg, ...patch } });
   const hasStageContinueAction = timeoutCfg.actions.some(a => a.key === "stage.continue");
   const timeoutStages = (currentStages || []).filter(st => st.source === "previous_timeout" && st.id !== stageId);
@@ -3055,7 +3097,12 @@ function ReminderCard({
         </div>
 
         <div className={s.field}>
-          <label className={s.labelRow}><span>Count days from</span></label>
+          <label className={s.labelRow}>
+            <span>
+              Count days from
+              <InfoTip text="Sets Day 0 for counting follow-up days (e.g. Trigger date, Due date, or Expiry date). Disabled if this trigger only has one date option." />
+            </span>
+          </label>
           <CapsuleSelect
             className={s.select}
             ariaLabel="Count days from"
@@ -3129,7 +3176,10 @@ function ReminderCard({
         <div className={`${s.stackField} ${s.fieldFull}`}>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
             <div className={s.stackField} style={{ flex: "1 1 200px", minWidth: 0 }}>
-              <label className={s.stackLabel}>Repeat mode</label>
+              <label className={s.stackLabel}>
+                Repeat mode
+                <InfoTip text="Repeats your LAST follow-up message after all scheduled steps above finish." />
+              </label>
               <CapsuleSelect
                 className={s.select}
                 ariaLabel="Repeat mode"
@@ -3143,7 +3193,7 @@ function ReminderCard({
                   });
                 }}
                 options={[
-                  { value: "off", label: "Off — No repeat (run scheduled steps once)" },
+                  { value: "off", label: "Off — Send scheduled steps once (no repeat)" },
                   ...(isDueAnchored ? [{ value: "until_due", label: `Repeat until ${dueTargetLabel}` }] : []),
                   { value: "permanent", label: "Repeat daily until stopped" },
                   { value: "limited", label: "Repeat for fixed number of days" },
@@ -3235,7 +3285,10 @@ function ReminderCard({
                   </div>
                   {reminder.repeatPerDay > 1 && (
                     <div className={s.stackField} style={{ minWidth: 0 }}>
-                      <label className={s.stackLabel}>End time</label>
+                      <label className={s.stackLabel}>
+                        End time
+                        <InfoTip text="1x/day sends at Start time; 2x/day sends at both Start time and End time." />
+                      </label>
                       <input
                         type="time"
                         className={s.numInput}
@@ -3308,7 +3361,10 @@ function ReminderCard({
 
         {/* 4. Stop triggers (searchable multi-select SSOT) */}
         <div className={`${s.stackField} ${s.fieldFull}`} data-outline-section={`${stagePrefix}-stop`}>
-          <label className={s.stackLabel}>Stop when</label>
+          <label className={s.stackLabel}>
+            Stop when
+            <InfoTip text="As soon as any selected event happens, all future repeat/pending reminders and scheduled next-stage actions stop immediately." />
+          </label>
           <MultiTriggerSelect
             tone="stop"
             ariaLabel="Add stop trigger"
@@ -3371,37 +3427,68 @@ function ReminderCard({
               <input
                 type="checkbox"
                 checked={timeoutCfg.enabled}
-                onChange={e => {
-                  const enabled = e.target.checked;
-                  setTimeoutCfg({
-                    enabled,
-                    ...(enabled && !isDueAnchored && !timeoutCfg.afterDays && reminder.repeatMode === "limited" ? { afterDays: reminder.repeatForDays } : {}),
-                  });
-                }}
+                onChange={e => setTimeoutCfg({ enabled: e.target.checked })}
               />
-              <span>{isDueAnchored ? `On ${dueTargetLabel} — do this next` : "If still unpaid / not stopped after waiting — do this next"}</span>
+              <span>
+                {isDueAnchored
+                  ? `On ${dueTargetLabel} (if none of the "Stop when" events happen) — run this next`
+                  : 'If none of the "Stop when" events happen — run this next'}
+                <InfoTip text="Runs only if none of the 'Stop when' events you selected above happen within the waiting period." />
+              </span>
             </label>
-            {timeoutCfg.enabled && (
-              <div className={s.timeoutWaitRow}>
-                <span>{isDueAnchored ? `On ${dueTargetLabel} +` : "After"}</span>
-                <NumberInput
-                  className={s.numInput}
-                  min={0}
-                  max={365}
-                  aria-label="Wait days before system action"
-                  value={timeoutCfg.afterDays}
-                  emptyOnBlur="zero"
-                  onValueChange={n => setTimeoutCfg({ afterDays: Math.max(0, Math.min(365, n)) })}
-                />
-                <span>{isDueAnchored ? "extra days" : "days"}</span>
-              </div>
-            )}
           </div>
+          {timeoutCfg.enabled && (
+            <div className={s.timeoutWaitGrid}>
+              <CapsuleSelect
+                className={s.select}
+                ariaLabel="When to run next action"
+                value={timeoutCfg.afterDays === 0 ? "0" : timeoutCfg.afterDays === 1 ? "1" : "custom"}
+                showSelectedTick
+                onChange={v => {
+                  if (v === "0") setTimeoutCfg({ afterDays: 0 });
+                  else if (v === "1") setTimeoutCfg({ afterDays: 1 });
+                  else setTimeoutCfg({ afterDays: Math.max(2, timeoutCfg.afterDays || 2) });
+                }}
+                options={[
+                  { value: "0", label: isDueAnchored ? `On ${dueTargetLabel} (Immediately)` : "Immediately" },
+                  { value: "1", label: isDueAnchored ? `1 day after ${dueTargetLabel}` : "Next day (1 day)" },
+                  { value: "custom", label: "After custom days…" },
+                ]}
+              />
+              <div className={s.timeoutWaitRow}>
+                {timeoutCfg.afterDays > 1 && (
+                  <>
+                    <span>{isDueAnchored ? "+" : "After"}</span>
+                    <NumberInput
+                      className={s.numInput}
+                      min={1}
+                      max={365}
+                      aria-label="Wait days before system action"
+                      value={timeoutCfg.afterDays}
+                      emptyOnBlur="revert"
+                      onValueChange={n => setTimeoutCfg({ afterDays: Math.max(1, Math.min(365, n)) })}
+                    />
+                    <span>days</span>
+                  </>
+                )}
+                <InfoTip
+                  text={
+                    isDueAnchored
+                      ? `Counted from ${dueTargetLabel}. 'Immediately' runs on ${dueTargetLabel}; 'After 5 days' runs 5 days later.`
+                      : "This wait time starts AFTER your last follow-up reminder above finishes. Example: if your last reminder is on Day 46, 'Immediately' runs on Day 46, 'Next day' runs on Day 47, and 'After 5 days' runs on Day 51."
+                  }
+                />
+              </div>
+            </div>
+          )}
 
           {timeoutCfg.enabled && (
             <div className={s.stackField}>
               <div className={s.stackField}>
-                <label className={s.stackLabel}>Package rules vs Trail escalation</label>
+                <label className={s.stackLabel}>
+                  Who controls plan pause / expiry?
+                  <InfoTip text="'Follow Package Settings' obeys the package's own due/grace rules before pausing or expiring the plan. 'Follow This Trail Only' ignores package grace rules and runs your action below right on this trail's schedule." />
+                </label>
                 <CapsuleSelect
                   className={s.select}
                   ariaLabel="Timeout condition policy"
@@ -3409,13 +3496,13 @@ function ReminderCard({
                   showSelectedTick
                   onChange={value => setTimeoutCfg({ conditionPolicy: value === "force_trail" ? "force_trail" : "package_default" })}
                   options={[
-                    { value: "package_default", label: "Use Package Default (package due/grace rules apply)" },
-                    { value: "force_trail", label: "Force Trail Action (override package rules)" },
+                    { value: "package_default", label: "Follow Package Settings (use the package's own due/grace rules)" },
+                    { value: "force_trail", label: "Follow This Trail Only (override package rules & force this action)" },
                   ]}
                 />
               </div>
               {/* System Action (SSOT from backend, trigger-filtered) */}
-              <div className={s.stackField}>
+              <div className={`${s.stackField} ${s.actionSectionBlock}`}>
                 <label className={s.stackLabel}>Action to run next</label>
                 <SystemActionsEditor
                   actions={timeoutCfg.actions}
@@ -4934,7 +5021,10 @@ function FormDialog({
             <>
               <div className={s.grid2}>
                 <div className={s.stackField}>
-                  <label className={s.stackLabel}>Applies to</label>
+                  <label className={s.stackLabel}>
+                    Applies to
+                    <InfoTip text="Choose which packages/plans this trail runs on (All, Monthly only, One-time only, or specific packages)." />
+                  </label>
                   <CapsuleSelect
                     className={s.select}
                     ariaLabel="Package scope"
@@ -4950,7 +5040,10 @@ function FormDialog({
                 </div>
                 {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (
                   <div className={s.stackField}>
-                    <label className={s.stackLabel}>When a broader / universal trail also exists</label>
+                    <label className={s.stackLabel}>
+                      If an &quot;All packages&quot; trail already exists for this trigger
+                      <InfoTip text="Decide whether this specific trail replaces the broader 'All packages' trail or runs alongside it." />
+                    </label>
                     <CapsuleSelect
                       className={s.select}
                       ariaLabel="Universal trail override"
@@ -4958,8 +5051,8 @@ function FormDialog({
                       showSelectedTick
                       onChange={value => set({ overrideUniversal: value === "replace" })}
                       options={[
-                        { value: "replace", label: "Replace universal / broader trail (Recommended)" },
-                        { value: "both", label: "Run both (this trail + universal trail)" },
+                        { value: "replace", label: 'Run only this specific trail (skip the "All packages" trail)' },
+                        { value: "both", label: "Run both trails together" },
                       ]}
                     />
                   </div>
@@ -5064,12 +5157,18 @@ function FormDialog({
 
                   <div className={s.stageStartBox} data-outline-section={`st${st.id}-start`}>
                     <div className={s.stageStartHead}>
-                      <strong>On {sub.label} Start — System Action (Optional)</strong>
+                      <strong>
+                        On {sub.label} Start — System Action (Optional)
+                        <InfoTip text="Runs automatically when this sub-stage begins after the previous stage's wait time." />
+                      </strong>
                       <span className={s.stackHint}>Runs automatically the moment this sub-stage begins (e.g. Start Deactivation Countdown)</span>
                     </div>
                     {(st.onStartActions || []).length > 0 && (
                       <div className={s.stackField} style={{ marginBottom: "8px" }}>
-                        <label className={s.stackLabel}>Package rules vs Stage action</label>
+                        <label className={s.stackLabel}>
+                          Who controls plan pause / expiry?
+                          <InfoTip text="Choose whether the package's own due/grace rules decide, or this stage forces the action below." />
+                        </label>
                         <CapsuleSelect
                           className={s.select}
                           ariaLabel="Stage start condition policy"
@@ -5077,8 +5176,8 @@ function FormDialog({
                           showSelectedTick
                           onChange={value => updateStage(st.id, { onStartConditionPolicy: value === "force_trail" ? "force_trail" : "package_default" })}
                           options={[
-                            { value: "package_default", label: "Use Package Default (package due/grace rules apply)" },
-                            { value: "force_trail", label: "Force Stage Action (override package rules)" },
+                            { value: "package_default", label: "Follow Package Settings (use the package's own due/grace rules)" },
+                            { value: "force_trail", label: "Follow This Stage Only (override package rules & force this action)" },
                           ]}
                         />
                       </div>
@@ -5394,7 +5493,10 @@ function FormDialog({
         {form.stages.length < MAX_CHAIN_DEPTH && (
           <div className={s.continueBox} data-disabled={!primaryKey}>
             <div className={s.continueText}>
-              <strong>+ Continue trail</strong>
+              <strong>
+                + Continue trail
+                <InfoTip text="Starts a new stage when a 'Stop when' event happens (e.g., send a thank-you or next-step message after payment or completion)." />
+              </strong>
               <span>
                 {!primaryKey
                   ? "Choose a trigger point first to add follow-up stages"
