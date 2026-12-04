@@ -29,7 +29,6 @@ export default async function Page() {
           ) : (
             <>
               <header className={c.pkgHero}>
-                <p className={c.kicker}>PRICING &amp; PACKAGES</p>
                 <h1>{PLANS_PAGE_TITLE}</h1>
               </header>
               <section className={c.section}>

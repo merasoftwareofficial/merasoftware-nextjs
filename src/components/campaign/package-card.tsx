@@ -9,7 +9,7 @@ import s from "./campaign.module.css";
 const money = (value: number) => `₹${value.toLocaleString("en-IN")}`;
 const pad = (value: number) => String(value).padStart(2, "0");
 // The card shows this many inclusions, one line each; the rest are counted and listed on the package page.
-export const CARD_INCLUSIONS = 4;
+export const CARD_INCLUSIONS = 3;
 
 /**
  * A running offer on the card: the backend quote only carries a published offer that has not ended
@@ -50,19 +50,27 @@ export function PackageCard({ item, now, ended, startsEnabled = false }: { item:
     <h3 className={s.pkgName}><Link href={href}>{item.name}</Link></h3>
     <VisualText value={item.description} className={s.pkgDesc} />
     <div className={s.pkgPrice}>
-      <div className={s.pkgAmount}>{money(price)} <small>{priceUnit(item)}</small></div>
-      {offer
-        ? <p className={s.pkgWas}><del>{money(item.regularPrice)}</del>{discountedPrice < item.regularPrice && <> · <del>{money(discountedPrice)}</del></>} · <b>Save {money(item.regularPrice - price)}</b></p>
-        : discountedPrice < item.regularPrice && <p className={s.pkgWas}><del>{money(item.regularPrice)}</del> · <b>Save {money(item.regularPrice - discountedPrice)}</b></p>}
+      {(offer || discountedPrice < item.regularPrice) && (
+        <p className={s.pkgWas}>
+          <del>{money(item.regularPrice)}</del>
+          {offer && discountedPrice < item.regularPrice && <del className={s.pkgNormalPrice}>{money(discountedPrice)}</del>}
+        </p>
+      )}
+      <div className={s.pkgPriceRow}>
+        <div className={s.pkgAmount}>{money(price)} <small>{priceUnit(item)}</small></div>
+        {(offer || discountedPrice < item.regularPrice) && (
+          <span className={s.pkgSave}>Save {money(item.regularPrice - price)}</span>
+        )}
+      </div>
       {expired && <p className={s.pkgTimer}>Offer price <del>{money(expired.offerPrice)}</del> · ended {formatIndiaDate(expired.endsAt)}</p>}
       {offer && <p className={s.pkgTimer}>Offer ends in <b role="timer" aria-label="Time remaining">{timeLeft(offer.endsAt, now)}</b></p>}
     </div>
     <h4 className={s.pkgIncluded}>What&apos;s included</h4>
     <ul className={s.pkgList}>{item.inclusions.slice(0, CARD_INCLUSIONS).map((line, i) => <li key={i} title={line}>{line}</li>)}</ul>
     {more > 0 && <p className={s.pkgMore}>+ {more} more</p>}
-    <div className={s.pkgFoot}>
+    <div className={`${s.pkgFoot}${canBuy ? ` ${s.pkgFootSplit}` : ""}`}>
       <Link className={`${s.pkgButton}${canBuy ? ` ${s.pkgButtonQuiet}` : ""}`} href={href}>{offer ? "View offer details" : "View details"}</Link>
-      {canBuy && <Link className={s.pkgButton} href={packageCustomizePath(item.id)}>Buy this package →</Link>}
+      {canBuy && <Link className={s.pkgButton} href={packageCustomizePath(item.id)}>Buy now →</Link>}
     </div>
   </article>;
 }

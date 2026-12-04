@@ -29,11 +29,9 @@
 @media(max-width:540px){.page{padding:0 16px 120px}.top{min-height:80px;margin-bottom:34px;gap:12px}.logo{width:178px}.badge{font-size:13px;letter-spacing:.7px;padding:8px}.card{padding:22px}.grid{grid-template-columns:1fr}.stick{gap:12px}.stick p{max-width:140px;font-size:16px}.stick .button{font-size:16px;padding:14px 18px}.hero h1,.showcaseHero h1{letter-spacing:-1.4px}.hero p,.showcaseHero>p{font-size:16px}.tabs button{font-size:16px;padding:12px}.showcaseHero .pills{gap:6px}.pills span{font-size:16px;padding:8px 10px}}
 @media(prefers-reduced-motion:reduce){.progress div,.option{transition:none}}
 /* Package cards (package-card.tsx, staff-packages.tsx): centered compact hero, single-line filter/sort bar, modern cards. */
-.pkgHero{padding:32px 0 22px;max-width:680px;margin:0 auto;text-align:center}
-.pkgHero .kicker{display:inline-flex;align-items:center;gap:9px;margin:0;padding:6px 14px;border-radius:var(--r-pill,999px);background:var(--brand-ice);border:1px solid rgb(0 127 153 / .18);color:var(--brand-link);font-family:var(--font-mono);font-size:var(--pub-tag,13px);font-weight:600;letter-spacing:.1em;line-height:1.2}
-.pkgHero .kicker::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--brand-cyan);box-shadow:0 0 0 3px rgb(0 184 204 / .22)}
-.pkgHero h1{font-size:clamp(28px,3.6vw,44px);font-weight:800;line-height:1.08;letter-spacing:-.035em;margin:14px 0 10px;color:var(--brand-navy);text-wrap:balance}
-.pkgHero p:not(:first-child){color:var(--brand-muted);line-height:1.6;font-size:var(--pub-body,16px);margin:0 auto;max-width:560px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pkgHero{padding:28px 0 26px;width:100%;text-align:center}
+.pkgHero h1{font-size:clamp(28px,3.6vw,44px);font-weight:800;line-height:1.08;letter-spacing:-.035em;margin:0 0 10px;color:var(--brand-navy);text-wrap:balance}
+.pkgHero p{color:var(--brand-muted);line-height:1.55;font-size:var(--pub-body,16px);margin:0 auto;max-width:780px}
 .pkgTabs{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:0 0 18px}
 .pkgTab{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 8px;text-align:left;font:inherit;font-size:16px;font-weight:600;border:1px solid var(--brand-line);background:var(--brand-white);color:var(--brand-muted);border-radius:var(--r-pill,999px);padding:10px 18px;min-height:44px;cursor:pointer;transition:border-color .2s ease,background-color .2s ease,color .2s ease}
 .pkgTab[aria-pressed="true"]{background:var(--brand-navy);border-color:var(--brand-navy);color:var(--brand-white)}
@@ -44,30 +42,35 @@
 .pkgEnds{white-space:nowrap;font-weight:500;font-size:16px;color:#b8441d;font-variant-numeric:tabular-nums}
 .pkgTabOffer[aria-pressed="true"]{background:#ff794d;border-color:#ff794d;color:#172b34}.pkgTabOffer[aria-pressed="true"] .pkgEnds{color:#172b34}
 @keyframes pkgBlink{50%{opacity:.2}}
-.pkgGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;grid-auto-rows:1fr}
-.pkgCard{position:relative;display:flex;flex-direction:column;background:var(--brand-white);border:1px solid var(--brand-line);border-radius:var(--r-lg,24px);box-shadow:var(--shadow-sm);padding:28px;color:var(--brand-navy);min-width:0;font-size:16px;transition:border-color .24s ease,box-shadow .28s var(--ease-modern,ease),transform .28s var(--ease-modern,ease)}
+.pkgGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;grid-auto-rows:1fr}
+.pkgCard{position:relative;display:flex;flex-direction:column;background:var(--brand-white);border:1px solid var(--brand-line);border-radius:var(--r-lg,24px);box-shadow:var(--shadow-sm);padding:20px 22px;color:var(--brand-navy);min-width:0;font-size:16px;transition:border-color .24s ease,box-shadow .28s var(--ease-modern,ease),transform .28s var(--ease-modern,ease)}
 .pkgCard:hover{border-color:var(--brand-teal);box-shadow:var(--shadow-lg);transform:translateY(-4px)}
 .pkgCard:has(.pkgName a:focus-visible){outline:3px solid var(--brand-teal);outline-offset:3px}
 .pkgCard>p{margin:0}
 .pkgCategory{font-size:16px;color:var(--brand-muted)}
-.pkgName{font-size:24px;line-height:1.2;font-weight:700;letter-spacing:-.025em;margin:4px 0 8px;min-height:2.4em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pkgName{font-size:24px;line-height:1.18;font-weight:700;letter-spacing:-.025em;margin:0 0 4px;min-height:2.36em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pkgName a{color:inherit;text-decoration:none}
 .pkgName a:hover{text-decoration:underline;text-underline-offset:3px}
 .pkgName a:focus-visible{outline:3px solid var(--brand-teal);outline-offset:3px;border-radius:4px}
-.pkgCard>.pkgDesc{color:var(--brand-muted);line-height:1.55;font-size:16px;min-height:3.1em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.pkgPrice{margin-top:16px;padding-bottom:16px;border-bottom:1px solid var(--brand-surface);display:grid;gap:4px}.pkgPrice p{margin:0}
-.pkgAmount{font-size:34px;font-weight:800;color:var(--brand-teal);letter-spacing:-1px;font-variant-numeric:tabular-nums}.pkgAmount small{font-size:16px;color:var(--brand-muted);font-weight:400;letter-spacing:0}
-.pkgWas{font-size:16px;color:var(--brand-muted)}.pkgWas b{color:#0f7a4f;font-weight:600}
-.pkgTimer{margin-top:4px!important;font-size:16px;font-weight:650;color:#b8441d;font-variant-numeric:tabular-nums}.pkgTimer b{color:var(--brand-navy);font-weight:650;margin-left:4px}
-.pkgIncluded{font-family:var(--font-mono);font-size:var(--pub-tag,13px);letter-spacing:.08em;text-transform:uppercase;color:var(--brand-muted);font-weight:700;margin:18px 0 0}
-.pkgList{list-style:none;padding:0;margin:10px 0 0;font-size:16px;line-height:1.55;display:grid;gap:7px}
+.pkgCard>.pkgDesc{color:var(--brand-muted);line-height:1.4;font-size:16px;min-height:2.8em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pkgPrice{margin-top:10px;padding-bottom:10px;border-bottom:1px solid var(--brand-surface);display:grid;gap:4px}.pkgPrice p{margin:0}
+.pkgPriceRow{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.pkgAmount{font-size:34px;line-height:1.1;font-weight:800;color:var(--brand-teal);letter-spacing:-1px;font-variant-numeric:tabular-nums}.pkgAmount small{font-size:16px;color:var(--brand-muted);font-weight:400;letter-spacing:0}
+.pkgSave{font-size:16px;font-weight:700;color:#0f7a4f;white-space:nowrap}
+.pkgWas{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;font-size:16px;color:var(--brand-muted);font-variant-numeric:tabular-nums}.pkgWas del{color:var(--brand-muted);font-weight:500}
+.pkgWas .pkgNormalPrice{font-size:20px;font-weight:700;color:var(--brand-navy)}
+.pkgTimer{margin-top:2px!important;font-size:16px;font-weight:650;color:#b8441d;font-variant-numeric:tabular-nums}.pkgTimer b{font-size:17px;color:var(--brand-navy);font-weight:750;margin-left:4px}
+.pkgIncluded{font-family:var(--font-mono);font-size:var(--pub-tag,13px);letter-spacing:.08em;text-transform:uppercase;color:var(--brand-muted);font-weight:700;margin:10px 0 0}
+.pkgList{list-style:none;padding:0;margin:6px 0 0;font-size:16px;line-height:1.4;display:grid;gap:4px}
 .pkgList li{position:relative;padding-left:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pkgList li::before{content:"✓";position:absolute;left:0;top:0;color:var(--brand-teal);font-weight:800;font-size:14px}
-.pkgCard>.pkgMore{margin-top:10px;font-size:16px;font-weight:600;color:var(--brand-teal)}
-.pkgFoot{margin-top:auto;padding-top:20px;display:grid;gap:10px}
+.pkgCard>.pkgMore{margin-top:6px;font-size:16px;font-weight:600;color:var(--brand-teal)}
+.pkgFoot{margin-top:auto;padding-top:12px;display:grid;gap:8px}
+.pkgFootSplit{display:flex;flex-wrap:wrap;gap:8px}
+.pkgFootSplit .pkgButton{flex:1 1 130px}
 .pkgTerms{position:relative;z-index:2;justify-self:start;font:inherit;font-size:16px;font-weight:600;color:var(--brand-muted);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--brand-line);background:none;border:0;padding:6px 0;cursor:pointer}
 .pkgTerms:focus-visible{outline:3px solid var(--brand-teal);outline-offset:3px}
-.pkgButton{display:flex;width:100%;align-items:center;justify-content:center;background:var(--brand-navy);color:var(--brand-white);text-decoration:none;border-radius:var(--r-pill,999px);padding:13px 20px;font-weight:600;font-size:16px;min-height:48px;transition:background-color .2s ease,border-color .2s ease}
+.pkgButton{display:flex;width:100%;align-items:center;justify-content:center;background:var(--brand-navy);color:var(--brand-white);text-decoration:none;border-radius:var(--r-pill,999px);padding:10px 16px;font-weight:600;font-size:16px;min-height:44px;white-space:nowrap;transition:background-color .2s ease,border-color .2s ease}
 .pkgButton:hover{background:var(--brand-blue)}
 .pkgButtonQuiet{background:var(--brand-white);color:var(--brand-navy);border:1.5px solid var(--brand-line)}
 .pkgButtonQuiet:hover{background:var(--brand-paper);border-color:var(--brand-navy)}
@@ -76,7 +79,7 @@
 .pkgOffer{border:1.5px solid #ff794d;padding-top:0;background:linear-gradient(180deg,#fff2ec,var(--brand-white) 46%);box-shadow:0 0 0 4px rgb(255 121 77 / .1),0 16px 40px rgb(255 121 77 / .22);animation:pkgGlow 3s ease-in-out infinite}
 .pkgOffer:hover{border-color:#e85a2c}
 @keyframes pkgGlow{50%{box-shadow:0 0 0 6px rgb(255 121 77 / .16),0 20px 52px rgb(255 121 77 / .32)}}
-.pkgBand{margin:0 -28px 18px;padding:12px 28px;border-radius:22px 22px 0 0;background:linear-gradient(100deg,var(--brand-navy),var(--brand-blue));color:var(--brand-white);display:flex;justify-content:space-between;align-items:center;gap:12px}
+.pkgBand{margin:0 -22px 12px;padding:10px 22px;border-radius:22px 22px 0 0;background:linear-gradient(100deg,var(--brand-navy),var(--brand-blue));color:var(--brand-white);display:flex;justify-content:space-between;align-items:center;gap:12px}
 .pkgBand b{display:grid;font-size:16px;font-weight:650;line-height:1.3;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pkgBand small{font-size:14px;letter-spacing:1px;color:#ffb59a;font-weight:700;text-transform:uppercase}
 .pkgPercent{flex:none;font-size:16px;line-height:1;font-weight:750;background:#ff794d;color:#172b34;padding:8px 10px;border-radius:8px}
@@ -88,10 +91,12 @@
 .pkgEnded .pkgPercent{background:var(--brand-white);color:var(--brand-navy);text-transform:uppercase;letter-spacing:.5px}
 .pkgEnded .pkgTimer{color:var(--brand-muted);font-weight:600}.pkgEnded .pkgTimer del{color:var(--brand-navy)}
 /* Option 3: Segmented Pill Track (Apple/Linear style) + Header-consistent Capsule Sort Dropdown. */
-.pkgFilters{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 20px;margin:0 0 28px}
+.pkgFilters{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 14px;margin:0 0 26px}
 .pkgFilterRow{display:inline-flex;gap:4px;flex-wrap:wrap;align-items:center;padding:5px;background:var(--brand-surface);border:1px solid var(--brand-line);border-radius:var(--r-pill,999px)}
 .pkgFilterLabel{display:none}
 .pkgChip{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:15px;font-weight:600;border:1px solid transparent;background:transparent;color:var(--brand-muted);border-radius:var(--r-pill,999px);padding:6px 14px;min-height:38px;cursor:pointer;transition:border-color .2s ease,background-color .2s ease,color .2s ease,box-shadow .2s ease}
+.pkgOfferChip{background:var(--brand-white);border-color:#ffc7b2;color:var(--brand-navy)}.pkgOfferChip i{width:8px;height:8px;border-radius:50%;background:#ff794d;animation:pkgBlink 1.4s infinite}
+.pkgOfferChip[aria-pressed="true"]{background:#ff794d;border-color:#ff794d;color:#172b34}.pkgOfferChip[aria-pressed="true"] i{background:#172b34}.pkgOfferChip[aria-pressed="true"] .pkgCount{background:rgb(255 255 255 / .45);border-color:transparent;color:#172b34}
 .pkgChip:hover{color:var(--brand-navy);background:rgb(255 255 255 / .55)}
 .pkgChip[aria-pressed="true"]{background:var(--brand-white);border-color:var(--brand-line);color:var(--brand-navy);box-shadow:0 2px 6px rgb(0 36 61 / .08)}
 .pkgChip[aria-pressed="true"] .pkgCount{background:var(--brand-ice);border-color:transparent;color:var(--brand-link)}

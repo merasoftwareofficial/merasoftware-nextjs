@@ -65,7 +65,6 @@ export function PlansCatalogue({ catalogue }: { catalogue: PublicPlanCatalogue }
   return (
     <div className={c.staff}>
       <header className={c.pkgHero}>
-        <p className={c.kicker}>PRICING &amp; PACKAGES</p>
         <h1>{PLANS_PAGE_TITLE}</h1>
         <p>{PLANS_PAGE_INTRO}</p>
       </header>

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useServerTime } from "@/components/use-server-time";
 import { arrangePackages, categoryFilterChoices, DEFAULT_PACKAGE_LIST, publicEntry, typeFilterChoices, usableOptions, type PackageListOptions, type PackageSort } from "@/lib/package-list";
 import { type ProjectCategory, type QuotedPackage } from "@/lib/sales-packages";
-import { PackageCard, packageOfferRunning, timeLeft } from "./package-card";
+import { PackageCard, packageOfferRunning } from "./package-card";
 import { SortMenu } from "./sort-menu";
 import s from "./campaign.module.css";
 
@@ -42,19 +42,13 @@ export function StaffPackages({ title, intro, items, categories, startsEnabled =
   const types = typeFilterChoices(entries);
   const cats = categoryFilterChoices(entries, categories);
   const change = (patch: Partial<PackageListOptions>) => setChosen(current => ({ ...current, ...patch }));
-  // The offer that ends first, for the countdown on the tab.
-  const soonest = offers.map(entry => entry.item.quote.offer!.endsAt).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   return <div className={s.staff}>
-    {/* Compact heading, so the first row of packages shows without scrolling. */}
-    <header className={s.pkgHero}><p className={s.kicker}>PRICING &amp; PACKAGES</p><h1>{title}</h1>{intro && <p>{intro}</p>}</header>
+    <header className={s.pkgHero}><h1>{title}</h1>{intro && <p>{intro}</p>}</header>
     {!items.length && <p>No packages are available right now. Contact us for a quotation.</p>}
-    {offers.length > 0 && <div className={s.pkgTabs} role="group" aria-label="Show packages">
-      <button type="button" className={s.pkgTab} aria-pressed={!options.offersOnly} onClick={() => change({ offersOnly: false })}>All packages <span className={s.pkgCount}>{items.length}</span></button>
-      <button type="button" className={`${s.pkgTab} ${s.pkgTabOffer}`} aria-pressed={options.offersOnly} onClick={() => change({ offersOnly: true })}><i aria-hidden="true" />Offers running <span className={s.pkgCount}>{offers.length}</span><span className={s.pkgEnds}>· ends in {timeLeft(soonest, now)}</span></button>
-    </div>}
     {items.length > 0 && <div className={s.pkgFilters}>
       {types.length > 1 && <FilterRow label="Type" choices={[{ value: "all", label: "All", count: items.length }, ...types]} selected={options.type} onPick={value => change({ type: value as PackageListOptions["type"] })} />}
       {cats.length > 1 && <FilterRow label="Category" choices={[{ value: "all", label: "All", count: items.length }, ...cats]} selected={options.category} onPick={value => change({ category: value })} />}
+      {offers.length > 0 && <button type="button" className={`${s.pkgChip} ${s.pkgOfferChip}`} aria-pressed={options.offersOnly} onClick={() => change({ offersOnly: !options.offersOnly })}><i aria-hidden="true" />Offers <span className={s.pkgCount}>{offers.length}</span></button>}
       {items.length > 1 && <SortMenu options={SORTS} value={options.sort} onChange={sort => change({ sort })} />}
     </div>}
     {items.length > 0 && !shown.length && <div className={s.pkgFilterEmpty}><p>No packages match this filter.</p><button type="button" className={s.pkgChip} onClick={() => setChosen(DEFAULT_PACKAGE_LIST)}>Show all packages</button></div>}
