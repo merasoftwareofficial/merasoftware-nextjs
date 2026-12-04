@@ -133,7 +133,7 @@ export function PublicInteraction({ offer, terms, preview = false, reservation, 
         <div className={s.pitch}>
           <span className={s.local}><i /> {offer.eyebrow}</span>
           <h1>{offer.heading}{offer.headingHighlight && <><br /><em>{offer.headingHighlight}</em></>}</h1>
-          <VisualText value={mergeSupportingLineIntoDescription(offer.description, offer.supportingLine)} />
+          <VisualText className={s.description} value={mergeSupportingLineIntoDescription(offer.description, offer.supportingLine)} />
           <h2 className={s.benefitsHeading}>{offer.subheading}</h2>
           <ul className={s.benefits}>{offer.inclusions.map(item => <li key={item}>{item}</li>)}</ul>
         </div>
