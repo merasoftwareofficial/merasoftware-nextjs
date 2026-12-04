@@ -39,6 +39,7 @@ type InstantBlockState = {
   audience: InstantAudience;
   client: SingleMsg;
   admin: SingleMsg;
+  conditionPolicy?: "package_default" | "force_trail";
   condition?: string;
   conditionValue?: number;
   conditions?: string[];
@@ -57,6 +58,7 @@ type SystemActionItem = {
 
 type TimeoutConfig = {
   enabled: boolean;
+  conditionPolicy?: "package_default" | "force_trail";
   afterDays: number;
   condition: string;
   conditionValue: number;
@@ -82,6 +84,7 @@ type Reminder = {
   repeatWindowEnd?: string;
   repeatTimezone?: RepeatTimezoneMode;
   countDaysFrom: BaseDate;
+  conditionPolicy?: "package_default" | "force_trail";
   condition: string;
   conditionValue: number;
   conditions?: string[];
@@ -97,6 +100,7 @@ type TrailStage = {
   parentStageId?: number;
   triggers: string[];
   onStartActions?: SystemActionItem[];
+  onStartConditionPolicy?: "package_default" | "force_trail";
   instant: InstantBlockState;
   reminders?: Reminder[];
   reminder: Reminder | null;
@@ -404,6 +408,7 @@ function normalizeInstant(raw: Partial<InstantBlockState> | null | undefined): I
   const conditionValues = normalizeConditionValues(raw?.conditionValues, condStr, condVal);
   return {
     audience: aud === "client" || aud === "admin" || aud === "both" ? aud : "off",
+    conditionPolicy: raw?.conditionPolicy === "force_trail" ? "force_trail" : "package_default",
     client: normalizeMsg(raw?.client),
     admin: normalizeMsg(raw?.admin),
     condition: conditions[0] || "any",
@@ -430,6 +435,7 @@ function normalizeSteps(raw: unknown): MessageStep[] {
 
 const defaultTimeoutConfig = (fallbackDays = 5): TimeoutConfig => ({
   enabled: false,
+  conditionPolicy: "package_default",
   afterDays: fallbackDays,
   condition: "not_stopped",
   conditionValue: 50,
@@ -468,6 +474,7 @@ function normalizeTimeoutConfig(raw: unknown, fallbackDays = 5): TimeoutConfig {
     : null;
   return {
     enabled: Boolean(t.enabled),
+    conditionPolicy: t.conditionPolicy === "force_trail" ? "force_trail" : "package_default",
     afterDays,
     condition: typeof t.condition === "string" && t.condition.trim() ? t.condition.trim() : "not_stopped",
     conditionValue: condVal,
@@ -569,6 +576,7 @@ function normalizeReminder(raw: unknown, depth = 0): Reminder {
     repeatWindowEnd: normalizeTimeString(r.repeatWindowEnd),
     repeatTimezone: r.repeatTimezone === "client_local" ? "client_local" : "ist",
     countDaysFrom,
+    conditionPolicy: r.conditionPolicy === "force_trail" ? "force_trail" : "package_default",
     condition: conditions[0] || "any",
     conditionValue: conditionValues[conditions[0]] ?? condVal,
     conditions,
@@ -619,6 +627,7 @@ function normalizeTrail(raw: unknown): TrailForm {
         parentStageId: typeof st.parentStageId === "number" && Number.isFinite(st.parentStageId) ? st.parentStageId : 0,
         triggers: [...new Set(stageTriggers)],
         onStartActions: normalizeSystemActions(st.onStartActions),
+        onStartConditionPolicy: st.onStartConditionPolicy === "force_trail" ? "force_trail" : "package_default",
         instant: normalizeInstant(st.instant),
         reminders: stageRems,
         reminder: stageRems[0] || null,
@@ -1366,6 +1375,7 @@ function prepareTrailForSave(form: TrailForm, byKey: Map<string, WorkItem>, cata
       parentStageId: st.parentStageId ?? 0,
       triggers: effStageTriggers,
       onStartActions: cleanStartActions,
+      onStartConditionPolicy: st.onStartConditionPolicy === "force_trail" ? "force_trail" : "package_default",
       instant: stInstant,
       reminders: stReminders,
       reminder: stReminders[0] || null,
@@ -2160,12 +2170,16 @@ function ConditionsField({
   conditions,
   conditionValues,
   fallbackValue = 50,
+  conditionPolicy = "package_default",
+  onChangePolicy,
   onChange,
 }: {
   visibleConditions: { id: string; label: string; group: string; valueConfig?: { min: number; max: number; defaultVal: number } }[];
   conditions: string[];
   conditionValues: Record<string, number>;
   fallbackValue?: number;
+  conditionPolicy?: "package_default" | "force_trail";
+  onChangePolicy?: (next: "package_default" | "force_trail") => void;
   onChange: (next: {
     conditions: string[];
     condition: string;
@@ -2173,18 +2187,37 @@ function ConditionsField({
     conditionValue: number;
   }) => void;
 }) {
-  if (visibleConditions.length <= 1) return null;
+  if (visibleConditions.length <= 1 && !onChangePolicy) return null;
   const allowed = visibleConditions.map(c => c.id);
   const valid = conditions.filter(k => allowed.includes(k));
   const safeConditions = valid.length ? valid : ["any"];
   const numericDefs = safeConditions
     .map(k => visibleConditions.find(item => item.id === k))
     .filter((def): def is (typeof visibleConditions)[number] & { valueConfig: NonNullable<(typeof visibleConditions)[number]["valueConfig"]> } => Boolean(def?.valueConfig));
+  const showCustom = !onChangePolicy || conditionPolicy === "force_trail";
 
   return (
     <div className={`${s.field} ${s.fieldFull}`}>
-      <label className={s.labelRow}><span>Send only if</span></label>
-      <SearchableMultiSelect
+      {onChangePolicy && (
+        <div className={s.stackField} style={{ marginBottom: showCustom ? "8px" : "0" }}>
+          <label className={s.stackLabel}>Condition mode</label>
+          <CapsuleSelect
+            className={s.select}
+            ariaLabel="Condition mode"
+            value={conditionPolicy === "force_trail" ? "force_trail" : "package_default"}
+            showSelectedTick
+            onChange={value => onChangePolicy(value === "force_trail" ? "force_trail" : "package_default")}
+            options={[
+              { value: "package_default", label: "Use Package Default (no manual conditions needed)" },
+              { value: "force_trail", label: "Force Custom Conditions" },
+            ]}
+          />
+        </div>
+      )}
+      {showCustom && visibleConditions.length > 1 && (
+        <>
+          <label className={s.labelRow}><span>Send only if</span></label>
+          <SearchableMultiSelect
         tone="condition"
         ariaLabel="Send only if conditions"
         placeholder="Add condition (default: Always run)…"
@@ -2235,6 +2268,8 @@ function ConditionsField({
             );
           })}
         </div>
+      )}
+        </>
       )}
     </div>
   );
@@ -2374,6 +2409,8 @@ function InstantAutoMsgBlock({
                   conditions={conditions}
                   conditionValues={conditionValues}
                   fallbackValue={state.conditionValue ?? 50}
+                  conditionPolicy={state.conditionPolicy === "force_trail" ? "force_trail" : "package_default"}
+                  onChangePolicy={conditionPolicy => onChange({ ...state, conditionPolicy })}
                   onChange={next => onChange({ ...state, ...next })}
                 />
               </div>
@@ -3083,6 +3120,8 @@ function ReminderCard({
             conditions={safeConditions}
             conditionValues={conditionValues}
             fallbackValue={reminder.conditionValue}
+            conditionPolicy={reminder.conditionPolicy === "force_trail" ? "force_trail" : "package_default"}
+            onChangePolicy={conditionPolicy => set({ conditionPolicy })}
             onChange={next => set(next)}
           />
         </div>
@@ -3361,6 +3400,20 @@ function ReminderCard({
 
           {timeoutCfg.enabled && (
             <div className={s.stackField}>
+              <div className={s.stackField}>
+                <label className={s.stackLabel}>Package rules vs Trail escalation</label>
+                <CapsuleSelect
+                  className={s.select}
+                  ariaLabel="Timeout condition policy"
+                  value={timeoutCfg.conditionPolicy === "force_trail" ? "force_trail" : "package_default"}
+                  showSelectedTick
+                  onChange={value => setTimeoutCfg({ conditionPolicy: value === "force_trail" ? "force_trail" : "package_default" })}
+                  options={[
+                    { value: "package_default", label: "Use Package Default (package due/grace rules apply)" },
+                    { value: "force_trail", label: "Force Trail Action (override package rules)" },
+                  ]}
+                />
+              </div>
               {/* System Action (SSOT from backend, trigger-filtered) */}
               <div className={s.stackField}>
                 <label className={s.stackLabel}>Action to run next</label>
@@ -4913,26 +4966,6 @@ function FormDialog({
                 )}
               </div>
 
-              <div className={s.stackField}>
-                <label className={s.stackLabel}>Package rules vs Trail conditions</label>
-                <CapsuleSelect
-                  className={s.select}
-                  ariaLabel="Package rules vs Trail conditions"
-                  value={form.conditionPolicy === "force_trail" ? "force_trail" : "package_default"}
-                  showSelectedTick
-                  onChange={value => set({ conditionPolicy: value === "force_trail" ? "force_trail" : "package_default" })}
-                  options={[
-                    { value: "package_default", label: "Use Package Default Conditions (Recommended)" },
-                    { value: "force_trail", label: "Force Trail Conditions (override package rules)" },
-                  ]}
-                />
-                <span className={s.stackHint}>
-                  {form.conditionPolicy === "force_trail"
-                    ? "Trail conditions and lifecycle actions (countdown, pause, expire) override the package's default due/grace rules."
-                    : "Package's own due/grace/after-grace rules remain active; this trail only sends reminders & messages."}
-                </span>
-              </div>
-
               {(form.scope === "include" || form.scope === "exclude") && (
                 <SearchableMultiSelect
                   ariaLabel="Pick packages"
@@ -5034,6 +5067,22 @@ function FormDialog({
                       <strong>On {sub.label} Start — System Action (Optional)</strong>
                       <span className={s.stackHint}>Runs automatically the moment this sub-stage begins (e.g. Start Deactivation Countdown)</span>
                     </div>
+                    {(st.onStartActions || []).length > 0 && (
+                      <div className={s.stackField} style={{ marginBottom: "8px" }}>
+                        <label className={s.stackLabel}>Package rules vs Stage action</label>
+                        <CapsuleSelect
+                          className={s.select}
+                          ariaLabel="Stage start condition policy"
+                          value={st.onStartConditionPolicy === "force_trail" ? "force_trail" : "package_default"}
+                          showSelectedTick
+                          onChange={value => updateStage(st.id, { onStartConditionPolicy: value === "force_trail" ? "force_trail" : "package_default" })}
+                          options={[
+                            { value: "package_default", label: "Use Package Default (package due/grace rules apply)" },
+                            { value: "force_trail", label: "Force Stage Action (override package rules)" },
+                          ]}
+                        />
+                      </div>
+                    )}
                     <SystemActionsEditor
                       actions={st.onStartActions || []}
                       availableActions={subStartActionsAvail}
@@ -6160,9 +6209,6 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
                     {hasScope && scopeLabel && <span className={s.badge}>{scopeLabel}</span>}
                     {hasScope && (trail.scope === "monthly" || trail.scope === "onetime" || trail.scope === "include") && (
                       <span className={s.badge}>{trail.overrideUniversal !== false ? "Replaces universal" : "Runs with universal"}</span>
-                    )}
-                    {hasScope && (
-                      <span className={s.badge}>{trail.conditionPolicy === "force_trail" ? "Force trail" : "Package default"}</span>
                     )}
                     {(trail.control === "review" || trail.adminActionControl === "review" || trail.userActionControl === "review") && <span className={s.reviewBadge}>Review</span>}
                     <span className={s.liveTag} data-live={isOn}>

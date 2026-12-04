@@ -128,6 +128,7 @@ export function PackageBuilder({ item, terms, initial, signedIn, buyerBlocked = 
   // second purchase (its own key, confirmRepeat to the backend).
   const [asking, setAsking] = useState<ActivePackageProject | null>(null);
   const [confirmRepeat, setConfirmRepeat] = useState(false);
+  const [blockedNotice, setBlockedNotice] = useState(false);
   const { setBoughtProject } = start;
   const onPaid = useCallback((result: PurchaseResult) => {
     setPurchased(result); setPurchasedOpen(true); setConfirmRepeat(false);
@@ -152,7 +153,8 @@ export function PackageBuilder({ item, terms, initial, signedIn, buyerBlocked = 
     if (start.needsPhone && window.matchMedia("(max-width: 900px)").matches) sideRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function get() {
-    if (signedIn && start.boughtProject && !confirmRepeat) { setAsking(start.boughtProject); return; }
+    if (blocked) { setBlockedNotice(true); return; }
+    if (canBuy && start.boughtProject && !confirmRepeat) { setAsking(start.boughtProject); return; }
     proceed(confirmRepeat);
   }
   // "Yes, buy another one": the payment hook takes the new answer on the next render, then the purchase goes on.
@@ -160,9 +162,9 @@ export function PackageBuilder({ item, terms, initial, signedIn, buyerBlocked = 
   function buyAnother() { setAsking(null); repeatPending.current = true; setConfirmRepeat(true); }
   useEffect(() => { if (confirmRepeat && repeatPending.current) { repeatPending.current = false; proceed(true); } });
   // The phone bar has room for a short label only.
-  const mainButton = (short = false) => blocked ? null : (
+  const mainButton = (short = false) => (
     <button type="button" className={s.button} onClick={get} disabled={!ready || start.busy || pay.busy || !!purchased || (canBuy && !start.loaded) || (start.needsPhone && !start.phone.phone.trim())}>
-      {start.busyKind === "buy" || pay.busy ? <><InlineLoader />Processing…</> : canBuy ? (short ? "Pay now →" : ready && pay.split ? (pay.split.upi === 0 ? `Pay ${money(pay.split.wallet)} from wallet` : "Continue to UPI") : "Proceed to buy →") : short ? "Sign in →" : "Sign in to proceed →"}
+      {start.busyKind === "buy" || pay.busy ? <><InlineLoader />Processing…</> : signedIn ? (short ? "Pay now →" : ready && pay.split ? (pay.split.upi === 0 ? `Pay ${money(pay.split.wallet)} from wallet` : "Continue to UPI") : "Proceed to buy →") : short ? "Sign in →" : "Sign in to proceed →"}
     </button>
   );
   const price = quote && !loading ? (quote.monthly ? `${money(quote.monthly.cyclePrice)} / ${PERIOD_WORDS[quote.monthly.billingCycle]}` : money(quote.dueNow)) : "…";
@@ -245,11 +247,11 @@ export function PackageBuilder({ item, terms, initial, signedIn, buyerBlocked = 
           )}
           <QuoteBill item={item} quote={quote} loading={loading} error={error} />
           {!purchased && canBuy && ready && <WalletSplit pay={pay} />}
-          {buyerBlocked === "admin_or_staff" && (
-            <p className={s.note}>You are signed in as Admin/Staff. Please sign in or sign up with a normal customer or member account to buy this package.</p>
+          {blockedNotice && buyerBlocked === "admin_or_staff" && (
+            <p className={s.error} role="alert">You are signed in as Admin/Staff. Please sign in or sign up with a normal customer or member account to buy this package.</p>
           )}
-          {buyerBlocked === "switch_role" && (
-            <p className={s.note}>You are signed in under a staff role. Switch to your customer role in the portal to buy this package.</p>
+          {blockedNotice && buyerBlocked === "switch_role" && (
+            <p className={s.error} role="alert">You are signed in under a staff role. Switch to your customer role in the portal to buy this package.</p>
           )}
           {purchased ? (
             <div className={s.sent} role="status">

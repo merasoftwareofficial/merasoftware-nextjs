@@ -229,7 +229,15 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = n
   }, [quote, signature, request, quoteKey, needsPhone, phone]);
 
   const begin = useCallback(async () => {
-    if (!quote || blocked) return;
+    if (!quote) return;
+    if (blocked) {
+      setPayError(
+        buyerBlocked === "admin_or_staff"
+          ? "You are signed in as Admin/Staff. Please sign in or sign up with a normal customer or member account to buy this plan."
+          : "You are signed in under a staff role. Switch to your customer role in the portal to buy this plan."
+      );
+      return;
+    }
     setBusy(true);
     setPayError("");
     try {
@@ -248,7 +256,7 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = n
     }
     setBusy(false);
     await buy("");
-  }, [quote, blocked, buy]);
+  }, [quote, blocked, buyerBlocked, buy]);
 
   const payView = {
     info,
@@ -262,7 +270,7 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = n
     back: () => { setStep("review"); setPayError(""); },
   };
 
-  const mainButton = (short = false) => blocked ? null : signedIn ? (
+  const mainButton = (short = false) => signedIn ? (
     <button
       type="button"
       className={s.button}
@@ -358,12 +366,6 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = n
           ) : mainButton(false)}
         </>}
         {payError && <p className={s.error} role="alert">{payError}</p>}
-        {!purchased && buyerBlocked === "admin_or_staff" && (
-          <p className={s.note}>You are signed in as Admin/Staff. Please sign in or sign up with a normal customer or member account to buy this plan.</p>
-        )}
-        {!purchased && buyerBlocked === "switch_role" && (
-          <p className={s.note}>You are signed in under a staff role. Switch to your customer role in the portal to buy this plan.</p>
-        )}
         {!purchased && !signedIn && (
           <p className={s.note}>Sign in or create an account to buy this plan right here with your wallet or UPI.</p>
         )}
