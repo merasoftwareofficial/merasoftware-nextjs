@@ -3432,54 +3432,63 @@ function ReminderCard({
               <span>
                 {isDueAnchored
                   ? `On ${dueTargetLabel} (if none of the "Stop when" events happen) — run this next`
-                  : 'If none of the "Stop when" events happen — run this next'}
-                <InfoTip text="Runs only if none of the 'Stop when' events you selected above happen within the waiting period." />
+                  : 'After your last follow-up message (if none of the "Stop when" events happen) — run this next'}
+                <InfoTip text="Targets your last scheduled follow-up message above (not the repeat end date). Runs only if none of your 'Stop when' events happen." />
               </span>
             </label>
           </div>
           {timeoutCfg.enabled && (
-            <div className={s.timeoutWaitGrid}>
-              <CapsuleSelect
-                className={s.select}
-                ariaLabel="When to run next action"
-                value={timeoutCfg.afterDays === 0 ? "0" : timeoutCfg.afterDays === 1 ? "1" : "custom"}
-                showSelectedTick
-                onChange={v => {
-                  if (v === "0") setTimeoutCfg({ afterDays: 0 });
-                  else if (v === "1") setTimeoutCfg({ afterDays: 1 });
-                  else setTimeoutCfg({ afterDays: Math.max(2, timeoutCfg.afterDays || 2) });
-                }}
-                options={[
-                  { value: "0", label: isDueAnchored ? `On ${dueTargetLabel} (Immediately)` : "Immediately" },
-                  { value: "1", label: isDueAnchored ? `1 day after ${dueTargetLabel}` : "Next day (1 day)" },
-                  { value: "custom", label: "After custom days…" },
-                ]}
-              />
-              <div className={s.timeoutWaitRow}>
-                {timeoutCfg.afterDays > 1 && (
-                  <>
-                    <span>{isDueAnchored ? "+" : "After"}</span>
-                    <NumberInput
-                      className={s.numInput}
-                      min={1}
-                      max={365}
-                      aria-label="Wait days before system action"
-                      value={timeoutCfg.afterDays}
-                      emptyOnBlur="revert"
-                      onValueChange={n => setTimeoutCfg({ afterDays: Math.max(1, Math.min(365, n)) })}
-                    />
-                    <span>days</span>
-                  </>
-                )}
-                <InfoTip
-                  text={
-                    isDueAnchored
-                      ? `Counted from ${dueTargetLabel}. 'Immediately' runs on ${dueTargetLabel}; 'After 5 days' runs 5 days later.`
-                      : "This wait time starts AFTER your last follow-up reminder above finishes. Example: if your last reminder is on Day 46, 'Immediately' runs on Day 46, 'Next day' runs on Day 47, and 'After 5 days' runs on Day 51."
-                  }
+            <>
+              <div className={s.timeoutWaitGrid}>
+                <CapsuleSelect
+                  className={s.select}
+                  ariaLabel="When to run next action"
+                  value={timeoutCfg.afterDays === 0 ? "0" : timeoutCfg.afterDays === 1 ? "1" : "custom"}
+                  showSelectedTick
+                  onChange={v => {
+                    if (v === "0") setTimeoutCfg({ afterDays: 0 });
+                    else if (v === "1") setTimeoutCfg({ afterDays: 1 });
+                    else setTimeoutCfg({ afterDays: Math.max(2, timeoutCfg.afterDays || 2) });
+                  }}
+                  options={[
+                    { value: "0", label: isDueAnchored ? `On ${dueTargetLabel} (Immediately)` : "Immediately" },
+                    { value: "1", label: isDueAnchored ? `1 day after ${dueTargetLabel}` : "Next day (1 day)" },
+                    { value: "custom", label: "After custom days…" },
+                  ]}
                 />
+                <div className={s.timeoutWaitRow}>
+                  {timeoutCfg.afterDays > 1 && (
+                    <>
+                      <span>{isDueAnchored ? "+" : "After"}</span>
+                      <NumberInput
+                        className={s.numInput}
+                        min={1}
+                        max={365}
+                        aria-label="Wait days before system action"
+                        value={timeoutCfg.afterDays}
+                        emptyOnBlur="revert"
+                        onValueChange={n => setTimeoutCfg({ afterDays: Math.max(1, Math.min(365, n)) })}
+                      />
+                      <span>days</span>
+                    </>
+                  )}
+                  <InfoTip
+                    text={
+                      isDueAnchored
+                        ? `Counted from ${dueTargetLabel}. 'Immediately' runs on ${dueTargetLabel}; 'After 5 days' runs 5 days later.`
+                        : "Counted from your LAST follow-up message above (does not auto-add repeat days). Example: if your last message is Day 46 + 14-day repeat, choose 'After 14 days' to run on Day 60."
+                    }
+                  />
+                </div>
               </div>
-            </div>
+              <span className={s.stackHint}>
+                {isDueAnchored
+                  ? `Targets ${dueTargetLabel}.`
+                  : reminder.repeatMode === "limited"
+                    ? `Targets your last follow-up message above (does not auto-add your ${reminder.repeatForDays}-day repeat — set "After ${reminder.repeatForDays} days" to run after repeat finishes).`
+                    : "Targets your last follow-up message above."}
+              </span>
+            </>
           )}
 
           {timeoutCfg.enabled && (
