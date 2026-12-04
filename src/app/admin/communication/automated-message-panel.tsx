@@ -22,8 +22,8 @@ import {
   MAX_CHAIN_DEPTH, PACKAGE_SCOPES, PLACEHOLDERS,
   timingPositionLabel,
   type BaseDate, type Channel, type InstantAudience, type MessageMode,
-  type PackageScopeMode, type ReminderAudience, type RepeatMode,
-  type TimingPos, type Unit, type WorkFolder, type WorkItem,
+  type PackageScopeMode, type PackageStage, type ReminderAudience, type RepeatMode,
+  type TimingMode, type TimingPos, type Unit, type WorkFolder, type WorkItem,
 } from "./automated-message-options";
 
 /**
@@ -31,7 +31,7 @@ import {
  * Compact, zero-blink UI with searchable multi-select comboboxes & segmented controls.
  */
 
-type TimingSlot = { amount: number; unit: Unit; pos: TimingPos };
+type TimingSlot = { amount: number; unit: Unit; pos: TimingPos; packageStage?: PackageStage };
 type MessageStep = TimingSlot & { channel: Channel; subject: string; text: string };
 type TemplateItem = { id: string; name: string; channel: Channel; subject: string; text: string; isDefault: boolean };
 type SingleMsg = { channel: Channel; subject: string; text: string; templates: TemplateItem[] };
@@ -83,6 +83,7 @@ type Reminder = {
   repeatWindowStart?: string;
   repeatWindowEnd?: string;
   repeatTimezone?: RepeatTimezoneMode;
+  timingMode?: TimingMode;
   countDaysFrom: BaseDate;
   conditionPolicy?: "package_default" | "force_trail";
   condition: string;
@@ -432,6 +433,7 @@ function normalizeSteps(raw: unknown): MessageStep[] {
       amount: typeof st.amount === "number" && Number.isFinite(st.amount) ? Math.max(0, st.amount) : 3,
       unit: st.unit === "hours" ? "hours" : "days",
       pos: st.pos === "on" || st.pos === "after" ? st.pos : "before",
+      packageStage: st.packageStage === "pre_due" || st.packageStage === "on_due" || st.packageStage === "grace" ? st.packageStage : "on_due",
       channel: st.channel === "email" || st.channel === "both" ? st.channel : "whatsapp",
       subject: typeof st.subject === "string" ? st.subject : "",
       text: typeof st.text === "string" ? st.text : "",
@@ -557,7 +559,8 @@ function normalizeReminder(raw: unknown, depth = 0): Reminder {
     };
   }
   const safeForDays = typeof r.repeatForDays === "number" && Number.isFinite(r.repeatForDays) ? Math.max(1, r.repeatForDays) : 7;
-  const countDaysFrom: BaseDate = r.countDaysFrom === "trigger_date" || r.countDaysFrom === "grace_end_date" || r.countDaysFrom === "expiry_date" || r.countDaysFrom === "deadline_date" ? r.countDaysFrom : "due_date";
+  const countDaysFrom: BaseDate = r.countDaysFrom === "trigger_date" || r.countDaysFrom === "grace_end_date" || r.countDaysFrom === "expiry_date" || r.countDaysFrom === "deadline_date" || r.countDaysFrom === "deactivation_date" ? r.countDaysFrom : "due_date";
+  const timingMode: TimingMode = r.timingMode === "package" ? "package" : "manual";
   const repeatMode: RepeatMode = r.repeatMode === "permanent" || r.repeatMode === "limited"
     ? r.repeatMode
     : (r.repeatMode === "until_due" && countDaysFrom !== "trigger_date" ? "until_due" : "off");
@@ -581,6 +584,7 @@ function normalizeReminder(raw: unknown, depth = 0): Reminder {
     repeatWindowStart: normalizeTimeString(r.repeatWindowStart),
     repeatWindowEnd: normalizeTimeString(r.repeatWindowEnd),
     repeatTimezone: r.repeatTimezone === "client_local" ? "client_local" : "ist",
+    timingMode,
     countDaysFrom,
     conditionPolicy: r.conditionPolicy === "force_trail" ? "force_trail" : "package_default",
     condition: conditions[0] || "any",
@@ -1699,6 +1703,8 @@ function MessageEditor({
   title,
   step,
   showTiming,
+  timingMode = "manual",
+  packageStageOptions,
   baseDate = "due_date",
   canRemove,
   flat = false,
@@ -1712,6 +1718,8 @@ function MessageEditor({
   title: string;
   step: MessageStep;
   showTiming: boolean;
+  timingMode?: TimingMode;
+  packageStageOptions?: { id: PackageStage; label: string }[];
   baseDate?: BaseDate;
   canRemove?: boolean;
   flat?: boolean;
@@ -1757,40 +1765,55 @@ function MessageEditor({
       <div className={showTiming && !hideChannel ? s.timingChannelRow : s.stackField}>
         {showTiming && (
           <div className={s.stackField}>
-            <label className={s.stackLabel}>When to send</label>
-            <div className={effectivePos !== "on" ? s.timingFields : s.stackField}>
-              {effectivePos !== "on" && <>
-                <NumberInput
-                  className={s.numInput}
-                  min={0}
-                  max={step.unit === "hours" ? 720 : 365}
-                  aria-label={`${title} amount`}
-                  value={step.amount}
-                  emptyOnBlur="zero"
-                  onValueChange={n => onChange({ amount: Math.max(0, n) })}
-                />
-                <CapsuleSelect
-                  className={s.compactSelect}
-                  ariaLabel={`${title} unit`}
-                  value={step.unit}
-                  showSelectedTick
-                  onChange={value => onChange({ unit: value as Unit })}
-                  options={[{ value: "days", label: "days" }, { value: "hours", label: "hours" }]}
-                />
-              </>}
+            <label className={s.stackLabel}>{timingMode === "package" ? "Package stage" : "When to send"}</label>
+            {timingMode === "package" ? (
               <CapsuleSelect
                 className={s.select}
-                ariaLabel={`${title} position`}
-                value={effectivePos}
+                ariaLabel={`${title} package stage`}
+                value={step.packageStage || "on_due"}
                 showSelectedTick
-                onChange={value => onChange({ pos: value as TimingPos })}
-                options={[
-                  { value: "before", label: timingPositionLabel("before", baseDate) },
-                  { value: "on", label: timingPositionLabel("on", baseDate) },
-                  { value: "after", label: timingPositionLabel("after", baseDate) },
-                ]}
+                onChange={value => onChange({ packageStage: value as PackageStage })}
+                options={(packageStageOptions || [
+                  { id: "pre_due", label: "Pre-Due (Package pre-due reminder days)" },
+                  { id: "on_due", label: "On Due Date (Due day)" },
+                  { id: "grace", label: "During Grace (Package grace reminder days)" },
+                ]).map(opt => ({ value: opt.id, label: opt.label }))}
               />
-            </div>
+            ) : (
+              <div className={effectivePos !== "on" ? s.timingFields : s.stackField}>
+                {effectivePos !== "on" && <>
+                  <NumberInput
+                    className={s.numInput}
+                    min={0}
+                    max={step.unit === "hours" ? 720 : 365}
+                    aria-label={`${title} amount`}
+                    value={step.amount}
+                    emptyOnBlur="zero"
+                    onValueChange={n => onChange({ amount: Math.max(0, n) })}
+                  />
+                  <CapsuleSelect
+                    className={s.compactSelect}
+                    ariaLabel={`${title} unit`}
+                    value={step.unit}
+                    showSelectedTick
+                    onChange={value => onChange({ unit: value as Unit })}
+                    options={[{ value: "days", label: "days" }, { value: "hours", label: "hours" }]}
+                  />
+                </>}
+                <CapsuleSelect
+                  className={s.select}
+                  ariaLabel={`${title} position`}
+                  value={effectivePos}
+                  showSelectedTick
+                  onChange={value => onChange({ pos: value as TimingPos })}
+                  options={[
+                    { value: "before", label: timingPositionLabel("before", baseDate) },
+                    { value: "on", label: timingPositionLabel("on", baseDate) },
+                    { value: "after", label: timingPositionLabel("after", baseDate) },
+                  ]}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -2488,6 +2511,8 @@ function AudienceBlock({
   title,
   mode,
   steps,
+  timingMode = "manual",
+  packageStageOptions,
   baseDate,
   canCopyClient,
   hideHeaderTitle = false,
@@ -2501,6 +2526,8 @@ function AudienceBlock({
   title: string;
   mode: MessageMode;
   steps: MessageStep[];
+  timingMode?: TimingMode;
+  packageStageOptions?: { id: PackageStage; label: string }[];
   baseDate: BaseDate;
   canCopyClient?: boolean;
   hideHeaderTitle?: boolean;
@@ -2620,34 +2647,51 @@ function AudienceBlock({
           {steps.map((slot, idx) => (
             <div key={idx} className={s.timingRow}>
               <span className={s.timingNum}>#{idx + 1}</span>
-              {slot.pos !== "on" && <>
-                <NumberInput
-                  className={s.numInput}
-                  min={0}
-                  max={slot.unit === "hours" ? 720 : 365}
-                  value={slot.amount}
-                  emptyOnBlur="zero"
-                  onValueChange={n => onUpdateSteps(steps.map((st, i) => i === idx ? { ...st, amount: Math.max(0, n) } : st))}
-                />
+              {timingMode === "package" ? (
                 <CapsuleSelect
-                  className={s.compactSelect}
-                  ariaLabel="Timing unit"
-                  value={slot.unit}
-                  onChange={value => onUpdateSteps(steps.map((st, i) => i === idx ? { ...st, unit: value as Unit } : st))}
-                  options={[{ value: "days", label: "days" }, { value: "hours", label: "hours" }]}
+                  className={s.select}
+                  ariaLabel="Package stage"
+                  value={slot.packageStage || "on_due"}
+                  showSelectedTick
+                  onChange={value => onUpdateSteps(steps.map((st, i) => i === idx ? { ...st, packageStage: value as PackageStage } : st))}
+                  options={(packageStageOptions || [
+                    { id: "pre_due", label: "Pre-Due (Package pre-due reminder days)" },
+                    { id: "on_due", label: "On Due Date (Due day)" },
+                    { id: "grace", label: "During Grace (Package grace reminder days)" },
+                  ]).map(opt => ({ value: opt.id, label: opt.label }))}
                 />
-              </>}
-              <CapsuleSelect
-                className={s.compactSelect}
-                ariaLabel="Timing position"
-                value={slot.pos}
-                onChange={value => onUpdateSteps(steps.map((st, i) => i === idx ? { ...st, pos: value as TimingPos } : st))}
-                options={[
-                  { value: "before", label: timingPositionLabel("before", baseDate) },
-                  { value: "on", label: timingPositionLabel("on", baseDate) },
-                  { value: "after", label: timingPositionLabel("after", baseDate) },
-                ]}
-              />
+              ) : (
+                <>
+                  {slot.pos !== "on" && <>
+                    <NumberInput
+                      className={s.numInput}
+                      min={0}
+                      max={slot.unit === "hours" ? 720 : 365}
+                      value={slot.amount}
+                      emptyOnBlur="zero"
+                      onValueChange={n => onUpdateSteps(steps.map((st, i) => i === idx ? { ...st, amount: Math.max(0, n) } : st))}
+                    />
+                    <CapsuleSelect
+                      className={s.compactSelect}
+                      ariaLabel="Timing unit"
+                      value={slot.unit}
+                      onChange={value => onUpdateSteps(steps.map((st, i) => i === idx ? { ...st, unit: value as Unit } : st))}
+                      options={[{ value: "days", label: "days" }, { value: "hours", label: "hours" }]}
+                    />
+                  </>}
+                  <CapsuleSelect
+                    className={s.compactSelect}
+                    ariaLabel="Timing position"
+                    value={slot.pos}
+                    onChange={value => onUpdateSteps(steps.map((st, i) => i === idx ? { ...st, pos: value as TimingPos } : st))}
+                    options={[
+                      { value: "before", label: timingPositionLabel("before", baseDate) },
+                      { value: "on", label: timingPositionLabel("on", baseDate) },
+                      { value: "after", label: timingPositionLabel("after", baseDate) },
+                    ]}
+                  />
+                </>
+              )}
               {steps.length > 1 && (
                 <button type="button" className={s.miniDangerBtn} aria-label="Remove timing" onClick={() => onUpdateSteps(steps.filter((_, i) => i !== idx))}>Remove</button>
               )}
@@ -2688,6 +2732,8 @@ function AudienceBlock({
                 title={`Message #${idx + 1}`}
                 step={step}
                 showTiming={true}
+                timingMode={timingMode}
+                packageStageOptions={packageStageOptions}
                 baseDate={baseDate}
                 canRemove={steps.length > 1}
                 flat={true}
@@ -2903,6 +2949,7 @@ function ReminderCard({
   stageTriggersLabel,
   folders,
   byKey,
+  scope = "",
   catalogConditions = [],
   catalogActions = [],
   triggerBadges,
@@ -2923,6 +2970,7 @@ function ReminderCard({
   stageTriggersLabel: string;
   folders: WorkFolder[];
   byKey: Map<string, WorkItem>;
+  scope?: PackageScopeMode | "";
   catalogConditions?: ConditionCatalogItem[];
   catalogActions?: SystemActionCatalogItem[];
   triggerBadges?: Map<string, TriggerBadgeInfo>;
@@ -2942,8 +2990,8 @@ function ReminderCard({
     [effectiveWorks, catalogConditions],
   );
   const liveEscalationActions = useMemo(
-    () => getApplicableSystemActions(effectiveWorks, catalogActions, "escalation"),
-    [effectiveWorks, catalogActions],
+    () => getApplicableSystemActions(effectiveWorks, catalogActions, "escalation", scope),
+    [effectiveWorks, catalogActions, scope],
   );
   const allowedConds = liveReminderConds.map(c => c.key);
   const visibleConditions = liveReminderConds.map(c => ({ id: c.key, label: c.label, group: c.group || "Conditions", valueConfig: c.valueConfig }));
@@ -2955,20 +3003,31 @@ function ReminderCard({
   const conditionValues = normalizeConditionValues(reminder.conditionValues, reminder.condition, reminder.conditionValue);
 
   const visibleBaseDates = useMemo(
-    () => getApplicableBaseDates(effectiveWorks),
-    [effectiveWorks],
+    () => getApplicableBaseDates(effectiveWorks, scope),
+    [effectiveWorks, scope],
   );
   const safeBaseDate: BaseDate = visibleBaseDates.some(d => d.id === reminder.countDaysFrom)
     ? reminder.countDaysFrom
     : (visibleBaseDates[0]?.id || "trigger_date");
-  const isDueAnchored = safeBaseDate !== "trigger_date";
+  const canPackageTiming = effectiveWorks.some(w => Boolean(w?.supportsScope)) && visibleBaseDates.some(d => d.id !== "trigger_date");
+  const effectiveTimingMode: TimingMode = canPackageTiming && reminder.timingMode === "package" ? "package" : "manual";
+  const packageStageOptions: { id: PackageStage; label: string }[] = scope === "onetime"
+    ? [{ id: "on_due", label: "On Due Date (Due day)" }]
+    : [
+        { id: "pre_due", label: "Pre-Due (Package pre-due reminder days)" },
+        { id: "on_due", label: "On Due Date (Due day)" },
+        { id: "grace", label: "During Grace (Package grace reminder days)" },
+      ];
+  const isDueAnchored = effectiveTimingMode === "package" || safeBaseDate !== "trigger_date";
   const dueTargetLabel = safeBaseDate === "grace_end_date"
     ? "grace end date"
     : safeBaseDate === "expiry_date"
       ? "expiry date"
       : safeBaseDate === "deadline_date"
         ? "project deadline"
-        : "due date";
+        : safeBaseDate === "deactivation_date"
+          ? "auto-deactivation date"
+          : "due date";
   const timeoutCfg: TimeoutConfig = reminder.onTimeout || defaultTimeoutConfig(0);
   const setTimeoutCfg = (patch: Partial<TimeoutConfig>) => set({ onTimeout: { ...timeoutCfg, ...patch } });
   const hasStageContinueAction = timeoutCfg.actions.some(a => a.key === "stage.continue");
@@ -3001,15 +3060,17 @@ function ReminderCard({
     const targetWorks = targetKeys.map(k => byKey.get(k));
     const liveNext = getApplicableConditions(targetWorks, catalogConditions, "reminder");
     const nextAllowed = liveNext.map(c => c.key);
-    const nextBaseDates = getApplicableBaseDates(targetWorks);
+    const nextBaseDates = getApplicableBaseDates(targetWorks, scope);
     const preferredBase = nextBaseDates[0]?.id || "trigger_date";
     const nextBase: BaseDate = !nextBaseDates.some(d => d.id === reminder.countDaysFrom)
       ? preferredBase
       : (reminder.countDaysFrom === "trigger_date" && preferredBase !== "trigger_date" ? preferredBase : reminder.countDaysFrom);
     const nextConds = normalizeConditionsList(reminder.conditions, reminder.condition).filter(k => nextAllowed.includes(k));
     const safeNextConds = nextConds.length ? nextConds : ["any"];
+    const nextCanPkg = targetWorks.some(w => Boolean(w?.supportsScope)) && nextBaseDates.some(d => d.id !== "trigger_date");
     set({
       startTrigger: nextStart,
+      timingMode: nextCanPkg ? (reminder.timingMode || "manual") : "manual",
       countDaysFrom: nextBase,
       repeatMode: nextBase === "trigger_date" && reminder.repeatMode === "until_due" ? "off" : reminder.repeatMode,
       condition: safeNextConds[0] || "any",
@@ -3023,6 +3084,15 @@ function ReminderCard({
       set({
         countDaysFrom: nextBase,
         repeatMode: reminder.repeatMode === "until_due" ? "off" : reminder.repeatMode,
+      });
+      return;
+    }
+    if (nextBase === "deactivation_date") {
+      const onlyDefaultPaidStop = reminder.stopOn.length === 0 || (reminder.stopOn.length === 1 && reminder.stopOn[0] === "payment.received");
+      const inactivityStops = ["project.completed", "project.deactivated"].filter(k => byKey.has(k));
+      set({
+        countDaysFrom: nextBase,
+        ...(onlyDefaultPaidStop && inactivityStops.length ? { stopOn: inactivityStops } : {}),
       });
       return;
     }
@@ -3096,22 +3166,46 @@ function ReminderCard({
           />
         </div>
 
-        <div className={s.field}>
-          <label className={s.labelRow}>
-            <span>
-              Count days from
-              <InfoTip text="Sets Day 0 for counting follow-up days (e.g. Trigger date, Due date, or Expiry date). Disabled if this trigger only has one date option." />
-            </span>
-          </label>
-          <CapsuleSelect
-            className={s.select}
-            ariaLabel="Count days from"
-            disabled={visibleBaseDates.length <= 1}
-            value={safeBaseDate}
-            onChange={value => handleBaseDateChange(value as BaseDate)}
-            options={visibleBaseDates.map(item => ({ value: item.id, label: item.label }))}
-          />
-        </div>
+        {canPackageTiming && (
+          <div className={s.field}>
+            <label className={s.labelRow}>
+              <span>
+                Timing mode
+                <InfoTip text="Follow Package Timing reads reminder days from each package automatically; Custom Timing lets you enter exact days manually." />
+              </span>
+            </label>
+            <CapsuleSelect
+              className={s.select}
+              ariaLabel="Timing mode"
+              value={effectiveTimingMode}
+              showSelectedTick
+              onChange={value => set({ timingMode: value === "package" ? "package" : "manual" })}
+              options={[
+                { value: "package", label: "Follow Package Timing (Auto)" },
+                { value: "manual", label: "Custom Timing (Manual)" },
+              ]}
+            />
+          </div>
+        )}
+
+        {effectiveTimingMode !== "package" && (
+          <div className={s.field}>
+            <label className={s.labelRow}>
+              <span>
+                Count days from
+                <InfoTip text="Sets Day 0 for counting follow-up days (e.g. Trigger date, Due date, or Auto-Deactivation Date). Disabled if this trigger only has one date option." />
+              </span>
+            </label>
+            <CapsuleSelect
+              className={s.select}
+              ariaLabel="Count days from"
+              disabled={visibleBaseDates.length <= 1}
+              value={safeBaseDate}
+              onChange={value => handleBaseDateChange(value as BaseDate)}
+              options={visibleBaseDates.map(item => ({ value: item.id, label: item.label }))}
+            />
+          </div>
+        )}
       </div>
 
       {/* 2. Client messages first, then Admin / Team messages */}
@@ -3122,6 +3216,8 @@ function ReminderCard({
             title="Client messages"
             mode={reminder.clientMode}
             steps={reminder.clientSteps}
+            timingMode={effectiveTimingMode}
+            packageStageOptions={packageStageOptions}
             baseDate={safeBaseDate}
             boxPrefix={`${stagePrefix}-r${reminder.id}-client`}
             accordion={accordion}
@@ -3143,6 +3239,8 @@ function ReminderCard({
             title="Admin / Team messages"
             mode={reminder.adminMode}
             steps={reminder.adminSteps}
+            timingMode={effectiveTimingMode}
+            packageStageOptions={packageStageOptions}
             baseDate={safeBaseDate}
             canCopyClient={showClient}
             boxPrefix={`${stagePrefix}-r${reminder.id}-admin`}
@@ -3593,6 +3691,7 @@ function TrailStageBlock({
   reminders,
   folders,
   byKey,
+  scope = "",
   catalogConditions = [],
   catalogActions = [],
   triggerBadges,
@@ -3629,6 +3728,7 @@ function TrailStageBlock({
   reminders: Reminder[];
   folders: WorkFolder[];
   byKey: Map<string, WorkItem>;
+  scope?: PackageScopeMode | "";
   catalogConditions?: ConditionCatalogItem[];
   catalogActions?: SystemActionCatalogItem[];
   triggerBadges?: Map<string, TriggerBadgeInfo>;
@@ -3779,6 +3879,7 @@ function TrailStageBlock({
               stageTriggersLabel={stageTriggersLabel}
               folders={folders}
               byKey={byKey}
+              scope={scope}
               stageId={stageId}
               catalogConditions={catalogConditions}
               catalogActions={catalogActions}
@@ -5019,99 +5120,6 @@ function FormDialog({
           </section>
         ) : (
         <>
-        {/* Trail-wide Package Scope Strip (no box, no step number) */}
-        <div className={s.scopeStrip} data-outline-section="trigger">
-          {form.triggers.length > 0 && !hasPackageScope ? (
-            <div className={s.scopeStripMuted}>
-              <span className={s.scopeStripLabel}>Applies to:</span>
-              <span>All (Not applicable — selected trigger has no package)</span>
-            </div>
-          ) : (
-            <>
-              <div className={s.grid2}>
-                <div className={s.stackField}>
-                  <label className={s.stackLabel}>
-                    Applies to
-                    <InfoTip text="Choose which packages/plans this trail runs on (All, Monthly only, One-time only, or specific packages)." />
-                  </label>
-                  <CapsuleSelect
-                    className={s.select}
-                    ariaLabel="Package scope"
-                    value={form.scope}
-                    placeholder="Select One"
-                    showSelectedTick
-                    onChange={value => set({ scope: value as PackageScopeMode, selectedPackages: [] })}
-                    options={[
-                      ...(form.scope === "" ? [{ value: "" as const, label: "Select One", disabled: true }] : []),
-                      ...PACKAGE_SCOPES.map(item => ({ value: item.id, label: item.label })),
-                    ]}
-                  />
-                </div>
-                {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (
-                  <div className={s.stackField}>
-                    <label className={s.stackLabel}>
-                      If an &quot;All packages&quot; trail already exists for this trigger
-                      <InfoTip text="Decide whether this specific trail replaces the broader 'All packages' trail or runs alongside it." />
-                    </label>
-                    <CapsuleSelect
-                      className={s.select}
-                      ariaLabel="Universal trail override"
-                      value={form.overrideUniversal !== false ? "replace" : "both"}
-                      showSelectedTick
-                      onChange={value => set({ overrideUniversal: value === "replace" })}
-                      options={[
-                        { value: "replace", label: 'Run only this specific trail (skip the "All packages" trail)' },
-                        { value: "both", label: "Run both trails together" },
-                      ]}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {(form.scope === "include" || form.scope === "exclude") && (
-                <SearchableMultiSelect
-                  ariaLabel="Pick packages"
-                  placeholder={packages.length ? `Select packages to ${form.scope}…` : "No live packages loaded"}
-                  addPlaceholder="Add another package…"
-                  options={packageOptions}
-                  values={form.selectedPackages}
-                  onChange={selectedPackages => set({ selectedPackages })}
-                />
-              )}
-
-              {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (() => {
-                const prioOf = (sc: PackageScopeMode | "") => (sc === "include" ? 3 : (sc === "monthly" || sc === "onetime") ? 2 : 1);
-                const curPrio = prioOf(form.scope);
-                const curTrigs = new Set(allTrailTriggerKeys(form));
-                const broader = existingTrails.filter(t => {
-                  if (t._id && form._id && t._id === form._id) return false;
-                  if (t.enabled === false) return false;
-                  if (prioOf(t.scope) >= curPrio) return false;
-                  const tTrigs = allTrailTriggerKeys(t);
-                  return tTrigs.some(k => curTrigs.has(k) && byKey.get(k)?.supportsScope);
-                });
-                const broaderNames = broader.slice(0, 3).map(t => {
-                  const lbl = t.triggers.map(k => workLabel(k, byKey)).join(" + ");
-                  const sc = PACKAGE_SCOPES.find(p => p.id === t.scope)?.label || t.scope;
-                  return `${lbl} (${sc})`;
-                });
-                const moreCount = Math.max(0, broader.length - broaderNames.length);
-                return (
-                  <span className={s.stackHint}>
-                    {broader.length > 0
-                      ? (form.overrideUniversal !== false
-                        ? `Replaces ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""} for these packages.`
-                        : `Will run alongside ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""}.`)
-                      : (form.overrideUniversal !== false
-                        ? "Broader/universal trails on these packages will be skipped."
-                        : "Runs together with broader/universal trails.")}
-                  </span>
-                );
-              })()}
-            </>
-          )}
-        </div>
-
         {(() => {
           const { triggerStages, subStagesByRoot } = buildStageHierarchy(form.stages);
           const renderSubStages = (rootId: number) => {
@@ -5278,6 +5286,7 @@ function FormDialog({
                   reminders={form.reminders}
                   folders={folders}
                   byKey={byKey}
+                  scope={form.scope}
                   triggerBadges={triggerBadges}
                   stageId={0}
                   catalogConditions={catalogConditions}
@@ -5287,6 +5296,90 @@ function FormDialog({
                   currentStages={form.stages}
                   triggerExtras={(
                     <>
+                      {form.triggers.length > 0 && hasPackageScope && (
+                        <div className={s.scopeStrip} data-outline-section="trigger">
+                          <div className={s.grid2}>
+                            <div className={s.stackField}>
+                              <label className={s.stackLabel}>
+                                Applies to
+                                <InfoTip text="Choose which packages/plans this trail runs on (All, Monthly only, One-time only, or specific packages)." />
+                              </label>
+                              <CapsuleSelect
+                                className={s.select}
+                                ariaLabel="Package scope"
+                                value={form.scope}
+                                placeholder="Select One"
+                                showSelectedTick
+                                onChange={value => set({ scope: value as PackageScopeMode, selectedPackages: [] })}
+                                options={[
+                                  ...(form.scope === "" ? [{ value: "" as const, label: "Select One", disabled: true }] : []),
+                                  ...PACKAGE_SCOPES.map(item => ({ value: item.id, label: item.label })),
+                                ]}
+                              />
+                            </div>
+                            {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (
+                              <div className={s.stackField}>
+                                <label className={s.stackLabel}>
+                                  If an &quot;All packages&quot; trail already exists for this trigger
+                                  <InfoTip text="Decide whether this specific trail replaces the broader 'All packages' trail or runs alongside it." />
+                                </label>
+                                <CapsuleSelect
+                                  className={s.select}
+                                  ariaLabel="Universal trail override"
+                                  value={form.overrideUniversal !== false ? "replace" : "both"}
+                                  showSelectedTick
+                                  onChange={value => set({ overrideUniversal: value === "replace" })}
+                                  options={[
+                                    { value: "replace", label: 'Run only this specific trail (skip the "All packages" trail)' },
+                                    { value: "both", label: "Run both trails together" },
+                                  ]}
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          {(form.scope === "include" || form.scope === "exclude") && (
+                            <SearchableMultiSelect
+                              ariaLabel="Pick packages"
+                              placeholder={packages.length ? `Select packages to ${form.scope}…` : "No live packages loaded"}
+                              addPlaceholder="Add another package…"
+                              options={packageOptions}
+                              values={form.selectedPackages}
+                              onChange={selectedPackages => set({ selectedPackages })}
+                            />
+                          )}
+
+                          {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (() => {
+                            const prioOf = (sc: PackageScopeMode | "") => (sc === "include" ? 3 : (sc === "monthly" || sc === "onetime") ? 2 : 1);
+                            const curPrio = prioOf(form.scope);
+                            const curTrigs = new Set(allTrailTriggerKeys(form));
+                            const broader = existingTrails.filter(t => {
+                              if (t._id && form._id && t._id === form._id) return false;
+                              if (t.enabled === false) return false;
+                              if (prioOf(t.scope) >= curPrio) return false;
+                              const tTrigs = allTrailTriggerKeys(t);
+                              return tTrigs.some(k => curTrigs.has(k) && byKey.get(k)?.supportsScope);
+                            });
+                            const broaderNames = broader.slice(0, 3).map(t => {
+                              const lbl = t.triggers.map(k => workLabel(k, byKey)).join(" + ");
+                              const sc = PACKAGE_SCOPES.find(p => p.id === t.scope)?.label || t.scope;
+                              return `${lbl} (${sc})`;
+                            });
+                            const moreCount = Math.max(0, broader.length - broaderNames.length);
+                            return (
+                              <span className={s.stackHint}>
+                                {broader.length > 0
+                                  ? (form.overrideUniversal !== false
+                                    ? `Replaces ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""} for these packages.`
+                                    : `Will run alongside ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""}.`)
+                                  : (form.overrideUniversal !== false
+                                    ? "Broader/universal trails on these packages will be skipped."
+                                    : "Runs together with broader/universal trails.")}
+                              </span>
+                            );
+                          })()}
+                        </div>
+                      )}
                       {legacyData && (
                         <div className={s.legacyBanner} data-pulled={legacyPulled} role="status">
                           <div className={s.noticeText}>
@@ -5476,6 +5569,7 @@ function FormDialog({
                         reminders={stageRemindersOf(stage)}
                         folders={folders}
                         byKey={byKey}
+                        scope={form.scope}
                         catalogConditions={catalogConditions}
                         catalogActions={catalogActions}
                         triggerBadges={triggerBadges}

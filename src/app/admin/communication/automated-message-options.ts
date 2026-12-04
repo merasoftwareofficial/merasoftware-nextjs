@@ -14,7 +14,9 @@ import type {
 export type Unit = "days" | "hours";
 export type Channel = "whatsapp" | "email" | "both";
 export type TimingPos = "before" | "on" | "after";
-export type BaseDate = "trigger_date" | "due_date" | "grace_end_date" | "expiry_date" | "deadline_date";
+export type TimingMode = "manual" | "package";
+export type PackageStage = "pre_due" | "on_due" | "grace";
+export type BaseDate = "trigger_date" | "due_date" | "grace_end_date" | "expiry_date" | "deadline_date" | "deactivation_date";
 export type InstantAudience = "off" | "client" | "admin" | "both";
 export type ReminderAudience = "client" | "admin" | "both";
 export type MessageMode = "separate" | "universal";
@@ -58,7 +60,7 @@ function triggerToWork(t: TriggerGroup): WorkItem {
       ? t.conditions.map(c => c.key)
       : ["anytime"],
     baseDates: Array.isArray(t.baseDates) && t.baseDates.length
-      ? (t.baseDates.filter((d): d is BaseDate => ["trigger_date", "due_date", "grace_end_date", "expiry_date", "deadline_date"].includes(d)))
+      ? (t.baseDates.filter((d): d is BaseDate => ["trigger_date", "due_date", "grace_end_date", "expiry_date", "deadline_date", "deactivation_date"].includes(d)))
       : ["trigger_date"],
     systemActions: Array.isArray(t.systemActions) ? t.systemActions : null,
   };
@@ -76,6 +78,24 @@ export function buildWorkCatalog(data: ActionsData | null): {
   const raw: WorkItem[] = isLive ? data!.triggers!.map(triggerToWork) : [];
   const byKey = new Map<string, WorkItem>();
   for (const item of raw) byKey.set(item.key, item);
+  if (isLive && !byKey.has("installment.due")) {
+    const instItem: WorkItem = {
+      key: "installment.due",
+      label: "Balance / Installment Payment Due",
+      folder: "Payments & Invoices",
+      when: "When a project's balance installment due date starts (on Day 1 or at a progress % milestone).",
+      entityType: "order",
+      supportsScope: true,
+      supportsProgress: true,
+      supportsLimit: false,
+      defaultStopOn: ["payment.received", "order.upi_pending"],
+      conditions: ["anytime", "unpaid", "installment_due"],
+      baseDates: ["due_date", "deactivation_date", "trigger_date"],
+      systemActions: ["stage.continue", "reminders.stop_all", "lead.create", "lead.change_stage", "lead.add_note"],
+    };
+    raw.push(instItem);
+    byKey.set(instItem.key, instItem);
+  }
 
   const folderMap = new Map<string, WorkItem[]>();
   const preferredOrder = data?.folders?.length ? data.folders : [];
@@ -117,8 +137,16 @@ export function buildWorkCatalog(data: ActionsData | null): {
   };
 }
 
+const DEACTIVATION_DATE_TRIGGERS = new Set([
+  "project.created",
+  "payment.received",
+  "project.step_updated",
+  "installment.due",
+]);
+
 export function getApplicableBaseDates(
   workOrList: WorkItem | (WorkItem | undefined)[] | null | undefined,
+  scope?: PackageScopeMode | "",
 ): { id: BaseDate; label: string }[] {
   const list = Array.isArray(workOrList)
     ? workOrList.filter((w): w is WorkItem => Boolean(w))
@@ -130,6 +158,13 @@ export function getApplicableBaseDates(
     for (const d of w.baseDates || ["trigger_date"]) {
       if (!ordered.includes(d) && byId.has(d)) ordered.push(d);
     }
+    if (scope !== "monthly" && DEACTIVATION_DATE_TRIGGERS.has(w.key) && !ordered.includes("deactivation_date")) {
+      ordered.push("deactivation_date");
+    }
+  }
+  if (scope === "monthly") {
+    const idx = ordered.indexOf("deactivation_date");
+    if (idx >= 0) ordered.splice(idx, 1);
   }
   if (!ordered.includes("trigger_date")) ordered.push("trigger_date");
   return ordered.map(id => byId.get(id)!);
@@ -166,11 +201,18 @@ export function getApplicableConditions(
 }
 
 const PAYMENT_AUTO_PAUSE_TRIGGERS = new Set(["invoice.created", "order.upi_pending", "plan.payment_rejected"]);
+const MONTHLY_ONLY_SYSTEM_ACTIONS = new Set([
+  "plan.pause",
+  "plan.expire",
+  "plan.deactivation_countdown",
+  "plan.stop_renewal",
+]);
 
 export function getApplicableSystemActions(
   workOrList: WorkItem | (WorkItem | undefined)[] | null | undefined,
   catalogActions: SystemActionCatalogItem[],
   mode: "escalation" | "stage_start" = "escalation",
+  scope?: PackageScopeMode | "",
 ): SystemActionCatalogItem[] {
   const list = Array.isArray(workOrList)
     ? workOrList.filter((w): w is WorkItem => Boolean(w))
@@ -189,6 +231,8 @@ export function getApplicableSystemActions(
     if (!item.usableIn.includes(mode)) return false;
     // Unpaid plans auto-pause via core billing; hide redundant plan.pause on payment triggers.
     if (isPaymentOnlyTrigger && item.key === "plan.pause") return false;
+    // One-time projects do not use monthly plan pause/expire/renewal-stop actions.
+    if (scope === "onetime" && MONTHLY_ONLY_SYSTEM_ACTIONS.has(item.key)) return false;
     if (hasExplicitActionList) return allowedActionKeys.has(item.key);
     if (item.entityTypes.includes("*")) return true;
     return item.entityTypes.some(et => entityTypes.has(et));
@@ -209,6 +253,7 @@ export const BASE_DATES: { id: BaseDate; label: string }[] = [
   { id: "grace_end_date", label: "Grace end date (Pause / Expiry)" },
   { id: "expiry_date", label: "Package / Plan expiry date" },
   { id: "deadline_date", label: "Project deadline" },
+  { id: "deactivation_date", label: "Auto-Deactivation Date" },
 ];
 
 export const CONDITIONS = [
@@ -285,7 +330,9 @@ export function timingPositionLabel(pos: TimingPos, baseDate: BaseDate): string 
       ? "expiry date"
       : baseDate === "deadline_date"
         ? "project deadline"
-        : "due date";
+        : baseDate === "deactivation_date"
+          ? "auto-deactivation date"
+          : "due date";
   if (pos === "before") return `before ${target}`;
   if (pos === "on") return `on ${target}`;
   return `after ${target}`;
