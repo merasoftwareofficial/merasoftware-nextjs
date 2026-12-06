@@ -2,8 +2,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "@/components/link";
 import { categoryChoices, categoryLabel, PACKAGE_PAYMENT_OPTIONS, priceUnit, type AddOn, type GraceUploadRule, type InactivityCondition, type OneTimePaymentMode, type OneTimePaymentRule, type PackageCycle, type PackageDraft, type PackageMonthly, type SalesCatalogue, type SalesPackage } from "@/lib/sales-packages";
-import { addOnLine, addOnOffered, choicesForCategory, isAddOnLine, previewPrice, syncInclusionLines, termsBoxText, typedFromTermsBox, typedTermsOf, type SavedPricing } from "@/lib/package-pricing";
+import { addOnLine, addOnOffered, buildInclusionEntries, buildTermEntries, choicesForCategory, isAddOnLine, moveArrayItem, moveInclusionWithOptionalTerms, previewPrice, syncInclusionLines, type SavedPricing } from "@/lib/package-pricing";
 import { PackagePriceBuilder } from "./package-price-builder";
+import { StructuredScopeList } from "./structured-scope-list";
 import { readPriceMode, rememberPriceMode, type PriceMode } from "@/lib/package-price-mode";
 import { AddOnDialog } from "@/components/add-on-dialog";
 import { UniversalTermsModal } from "@/components/universal-terms-modal";
@@ -94,8 +95,8 @@ function toItem(row: SalesPackage, offers: Offer[] = []): Item {
   // What the form edits of the frozen pricing is only which add-ons and how many. A hand-priced package has none (its row has no
   // services either); a new package starts with an empty list, so it is priced from its category and add-ons.
   if (row.pricing) config.services = row.pricing.services.map(({ featureId, quantity }) => ({ featureId, quantity }));
-  // The form holds only the admin's own terms; the automatic ones (category and add-ons) come from the selection and are shown read-only.
-  config.terms = typedTermsOf(row.terms ?? [], row.pricing);
+  // Keep full ordered terms in item.terms so reordering terms is tracked in dirty/drafts/publish.
+  config.terms = Array.isArray(row.terms) ? row.terms : [];
   const design = inheritedDesign(row, offers.filter(offer => offer.packageId === row.id)) ?? defaultPackageDesign(row);
   // Preserve any legacy supportingLine by appending it onto a new line in description before clearing it.
   if (design.supportingLine?.trim()) {
@@ -301,6 +302,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   const [offers, setOffers] = useState(initialOffers);
   const [universalTerms, setUniversalTerms] = useState(initialUniversalTerms);
   const [universalTermsOpen, setUniversalTermsOpen] = useState(false);
+  const [linkInclusionTerms, setLinkInclusionTerms] = useState(false);
   const [pages, setPages] = useState(initialPages);
   const [listTab, setListTab] = useState<"live" | "drafts" | "archived">("live");
   const [listPage, setListPage] = useState<string>("all");
@@ -942,12 +944,24 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   try { previewEnd = offerForm ? Date.parse(indiaInputToUtc(offerForm.endsAt, true)) : NaN; } catch { /* not a date yet */ }
   const showOffer = !!offerForm && offerForm.offerPrice !== "" && Number.isFinite(previewEnd);
   const shown = item;
-  // The preview shows what the customer will read: the admin's terms, then the automatic ones of the current selection.
-  const base = packageView({ ...shown, inclusions: lines(item.inclusions), terms: [...lines(item.terms), ...(auto?.terms ?? [])], id: id });
+  const inclusionEntries = buildInclusionEntries(item.inclusions, auto?.lines ?? [], autoPriced);
+  const termEntries = buildTermEntries({
+    category: item.category,
+    categoryTerms: categoryEntry?.terms ?? [],
+    choices: item.services ?? [],
+    addOns,
+    saved: savedPricing,
+    refresh: item.repriceFromCurrent === true,
+    refreshServiceIds: item.repriceServiceIds,
+    customTerms: lines(item.terms),
+  });
+  const orderedTermTexts = termEntries.map(entry => entry.text);
+  // The preview shows what the customer will read: inclusions and terms in their current managed order.
+  const base = packageView({ ...shown, inclusions: inclusionEntries.map(entry => entry.text), terms: orderedTermTexts, id: id });
   const view = showOffer ? offerView({ ...base, title: offerForm!.title || "Offer name", offerPrice: Number(offerForm!.offerPrice), endsAt: new Date(previewEnd).toISOString(),
     ...(hours(offerForm!.reservationHoldHours) ? { reservationHoldHours: hours(offerForm!.reservationHoldHours) } : {}) }, shown) : base;
   const includeUniversal = item.includeUniversalTerms !== false;
-  const packageTerms = [...new Set([...(includeUniversal ? universalTerms : []), ...lines(item.terms), ...(auto?.terms ?? [])])];
+  const packageTerms = [...new Set([...(includeUniversal ? universalTerms : []), ...orderedTermTexts])];
   const percent = showOffer ? offerDiscountPercent(view) : 0;
   const leftMs = running ? Date.parse(savedOffer!.endsAt) - (now ?? 0) : 0;
   const rule = item.paymentRule ?? blankPaymentRule;
@@ -1063,9 +1077,63 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
           </div></>}
           </fieldset>
           <div className="form-columns">
-            <label className={`admin-field ${bad("inclusions") ?? ""}`}><span>Included work (one per line) *</span><textarea aria-label="Included work (one item per line)" rows={6} value={item.inclusions.join("\n")} onChange={e => update("inclusions", e.target.value.split("\n"))} /><small>Saved with each client project.</small>{err("inclusions")}</label>
-            <label className="admin-field"><span>Terms &amp; exclusions (one per line)</span><textarea aria-label="Terms & exclusions" rows={6} value={termsBoxText(auto?.terms ?? [], item.terms)} onChange={e => update("terms", typedFromTermsBox(e.target.value, auto?.terms ?? []))} />
-              {auto && auto.terms.length > 0 && <small>The first {auto.terms.length} line{auto.terms.length === 1 ? " comes" : "s come"} from the category and add-ons you chose; add your own below them.</small>}</label>
+            <StructuredScopeList
+              title="Included work *"
+              entries={inclusionEntries}
+              emptyText="No included work items yet. Tick add-ons above or add a custom item below."
+              addPlaceholder="Add custom included work…"
+              addLabel="+ Add item"
+              maxLength={300}
+              maxItems={50}
+              allowAdd={!autoPriced}
+              showLockedBadge={false}
+              invalid={bad("inclusions")}
+              error={err("inclusions")}
+              headerControl={autoPriced ? (
+                <label className={s.scopeLinkToggle}>
+                  <input type="checkbox" checked={linkInclusionTerms} onChange={e => setLinkInclusionTerms(e.target.checked)} />
+                  <span>Move matching T&amp;C together</span>
+                </label>
+              ) : undefined}
+              note={autoPriced ? "Add-on items stay synced with their add-on settings; drag ⋮⋮ to reorder." : "Saved with each client project. Drag ⋮⋮ to reorder."}
+              onMove={(from, to) => {
+                const moved = moveInclusionWithOptionalTerms(inclusionEntries, termEntries, from, to, linkInclusionTerms);
+                if (linkInclusionTerms) {
+                  setItem(current => current ? { ...current, inclusions: moved.inclusions, terms: moved.termsOrder } : current);
+                } else {
+                  update("inclusions", moved.inclusions);
+                }
+              }}
+              onAdd={text => update("inclusions", [...inclusionEntries.map(e => e.text), text])}
+              onEdit={(index, nextText) => update("inclusions", inclusionEntries.map((e, i) => (i === index && !e.locked ? nextText : e.text)))}
+              onRemove={index => update("inclusions", inclusionEntries.filter((e, i) => !(i === index && !e.locked)).map(e => e.text))}
+            />
+            <StructuredScopeList
+              title="Terms & exclusions"
+              entries={termEntries}
+              emptyText="No terms yet. Category or add-on terms appear here automatically, or add your own below."
+              addPlaceholder="Add custom term…"
+              addLabel="+ Add term"
+              maxLength={1500}
+              maxItems={50}
+              allowAdd={!autoPriced}
+              note={auto && auto.terms.length > 0 ? "Category and add-on terms are locked; drag ⋮⋮ to reorder." : "Drag ⋮⋮ to reorder."}
+              onMove={(from, to) => update("terms", moveArrayItem(termEntries, from, to).map(e => e.text))}
+              onAdd={text => {
+                if (termEntries.some(e => e.text === text)) return;
+                update("terms", [...orderedTermTexts, text]);
+              }}
+              onEdit={(index, nextText) => {
+                const target = termEntries[index];
+                if (!target || target.locked) return;
+                update("terms", orderedTermTexts.map((t, i) => (i === index ? nextText : t)));
+              }}
+              onRemove={index => {
+                const target = termEntries[index];
+                if (!target || target.locked) return;
+                update("terms", orderedTermTexts.filter((_, i) => i !== index));
+              }}
+            />
           </div>
           <div className={s.row} style={{ justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
             <label style={{ display: "inline-flex", gap: 8, alignItems: "center", cursor: "pointer", fontSize: "var(--fs-ui)", fontWeight: 600 }}>

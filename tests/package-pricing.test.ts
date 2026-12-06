@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addOnLine, choicesForCategory, isAddOnLine, previewPrice, syncInclusionLines, termsBoxText, typedFromTermsBox } from "../src/lib/package-pricing";
+import { addOnLine, buildInclusionEntries, buildTermEntries, choicesForCategory, isAddOnLine, moveInclusionWithOptionalTerms, previewPrice, syncInclusionLines, termsBoxText, typedFromTermsBox } from "../src/lib/package-pricing";
 import type { AddOn, PricingSnapshot } from "../src/lib/sales-packages";
 
 // Same scenarios as the backend's tests/packageServicesPricing.test.js: the form's preview and the portal
@@ -135,4 +135,46 @@ test("syncInclusionLines updates renamed or re-cased add-on lines in place", () 
     ),
     ["6 × Reels Per Month.", "2 × Post", "Custom note"],
   );
+});
+
+test("buildInclusionEntries locks add-ons in automatic mode and moveInclusionWithOptionalTerms moves linked terms", () => {
+  const inclusions = buildInclusionEntries(
+    ["Custom line", "6 × Reels Per Month", "SEO setup"],
+    [
+      { featureId: "f1", name: "Reels Per Month", unitPrice: 800, quantity: 6, price: 4800, frozen: false, isQuantityBased: true, offered: true },
+      { featureId: "f2", name: "SEO setup", unitPrice: 3000, quantity: 1, price: 3000, frozen: false, isQuantityBased: false, offered: true },
+    ],
+    true,
+  );
+  assert.deepEqual(inclusions.map(e => [e.locked, e.badge]), [
+    [false, "Custom"],
+    [true, "Add-on"],
+    [true, "Add-on"],
+  ]);
+
+  const terms = buildTermEntries({
+    category: "c1",
+    categoryTerms: ["Cat term"],
+    choices: [{ featureId: "f1", quantity: 6 }, { featureId: "f2", quantity: 1 }],
+    addOns: [
+      { id: "f1", name: "Reels Per Month", unitPrice: 800, description: "", isHidden: false, isQuantityBased: true, compatibleWith: [], terms: ["Reels term"] },
+      { id: "f2", name: "SEO setup", unitPrice: 3000, description: "", isHidden: false, isQuantityBased: false, compatibleWith: [], terms: ["SEO term"] },
+    ],
+    customTerms: ["Own term"],
+  });
+
+  // Linked move: moving SEO setup (index 2 -> 0) moves "SEO term" straight to #1.
+  const toTop = moveInclusionWithOptionalTerms(inclusions, terms, 2, 0, true);
+  assert.deepEqual(toTop.inclusions, ["SEO setup", "Custom line", "6 × Reels Per Month"]);
+  assert.deepEqual(toTop.termsOrder, ["SEO term", "Cat term", "Reels term", "Own term"]);
+
+  // Linked move down: moving Reels (index 1 -> 2, below SEO setup) moves "Reels term" after "SEO term".
+  const toBottom = moveInclusionWithOptionalTerms(inclusions, terms, 1, 2, true);
+  assert.deepEqual(toBottom.inclusions, ["Custom line", "SEO setup", "6 × Reels Per Month"]);
+  assert.deepEqual(toBottom.termsOrder, ["Cat term", "SEO term", "Reels term", "Own term"]);
+
+  // Unlinked move: moving SEO setup up leaves terms unchanged.
+  const unlinked = moveInclusionWithOptionalTerms(inclusions, terms, 2, 1, false);
+  assert.deepEqual(unlinked.inclusions, ["Custom line", "SEO setup", "6 × Reels Per Month"]);
+  assert.deepEqual(unlinked.termsOrder, ["Cat term", "Reels term", "SEO term", "Own term"]);
 });
