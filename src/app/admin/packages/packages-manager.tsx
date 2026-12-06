@@ -534,11 +534,15 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
         if (!current?.services) return current;
         const choice = current.services.find(row => row.featureId === target.id);
         if (!choice) return current;
-        const inclusions = syncInclusionLines(current.inclusions, [
+        const frozenRow = savedPricing?.pricing?.services.find(row => row.featureId === target.id);
+        const nameUpdates = [
           { oldName: editedBefore.name, name: target.name, quantity: choice.quantity, isQuantityBased: target.isQuantityBased },
-        ]);
-        const wasFrozen = savedPricing?.pricing?.services.some(row => row.featureId === target.id);
-        const repriceServiceIds = wasFrozen && !current.repriceServiceIds?.includes(target.id)
+          ...(frozenRow && frozenRow.name.trim().toLowerCase() !== editedBefore.name.trim().toLowerCase()
+            ? [{ oldName: frozenRow.name, name: target.name, quantity: choice.quantity, isQuantityBased: target.isQuantityBased }]
+            : []),
+        ];
+        const inclusions = syncInclusionLines(current.inclusions, nameUpdates);
+        const repriceServiceIds = frozenRow && !current.repriceServiceIds?.includes(target.id)
           ? [...(current.repriceServiceIds ?? []), target.id]
           : current.repriceServiceIds;
         return { ...current, inclusions, repriceServiceIds };

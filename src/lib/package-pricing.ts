@@ -21,11 +21,12 @@ export type PricePreview = { base: number | null; baseFrozen: boolean; lines: Pr
 export const addOnLine = (name: string, quantity: number, isQuantityBased: boolean) =>
   isQuantityBased && Number.isInteger(quantity) && quantity >= 1 && quantity <= 1000 ? `${quantity} × ${name}` : name;
 
-/** Whether a line of the included work is this add-on's: its bare name (older packages) or "N × name". */
+/** Whether a line of the included work is this add-on's: its bare name (older packages) or "N × name" (case-insensitive). */
 export function isAddOnLine(line: string, name: string): boolean {
-  const text = line.trim();
-  const tail = ` × ${name}`;
-  return text === name || (text.endsWith(tail) && /^\d+$/.test(text.slice(0, text.length - tail.length)));
+  const text = line.trim().toLowerCase();
+  const target = name.trim().toLowerCase();
+  const tail = ` × ${target}`;
+  return text === target || (text.endsWith(tail) && /^\d+$/.test(text.slice(0, text.length - tail.length)));
 }
 
 /** The saved package this one is edited from: its category and frozen prices (missing for a new or hand-priced package). */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addOnLine, choicesForCategory, isAddOnLine, previewPrice, termsBoxText, typedFromTermsBox } from "../src/lib/package-pricing";
+import { addOnLine, choicesForCategory, isAddOnLine, previewPrice, syncInclusionLines, termsBoxText, typedFromTermsBox } from "../src/lib/package-pricing";
 import type { AddOn, PricingSnapshot } from "../src/lib/sales-packages";
 
 // Same scenarios as the backend's tests/packageServicesPricing.test.js: the form's preview and the portal
@@ -121,7 +121,18 @@ test("a line belongs to an add-on when it is its bare name or 'N × name', and n
   assert.equal(isAddOnLine("Reels", "Reels"), true);
   assert.equal(isAddOnLine("5 × Reels", "Reels"), true);
   assert.equal(isAddOnLine("  12 × Reels ", "Reels"), true);
+  assert.equal(isAddOnLine("6 × reels per month", "Reels Per Month"), true);
   assert.equal(isAddOnLine("5 × Short Reels", "Reels"), false);
   assert.equal(isAddOnLine("Reels editing", "Reels"), false);
   assert.equal(isAddOnLine("many × Reels", "Reels"), false);
+});
+
+test("syncInclusionLines updates renamed or re-cased add-on lines in place", () => {
+  assert.deepEqual(
+    syncInclusionLines(
+      ["6 × reels per month", "2 × Post", "Custom note"],
+      [{ oldName: "Reels Per Month", name: "Reels Per Month.", quantity: 6, isQuantityBased: true }],
+    ),
+    ["6 × Reels Per Month.", "2 × Post", "Custom note"],
+  );
 });
