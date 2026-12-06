@@ -5,7 +5,7 @@ import { contentHref } from "@/lib/page-content";
 
 export const visualSchema = z.object({
   mode: z.enum(["pattern", "media", "both"]), assetId: z.string().optional(),
-  externalMedia: z.object({ url: z.url().refine(value => new URL(value).protocol === "https:", "Use an HTTPS image URL."), width: z.number().finite().min(0).max(100000), height: z.number().finite().min(0).max(100000) }).strict().optional(),
+  externalMedia: z.object({ url: z.url().refine(value => new URL(value).protocol === "https:", "Use an HTTPS image URL."), width: z.number().finite().min(0).max(100000), height: z.number().finite().min(0).max(100000), kind: z.enum(["image", "video"]).optional() }).strict().optional(),
   previewLink: z.object({ href: contentHref, caption: z.string().max(300) }).strict().optional(),
   legacyLayout: z.enum(["project", "services-preview"]).optional(),
   pattern: z.enum(["default", ...VISUAL_PATTERN_IDS]), intensity: z.number().min(0).max(100),

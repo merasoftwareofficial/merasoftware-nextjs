@@ -83,8 +83,8 @@ export function VisualsEditor({ initial, assets, focusSlot, slots = [...VISUAL_S
         {asset ? <button className="admin-action" type="button" onClick={() => update({ assetId: undefined, externalMedia: undefined, previewLink: undefined, legacyLayout: undefined, mode: "pattern", alt: "", ...(config.frameShape === "source" ? { frameShape: "slot" as const } : {}) })}>Remove media</button> : null}
       </div>
       {asset ? <>
-        <p className="field-hint">Selected: {config.externalMedia ? "External image" : `${asset.format.toUpperCase()} · ${asset.width} × ${asset.height} px`}. Videos play muted and loop without controls.</p>
-        {config.externalMedia ? <label className="admin-field"><span>Image URL</span><input type="url" value={config.externalMedia.url} onChange={event => update({ externalMedia: { url: event.target.value, width: 0, height: 0 } })} /></label> : null}
+        <p className="field-hint">Selected: {config.externalMedia ? `External ${config.externalMedia.kind === "video" ? "video" : "image"}` : `${asset.format.toUpperCase()} · ${asset.width} × ${asset.height} px`}. Videos play muted and loop without controls.</p>
+        {config.externalMedia ? <div className="form-columns"><label className="admin-field"><span>Media URL</span><input type="url" value={config.externalMedia.url} onChange={event => update({ externalMedia: { url: event.target.value, width: 0, height: 0, ...(config.externalMedia?.kind ? { kind: config.externalMedia.kind } : {}) } })} /></label><div className="admin-field"><span>External media type</span><CapsuleSelect ariaLabel="External media type" value={config.externalMedia.kind ?? "image"} onChange={value => update({ externalMedia: { ...config.externalMedia!, width: 0, height: 0, kind: value as "image" | "video" } })} options={[{ value: "image", label: "Image" }, { value: "video", label: "Video (MP4 / WebM)" }]} /></div></div> : null}
         <label className="admin-field"><span>Accessible description</span><input id="visual-alt" value={config.alt} maxLength={300} onChange={event => update({ alt: event.target.value })} placeholder="Describe the visual" /></label>
       </> : null}
       {config.previewLink ? <div className="form-columns">{links ? <LinkPicker label="Preview destination" groups={links} value={config.previewLink.href} onChange={href => update({ previewLink: { ...config.previewLink!, href } })} /> : <label className="admin-field"><span>Preview destination</span><input value={config.previewLink.href} onChange={event => update({ previewLink: { ...config.previewLink!, href: event.target.value } })} /></label>}<label className="admin-field"><span>Preview caption</span><input value={config.previewLink.caption} onChange={event => update({ previewLink: { ...config.previewLink!, caption: event.target.value } })} /></label></div> : null}
@@ -110,12 +110,17 @@ export function VisualsEditor({ initial, assets, focusSlot, slots = [...VISUAL_S
       {message ? <p role="status">{message}</p> : null}
       {onChange ? <p className="field-hint">Save this section to apply its visual changes.</p> : <button className="admin-button" type="button" disabled={busy || !dirty} onClick={() => void save()}>{busy ? "Saving…" : "Save visual"}</button>}
     </section>
-    {chooser ? <ImageChooser sources={imageSourcesFor("editor", { allowUrl: false })} allowVideo onClose={() => setChooser(false)} onChoose={choice => {
+    {chooser ? <ImageChooser sources={imageSourcesFor("editor", { allowUrl: true })} allowVideo httpsOnly onClose={() => setChooser(false)} onChoose={choice => {
       setChooser(false);
+      const nextFrame = config.frame ?? (config.frameShape === "source" ? recommendedFrame(selected) : resolveFrame(config, selected));
+      if (choice.kind === "url") {
+        update({ assetId: undefined, externalMedia: { url: choice.url, width: 0, height: 0, ...(choice.mediaKind ? { kind: choice.mediaKind } : {}) }, legacyLayout: undefined, alt: choice.alt || config.alt, mode: "media", fit: "cover", focalX: 50, focalY: 50, frame: nextFrame, frameShape: "slot", crop: { ...DEFAULT_CROP } });
+        return;
+      }
       if (choice.kind !== "library") return;
       onAssetSelected?.(choice.asset);
       setLibrary(current => [choice.asset, ...current.filter(item => item._id !== choice.asset._id)]);
-      update({ assetId: choice.asset._id, externalMedia: undefined, legacyLayout: undefined, alt: choice.asset.altText, mode: "media", fit: "cover", focalX: 50, focalY: 50, frame: config.frame ?? (config.frameShape === "source" ? recommendedFrame(selected) : resolveFrame(config, selected)), frameShape: "slot", crop: { ...DEFAULT_CROP } });
+      update({ assetId: choice.asset._id, externalMedia: undefined, legacyLayout: undefined, alt: choice.asset.altText, mode: "media", fit: "cover", focalX: 50, focalY: 50, frame: nextFrame, frameShape: "slot", crop: { ...DEFAULT_CROP } });
     }} /> : null}
     {confirmDialog}
   </div>;

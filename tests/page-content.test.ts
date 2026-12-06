@@ -7,7 +7,7 @@ import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { DEFAULT_ABOUT, DEFAULT_SERVICES, aboutSchemas, servicesSchemas, resolveAbout, resolveServices, memberSlot, sectionSchema, sectionVisualIds, contentHref } from "../src/lib/page-content";
 import { defaultVisual, slotInfo, sectionSlots, VISUAL_SLOTS } from "../src/lib/visual-slots";
-import { activeVisualSlots, resolveVisualConfig, visualMigrationPlan, visualSlotsForPage } from "../src/lib/visual-config";
+import { activeVisualSlots, externalVisualAsset, resolveVisualConfig, visualMigrationPlan, visualSlotsForPage } from "../src/lib/visual-config";
 import { prepareVisualWrites } from "../src/lib/visual-save";
 import { DEFAULT_HOMEPAGE_CONTENT } from "../src/lib/homepage-content";
 import { normaliseVisual, visualSchema } from "../src/lib/visual-validation";
@@ -153,6 +153,10 @@ test("Shared resolver preserves legacy sources, links and crops; canonical value
   assert.equal(external["services.hero"].mode, "media");
   assert.throws(() => prepareVisualWrites({ "services.hero": source }, ["about.hero"], []));
   assert.throws(() => prepareVisualWrites({ "services.hero": { ...source, externalMedia: { url: "javascript:alert(1)", width: 0, height: 0 } } }, ["services.hero"], []));
+  assert.throws(() => prepareVisualWrites({ "services.hero": { ...source, externalMedia: { url: "http://example.com/photo.jpg", width: 0, height: 0 } } }, ["services.hero"], []));
+  const externalVideo = prepareVisualWrites({ "home.hero": { ...defaultVisual("home.hero"), mode: "media", externalMedia: { url: "https://example.com/clip.mp4", width: 1280, height: 720, kind: "video" } } }, ["home.hero"], []);
+  assert.equal(externalVideo["home.hero"].externalMedia?.kind, "video");
+  assert.equal(externalVisualAsset(externalVideo["home.hero"])?.kind, "video");
 });
 
 for (const index of [0, 1]) test(`${index === 0 ? "JSON" : "Mongo"}: migration is idempotent and homepage text/visual writes are atomic`, async () => {

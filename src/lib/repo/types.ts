@@ -638,7 +638,7 @@ export interface SectionVisualConfig {
   mode: "pattern" | "media" | "both";
   assetId?: string;
   pattern: "default" | import("@/lib/visual-patterns").VisualPatternId;
-  externalMedia?: { url: string; width: number; height: number };
+  externalMedia?: { url: string; width: number; height: number; kind?: "image" | "video" };
   previewLink?: { href: string; caption: string };
   legacyLayout?: "project" | "services-preview";
   intensity: number;

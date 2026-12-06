@@ -18,7 +18,7 @@ export interface ImageSources {
 
 export type ImageChoice =
   | { kind: "library"; asset: MediaAsset; uploaded: boolean; reused: boolean }
-  | { kind: "url"; url: string; alt: string };
+  | { kind: "url"; url: string; alt: string; mediaKind?: "image" | "video" };
 
 /**
  * The one rule for who may use which source. Website sections pass
@@ -41,12 +41,14 @@ export function ImageChooser({
   sources,
   minSize,
   allowVideo = false,
+  httpsOnly = false,
   onChoose,
   onClose,
 }: {
   sources: ImageSources;
   minSize?: { width: number; height: number; recommended: string };
   allowVideo?: boolean;
+  httpsOnly?: boolean;
   onChoose: (choice: ImageChoice) => void;
   onClose: () => void;
 }) {
@@ -75,13 +77,13 @@ export function ImageChooser({
         {tabs.length > 1 ? (
           <div className="homepage-editor-tabs" role="tablist">
             {tabs.map(item => (
-              <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => setTab(item)}>{TAB_LABELS[item]}</button>
+              <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => setTab(item)}>{item === "url" && allowVideo ? "Media URL" : TAB_LABELS[item]}</button>
             ))}
           </div>
         ) : null}
         {tab === "library" ? <LibraryTab allowVideo={allowVideo} onChoose={asset => onChoose({ kind: "library", asset, uploaded: false, reused: false })} /> : null}
         {tab === "upload" ? <UploadTab allowVideo={allowVideo} minSize={minSize} onChoose={onChoose} /> : null}
-        {tab === "url" ? <UrlTab onChoose={onChoose} /> : null}
+        {tab === "url" ? <UrlTab allowVideo={allowVideo} httpsOnly={httpsOnly} onChoose={onChoose} /> : null}
         {!tab ? <p className="field-hint">You cannot add images here.</p> : null}
       </div>
     </div>,
@@ -202,36 +204,59 @@ function UploadTab({ minSize, onChoose, allowVideo }: { minSize?: { width: numbe
   );
 }
 
-function UrlTab({ onChoose }: { onChoose: (choice: ImageChoice) => void }) {
+const VIDEO_URL_PATTERN = /\.(mp4|webm|mov|m4v|ogg)(?:[?#]|$)/i;
+
+function UrlTab({ allowVideo, httpsOnly, onChoose }: { allowVideo: boolean; httpsOnly: boolean; onChoose: (choice: ImageChoice) => void }) {
   const [url, setUrl] = useState("");
   const [alt, setAlt] = useState("");
+  const [mediaKind, setMediaKind] = useState<"image" | "video">("image");
+  const [kindPinned, setKindPinned] = useState(false);
   const [error, setError] = useState("");
   const address = url.trim();
+
+  function handleUrlChange(value: string) {
+    setUrl(value);
+    setError("");
+    if (allowVideo && !kindPinned) {
+      setMediaKind(VIDEO_URL_PATTERN.test(value.trim()) ? "video" : "image");
+    }
+  }
 
   function submit() {
     try {
       const parsed = new URL(address);
-      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error();
+      if (httpsOnly ? parsed.protocol !== "https:" : parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error();
     } catch {
-      return setError("Enter a full image address starting with https://");
+      return setError(httpsOnly ? "Enter a full HTTPS URL starting with https://" : "Enter a full image address starting with https://");
     }
-    onChoose({ kind: "url", url: address, alt: alt.trim() });
+    onChoose({ kind: "url", url: address, alt: alt.trim(), ...(allowVideo ? { mediaKind } : {}) });
   }
 
   return (
     <>
-      <p className="field-hint">An outside image is not stored in the Media Library. If its site removes it, it stops showing here too.</p>
+      <p className="field-hint">An outside {allowVideo ? "image or video" : "image"} is not stored in the Media Library. If its site removes it, it stops showing here too.</p>
+      {allowVideo ? (
+        <div className="visuals-mode" role="group" aria-label="Media type">
+          {(["image", "video"] as const).map(kind => (
+            <button key={kind} type="button" aria-pressed={mediaKind === kind} onClick={() => { setMediaKind(kind); setKindPinned(true); }}>
+              {kind === "image" ? "Image URL" : "Video URL"}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <label className="admin-field">
-        <span>Image URL</span>
-        <input value={url} onChange={event => { setUrl(event.target.value); setError(""); }} placeholder="https://example.com/photo.jpg" />
+        <span>{mediaKind === "video" ? "Video URL" : "Image URL"}</span>
+        <input value={url} onChange={event => handleUrlChange(event.target.value)} placeholder={mediaKind === "video" ? "https://example.com/video.mp4" : "https://example.com/photo.jpg"} />
       </label>
       <label className="admin-field">
         <span>Alt text</span>
-        <input value={alt} maxLength={300} onChange={event => setAlt(event.target.value)} placeholder="Describe the image (important for SEO)" />
+        <input value={alt} maxLength={300} onChange={event => setAlt(event.target.value)} placeholder="Describe the visual (important for SEO)" />
       </label>
-      {address.startsWith("http") ? <img className="image-chooser-preview" src={address} alt="" /> : null}
+      {address.startsWith("http") ? (mediaKind === "video"
+        ? <video className="image-chooser-preview" src={address} muted autoPlay loop playsInline preload="metadata" />
+        : <img className="image-chooser-preview" src={address} alt="" />) : null}
       {error ? <p className="form-error" role="alert">{error}</p> : null}
-      <button className="admin-button" type="button" disabled={!address} onClick={submit}>Use this image</button>
+      <button className="admin-button" type="button" disabled={!address} onClick={submit}>Use this {mediaKind === "video" ? "video" : "image"}</button>
     </>
   );
 }

@@ -27,7 +27,7 @@ export function VisualFrameEditor({ config, asset: providedAsset, slotId, label,
   const [intrinsic, setIntrinsic] = useState<{ url: string; width: number; height: number }>();
   const asset = providedAsset && intrinsic?.url === providedAsset.url ? { ...providedAsset, width: intrinsic.width, height: intrinsic.height } : providedAsset;
   function update(patch: Partial<SectionVisualConfig>) {
-    commit({ ...patch, ...(config.externalMedia && asset?.width && asset.height ? { externalMedia: { url: asset.url, width: asset.width, height: asset.height } } : {}) });
+    commit({ ...patch, ...(config.externalMedia && asset?.width && asset.height ? { externalMedia: { url: asset.url, width: asset.width, height: asset.height, ...(config.externalMedia.kind ? { kind: config.externalMedia.kind } : {}) } } : {}) });
   }
   const drag = useRef<{ pointer: number; startX: number; startY: number; x: number; y: number; width: number; height: number } | null>(null);
   const frame = resolveFrame(config, slotId, asset);
@@ -76,7 +76,7 @@ export function VisualFrameEditor({ config, asset: providedAsset, slotId, label,
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   }
 
-  return <fieldset className="visual-frame-editor" onLoadCapture={event => { const target = event.target; if (config.externalMedia && target instanceof HTMLImageElement && target.naturalWidth && target.naturalHeight) setIntrinsic({ url: config.externalMedia.url, width: target.naturalWidth, height: target.naturalHeight }); }}><legend>Frame &amp; crop</legend>
+  return <fieldset className="visual-frame-editor" onLoadCapture={event => { const target = event.target; if (config.externalMedia && target instanceof HTMLImageElement && target.naturalWidth && target.naturalHeight) setIntrinsic({ url: config.externalMedia.url, width: target.naturalWidth, height: target.naturalHeight }); }} onLoadedMetadataCapture={event => { const target = event.target; if (config.externalMedia && target instanceof HTMLVideoElement && target.videoWidth && target.videoHeight) setIntrinsic({ url: config.externalMedia.url, width: target.videoWidth, height: target.videoHeight }); }}><legend>Frame &amp; crop</legend>
     <div className="homepage-device-switch"><button type="button" aria-pressed={device === "desktop"} onClick={() => setDevice("desktop")}>Desktop preview</button><button type="button" aria-pressed={device === "mobile"} onClick={() => setDevice("mobile")}>Mobile preview</button></div>
     <p className="field-hint">Recommended: {recommendation.width} × {recommendation.height} px. Frames shrink proportionally to fit the section.</p>
     <div className="visuals-media-actions">

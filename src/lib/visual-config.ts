@@ -39,7 +39,7 @@ export function resolveVisualConfigs(settings: Pick<Settings, "pageContent" | "s
 
 export function externalVisualAsset(config: SectionVisualConfig): MediaAsset | undefined {
   if (!config.externalMedia || config.assetId) return undefined;
-  return { _id: "", assetId: "", publicId: "", assetFolder: "", ...config.externalMedia, kind: "image", format: "url", bytes: 0, altText: config.alt, createdAt: "", updatedAt: "" };
+  return { _id: "", assetId: "", publicId: "", assetFolder: "", ...config.externalMedia, kind: config.externalMedia.kind ?? "image", format: "url", bytes: 0, altText: config.alt, createdAt: "", updatedAt: "" };
 }
 
 export function visualMigrationPlan(settings: Pick<Settings, "pageContent" | "sectionVisuals" | "homepageImages">) {
