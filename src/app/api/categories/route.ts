@@ -10,6 +10,7 @@ import { z } from "zod";
 import { errorResponse } from "@/lib/api";
 import { requireRole } from "@/lib/auth";
 import { createCategory } from "@/lib/category-actions";
+import { invalidatePublicPages } from "@/lib/public-cache";
 
 const createSchema = z.object({
   name: z.string(),
@@ -20,7 +21,9 @@ export async function POST(request: Request) {
   try {
     await requireRole("admin");
     const input = createSchema.parse(await request.json());
-    return NextResponse.json(await createCategory(input), { status: 201 });
+    const created = await createCategory(input);
+    invalidatePublicPages();
+    return NextResponse.json(created, { status: 201 });
   } catch (error) {
     return errorResponse(error);
   }

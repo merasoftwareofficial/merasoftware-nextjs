@@ -31,17 +31,30 @@ export function isAddOnLine(line: string, name: string): boolean {
 /** The saved package this one is edited from: its category and frozen prices (missing for a new or hand-priced package). */
 export type SavedPricing = { category: string; pricing?: PricingSnapshot } | undefined;
 
-export function previewPrice({ category, basePrice, categoryTerms = [], choices, addOns, saved, refresh = false }: {
-  category: string; basePrice: number | null | undefined; categoryTerms?: string[]; choices: ServiceChoice[]; addOns: AddOn[]; saved?: SavedPricing; refresh?: boolean;
+/** Replaces an add-on's inclusion line when its name or quantity-mode changes, preserving line order. */
+export function syncInclusionLines(
+  inclusions: string[],
+  updates: { oldName: string; name: string; quantity: number; isQuantityBased: boolean }[],
+): string[] {
+  if (!updates.length) return inclusions;
+  return inclusions.map(line => {
+    const match = updates.find(u => isAddOnLine(line, u.oldName));
+    return match ? addOnLine(match.name, match.quantity, match.isQuantityBased) : line;
+  });
+}
+
+export function previewPrice({ category, basePrice, categoryTerms = [], choices, addOns, saved, refresh = false, refreshServiceIds = [] }: {
+  category: string; basePrice: number | null | undefined; categoryTerms?: string[]; choices: ServiceChoice[]; addOns: AddOn[]; saved?: SavedPricing; refresh?: boolean; refreshServiceIds?: string[];
 }): PricePreview {
   const problems: string[] = [];
   const reuse = !!saved?.pricing && saved.category === category && !refresh;
+  const refreshIds = new Set(refreshServiceIds);
   let base: number | null;
   if (reuse) base = saved!.pricing!.categoryBasePrice;
   else if (basePrice === null || basePrice === undefined) { base = null; problems.push("This category has no base price yet. Set its base price first."); }
   else base = basePrice;
   const terms = new Set<string>(reuse ? (saved!.pricing!.categoryTerms ?? []) : categoryTerms);
-  const frozen = new Map(reuse ? saved!.pricing!.services.map(row => [row.featureId, row]) : []);
+  const frozen = new Map(reuse ? saved!.pricing!.services.filter(row => !refreshIds.has(row.featureId)).map(row => [row.featureId, row]) : []);
   const catalogue = new Map(addOns.map(row => [row.id, row]));
   const lines: PricedLine[] = [];
   for (const choice of choices) {

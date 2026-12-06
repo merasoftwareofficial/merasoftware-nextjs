@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api";
+import { invalidatePublicPages } from "@/lib/public-cache";
 import { requireSameOrigin } from "@/lib/portfolio/integration-auth";
 import { salesBackend } from "@/lib/sales-catalogue-server";
 import { readPlanCatalogue } from "@/lib/service-plans-server";
@@ -21,7 +22,9 @@ export async function PATCH(request: Request) {
     const { target, ...body } = await request.json();
     const path = PATHS[target as keyof typeof PATHS];
     if (!path) return NextResponse.json({ error: "Unknown request." }, { status: 400 });
-    return NextResponse.json(await salesBackend(true, body, path) ?? {});
+    const data = await salesBackend(true, body, path) ?? {};
+    if (target === "plan" || target === "category") invalidatePublicPages();
+    return NextResponse.json(data);
   }
   catch (error) { return errorResponse(error); }
 }

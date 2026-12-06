@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "@/components/link";
 import { categoryChoices, categoryLabel, PACKAGE_PAYMENT_OPTIONS, priceUnit, type AddOn, type GraceUploadRule, type InactivityCondition, type OneTimePaymentMode, type OneTimePaymentRule, type PackageCycle, type PackageDraft, type PackageMonthly, type SalesCatalogue, type SalesPackage } from "@/lib/sales-packages";
-import { addOnLine, addOnOffered, choicesForCategory, isAddOnLine, previewPrice, termsBoxText, typedFromTermsBox, typedTermsOf, type SavedPricing } from "@/lib/package-pricing";
+import { addOnLine, addOnOffered, choicesForCategory, isAddOnLine, previewPrice, syncInclusionLines, termsBoxText, typedFromTermsBox, typedTermsOf, type SavedPricing } from "@/lib/package-pricing";
 import { PackagePriceBuilder } from "./package-price-builder";
 import { readPriceMode, rememberPriceMode, type PriceMode } from "@/lib/package-price-mode";
 import { AddOnDialog } from "@/components/add-on-dialog";
@@ -37,7 +37,8 @@ import s from "./packages-manager.module.css";
 // package keeps its own copy until "Publish changes" or "Discard draft" (owner decisions 7 Nov 2026).
 
 // repriceFromCurrent: "Update to current prices" was pressed; it is sent with the save and is not kept on the package.
-type Item = SalesPackage & { design: PackageDesign; repriceFromCurrent?: boolean };
+// repriceServiceIds: add-ons edited inline via AddOnDialog; only those refresh from the live catalogue on save.
+type Item = SalesPackage & { design: PackageDesign; repriceFromCurrent?: boolean; repriceServiceIds?: string[] };
 type OfferForm = {
   base?: Offer; title: string; status: "draft" | "published"; offerPrice: string; endsAt: string;
   reserveWindowHours: string; reservationHoldHours: string;
@@ -123,6 +124,7 @@ function fromDraft(draft: PackageDraft, offers: Offer[]): { item: Item; form: Of
     inactivityCondition: raw.inactivityCondition ?? "incomplete",
     // A copy made before add-on pricing has no services and keeps its typed price; nothing is filled in for it.
     services: Array.isArray(raw.services) ? raw.services : undefined, pricing: raw.pricing, repriceFromCurrent: raw.repriceFromCurrent === true ? true : undefined,
+    repriceServiceIds: Array.isArray(raw.repriceServiceIds) ? raw.repriceServiceIds : undefined,
     design: { ...defaultPackageDesign({ name: String(raw.name ?? draft.name) }), ...(raw.design ?? {}) } };
   if (item.design.supportingLine?.trim()) {
     item.description = mergeSupportingLineIntoDescription(item.description, item.design.supportingLine);
@@ -347,7 +349,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   const savedPricing: SavedPricing = savedRow?.pricing ? { category: savedRow.category, pricing: savedRow.pricing } : undefined;
   const autoPriced = !!item && !!item.billing && item.services !== undefined;
   const categoryEntry = item ? (catalogue.categories ?? []).find(row => row.category === item.category) : undefined;
-  const auto = autoPriced && item && item.category ? previewPrice({ category: item.category, basePrice: categoryEntry?.basePrice, categoryTerms: categoryEntry?.terms ?? [], choices: item.services ?? [], addOns, saved: savedPricing, refresh: item.repriceFromCurrent === true }) : null;
+  const auto = autoPriced && item && item.category ? previewPrice({ category: item.category, basePrice: categoryEntry?.basePrice, categoryTerms: categoryEntry?.terms ?? [], choices: item.services ?? [], addOns, saved: savedPricing, refresh: item.repriceFromCurrent === true, refreshServiceIds: item.repriceServiceIds }) : null;
   const autoErrors: Errors = auto?.problems.length ? { services: auto.problems[0] } : {};
   const autoTotal = auto?.total ?? null;
   // The main price follows the parts. The discount price follows it while there is no discount, so a new package starts without one.
@@ -511,16 +513,37 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
       inclusions: priced ? current.inclusions.map(line => isAddOnLine(line, priced.name) ? addOnLine(priced.name, quantity, priced.isQuantityBased) : line) : current.inclusions,
     } : current);
   }
-  // An add-on made, changed or deleted in its dialog: the list is read again; a new one is ticked when this category offers it.
+  // An add-on made, changed or deleted in its dialog: the list is read again; a new one is ticked when this category offers it,
+  // and an edited one that is already selected refreshes its inclusion line and live price/details in this form.
   async function addOnChanged(result: { id: string; removed?: boolean }) {
-    const isNew = !addOnDialog?.edit;
+    const editedBefore = addOnDialog?.edit;
+    const isNew = !editedBefore;
     setAddOnDialog(null);
     // A deleted add-on leaves this form too, unless the saved package holds it (it then keeps it as it was saved, marked as no longer offered).
     const gone = result.removed ? addOns.find(row => row.id === result.id) : undefined;
     if (gone && !savedPricing?.pricing?.services.some(row => row.featureId === gone.id)) toggleService(gone, false);
     const fresh = await reloadCatalogue();
-    const created = !result.removed && isNew ? fresh?.addOns?.find(row => row.id === result.id) : undefined;
-    if (created && item?.category && item.services && addOnOffered(created, item.category)) toggleService(created, true);
+    const freshAddOns = fresh?.addOns ?? [];
+    const target = !result.removed ? freshAddOns.find(row => row.id === result.id) : undefined;
+    if (isNew) {
+      if (target && item?.category && item.services && addOnOffered(target, item.category)) toggleService(target, true);
+      return;
+    }
+    if (target && editedBefore) {
+      setItem(current => {
+        if (!current?.services) return current;
+        const choice = current.services.find(row => row.featureId === target.id);
+        if (!choice) return current;
+        const inclusions = syncInclusionLines(current.inclusions, [
+          { oldName: editedBefore.name, name: target.name, quantity: choice.quantity, isQuantityBased: target.isQuantityBased },
+        ]);
+        const wasFrozen = savedPricing?.pricing?.services.some(row => row.featureId === target.id);
+        const repriceServiceIds = wasFrozen && !current.repriceServiceIds?.includes(target.id)
+          ? [...(current.repriceServiceIds ?? []), target.id]
+          : current.repriceServiceIds;
+        return { ...current, inclusions, repriceServiceIds };
+      });
+    }
   }
   function setMonthly(part: Partial<PackageMonthly>) { setItem(current => current?.monthly ? { ...current, monthly: { ...current.monthly, ...part } } : current); }
   function design<K extends keyof PackageDesign>(key: K, value: string) { setItem(current => current ? { ...current, design: { ...current.design, [key]: value } } : current); }
@@ -1018,7 +1041,16 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
           {item.billing === "monthly" && autoPriced && <p className={s.note}>The prices below are for one month; every billing period is worked out from them, with its discount.</p>}
           {autoPriced ? <PackagePriceBuilder category={item.category} categoryEntry={categoryEntry} addOns={addOns} choices={item.services ?? []} saved={savedPricing}
             refresh={item.repriceFromCurrent === true} preview={auto ?? { base: null, baseFrozen: false, lines: [], total: null, problems: [], terms: [] }} regularPrice={item.regularPrice} discountedPrice={item.discountedPrice}
-            error={err} bad={bad} onToggle={toggleService} onQuantity={setQuantity} onRefresh={on => update("repriceFromCurrent", on ? true : undefined)}
+            error={err} bad={bad} onToggle={toggleService} onQuantity={setQuantity} onRefresh={on => setItem(current => {
+              if (!current) return current;
+              if (!on || !current.services) return { ...current, repriceFromCurrent: undefined };
+              const updates = current.services.flatMap(choice => {
+                const live = addOns.find(row => row.id === choice.featureId);
+                const prevLine = auto?.lines.find(row => row.featureId === choice.featureId);
+                return live && prevLine ? [{ oldName: prevLine.name, name: live.name, quantity: choice.quantity, isQuantityBased: live.isQuantityBased }] : [];
+              });
+              return { ...current, repriceFromCurrent: true, repriceServiceIds: undefined, inclusions: syncInclusionLines(current.inclusions, updates) };
+            })}
             onDiscount={value => update("discountedPrice", value)} onNewAddOn={() => setAddOnDialog({})} onEditAddOn={row => setAddOnDialog({ edit: row })} />
           : <>
             <div className={s.cols3} role="group" aria-label="Prices">

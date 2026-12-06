@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api";
+import { invalidatePublicPages } from "@/lib/public-cache";
 import { requireSameOrigin } from "@/lib/portfolio/integration-auth";
 import { portalAddOnRequest, readSalesCatalogue, requireSalesAdmin } from "@/lib/sales-catalogue-server";
 import { removeAddOn, saveAddOn, type AddOnDeps } from "@/lib/add-ons";
@@ -14,6 +15,7 @@ async function run(request: Request, handle: typeof saveAddOn) {
     requireSameOrigin(request);
     await requireSalesAdmin();
     const result = await handle(await request.json().catch(() => null), deps);
+    invalidatePublicPages();
     return NextResponse.json(result.body, { status: result.status });
   }
   catch (error) { return errorResponse(error); }

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { errorResponse } from "@/lib/api";
 import { requireRole } from "@/lib/auth";
 import { mergeCategory } from "@/lib/category-actions";
+import { invalidatePublicPages } from "@/lib/public-cache";
 
 const mergeSchema = z.object({
   from: z.string().min(1),
@@ -21,7 +22,9 @@ export async function POST(request: Request) {
   try {
     await requireRole("admin");
     const { from, into } = mergeSchema.parse(await request.json());
-    return NextResponse.json(await mergeCategory(from, into));
+    const merged = await mergeCategory(from, into);
+    invalidatePublicPages();
+    return NextResponse.json(merged);
   } catch (error) {
     return errorResponse(error);
   }
