@@ -2442,19 +2442,22 @@ function InstantAutoMsgBlock({
                 </div>
               </div>
             )}
-            {hasConditions && (
-              <div className={s.grid2}>
-                <ConditionsField
-                  visibleConditions={visibleConditions}
-                  conditions={conditions}
-                  conditionValues={conditionValues}
-                  fallbackValue={state.conditionValue ?? 50}
-                  conditionPolicy={state.conditionPolicy === "force_trail" ? "force_trail" : "package_default"}
-                  onChangePolicy={conditionPolicy => onChange({ ...state, conditionPolicy })}
-                  onChange={next => onChange({ ...state, ...next })}
-                />
-              </div>
-            )}
+            {hasConditions && (() => {
+              const supportsPkgRules = stageTriggers.some(k => Boolean(byKey?.get(k)?.supportsPackageRules));
+              return (
+                <div className={s.grid2}>
+                  <ConditionsField
+                    visibleConditions={visibleConditions}
+                    conditions={conditions}
+                    conditionValues={conditionValues}
+                    fallbackValue={state.conditionValue ?? 50}
+                    conditionPolicy={supportsPkgRules ? (state.conditionPolicy === "force_trail" ? "force_trail" : "package_default") : "force_trail"}
+                    onChangePolicy={supportsPkgRules ? (conditionPolicy => onChange({ ...state, conditionPolicy })) : undefined}
+                    onChange={next => onChange({ ...state, ...next })}
+                  />
+                </div>
+              );
+            })()}
           </>
         ) : null;
 
@@ -3009,7 +3012,8 @@ function ReminderCard({
   const safeBaseDate: BaseDate = visibleBaseDates.some(d => d.id === reminder.countDaysFrom)
     ? reminder.countDaysFrom
     : (visibleBaseDates[0]?.id || "trigger_date");
-  const canPackageTiming = effectiveWorks.some(w => Boolean(w?.supportsScope)) && visibleBaseDates.some(d => d.id !== "trigger_date");
+  const supportsPkgRules = effectiveWorks.some(w => Boolean(w?.supportsPackageRules));
+  const canPackageTiming = supportsPkgRules && visibleBaseDates.some(d => d.id !== "trigger_date");
   const effectiveTimingMode: TimingMode = canPackageTiming && reminder.timingMode === "package" ? "package" : "manual";
   const packageStageOptions: { id: PackageStage; label: string }[] = scope === "onetime"
     ? [{ id: "on_due", label: "On Due Date (Due day)" }]
@@ -3265,8 +3269,8 @@ function ReminderCard({
             conditions={safeConditions}
             conditionValues={conditionValues}
             fallbackValue={reminder.conditionValue}
-            conditionPolicy={reminder.conditionPolicy === "force_trail" ? "force_trail" : "package_default"}
-            onChangePolicy={conditionPolicy => set({ conditionPolicy })}
+            conditionPolicy={supportsPkgRules ? (reminder.conditionPolicy === "force_trail" ? "force_trail" : "package_default") : "force_trail"}
+            onChangePolicy={supportsPkgRules ? (conditionPolicy => set({ conditionPolicy })) : undefined}
             onChange={next => set(next)}
           />
         </div>
@@ -3591,23 +3595,25 @@ function ReminderCard({
 
           {timeoutCfg.enabled && (
             <div className={s.stackField}>
-              <div className={s.stackField}>
-                <label className={s.stackLabel}>
-                  Who controls plan pause / expiry?
-                  <InfoTip text="'Follow Package Settings' obeys the package's own due/grace rules before pausing or expiring the plan. 'Follow This Trail Only' ignores package grace rules and runs your action below right on this trail's schedule." />
-                </label>
-                <CapsuleSelect
-                  className={s.select}
-                  ariaLabel="Timeout condition policy"
-                  value={timeoutCfg.conditionPolicy === "force_trail" ? "force_trail" : "package_default"}
-                  showSelectedTick
-                  onChange={value => setTimeoutCfg({ conditionPolicy: value === "force_trail" ? "force_trail" : "package_default" })}
-                  options={[
-                    { value: "package_default", label: "Follow Package Settings (use the package's own due/grace rules)" },
-                    { value: "force_trail", label: "Follow This Trail Only (override package rules & force this action)" },
-                  ]}
-                />
-              </div>
+              {(supportsPkgRules || (timeoutCfg.actions || []).some(a => a.key.startsWith("plan."))) && (
+                <div className={s.stackField}>
+                  <label className={s.stackLabel}>
+                    Who controls plan pause / expiry?
+                    <InfoTip text="'Follow Package Settings' obeys the package's own due/grace rules before pausing or expiring the plan. 'Follow This Trail Only' ignores package grace rules and runs your action below right on this trail's schedule." />
+                  </label>
+                  <CapsuleSelect
+                    className={s.select}
+                    ariaLabel="Timeout condition policy"
+                    value={timeoutCfg.conditionPolicy === "force_trail" ? "force_trail" : "package_default"}
+                    showSelectedTick
+                    onChange={value => setTimeoutCfg({ conditionPolicy: value === "force_trail" ? "force_trail" : "package_default" })}
+                    options={[
+                      { value: "package_default", label: "Follow Package Settings (use the package's own due/grace rules)" },
+                      { value: "force_trail", label: "Follow This Trail Only (override package rules & force this action)" },
+                    ]}
+                  />
+                </div>
+              )}
               {/* System Action (SSOT from backend, trigger-filtered) */}
               <div className={`${s.stackField} ${s.actionSectionBlock}`}>
                 <label className={s.stackLabel}>Action to run next</label>
@@ -5180,7 +5186,7 @@ function FormDialog({
                       </strong>
                       <span className={s.stackHint}>Runs automatically the moment this sub-stage begins (e.g. Start Deactivation Countdown)</span>
                     </div>
-                    {(st.onStartActions || []).length > 0 && (
+                    {(st.onStartActions || []).some(a => a.key.startsWith("plan.")) && (
                       <div className={s.stackField} style={{ marginBottom: "8px" }}>
                         <label className={s.stackLabel}>
                           Who controls plan pause / expiry?

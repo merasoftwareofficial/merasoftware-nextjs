@@ -32,6 +32,7 @@ export type WorkItem = {
   when: string;
   entityType: string;
   supportsScope: boolean;
+  supportsPackageRules: boolean;
   supportsProgress: boolean;
   supportsLimit: boolean;
   defaultStopOn: string[];
@@ -53,6 +54,7 @@ function triggerToWork(t: TriggerGroup): WorkItem {
     when: t.when || "",
     entityType: t.entityType || "none",
     supportsScope: Boolean(t.supportsScope),
+    supportsPackageRules: Boolean(t.supportsPackageRules),
     supportsProgress: Boolean(t.supportsProgress),
     supportsLimit: Boolean(t.supportsLimit),
     defaultStopOn: Array.isArray(t.defaultStopOn) ? t.defaultStopOn : [],
@@ -86,6 +88,7 @@ export function buildWorkCatalog(data: ActionsData | null): {
       when: "When a project's balance installment due date starts (on Day 1 or at a progress % milestone).",
       entityType: "order",
       supportsScope: true,
+      supportsPackageRules: true,
       supportsProgress: true,
       supportsLimit: false,
       defaultStopOn: ["payment.received", "order.upi_pending"],

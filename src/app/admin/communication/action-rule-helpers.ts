@@ -81,6 +81,7 @@ export type TriggerGroup = {
   when?: string;
   entityType?: string;
   supportsScope?: boolean;
+  supportsPackageRules?: boolean;
   supportsProgress?: boolean;
   supportsLimit?: boolean;
   canStop?: boolean;
