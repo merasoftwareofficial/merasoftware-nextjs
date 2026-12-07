@@ -25,6 +25,7 @@ export function CapsuleSelect<T extends string>({
   className,
   placeholder,
   showSelectedTick = false,
+  menuHeader,
 }: {
   id?: string;
   prefix?: string;
@@ -38,6 +39,7 @@ export function CapsuleSelect<T extends string>({
   className?: string;
   placeholder?: string;
   showSelectedTick?: boolean;
+  menuHeader?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
@@ -135,6 +137,22 @@ export function CapsuleSelect<T extends string>({
       </button>
       {open && !disabled && (
         <div id={listId} className="capsule-panel" role="listbox" aria-label={ariaLabel ?? prefix}>
+          {menuHeader && (
+            <div
+              style={{
+                padding: "6px 8px 8px",
+                marginBottom: 4,
+                borderBottom: "1px solid var(--pn-line, rgba(0,0,0,.08))",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+              onClick={e => e.stopPropagation()}
+            >
+              {menuHeader}
+            </div>
+          )}
           {options.map(option => {
             const selected = option.value === value && option.value !== "";
             return (

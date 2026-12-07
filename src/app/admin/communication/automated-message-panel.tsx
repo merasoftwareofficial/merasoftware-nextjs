@@ -4,7 +4,7 @@ import { CapsuleSelect } from "@/components/capsule-select";
 import { ConfirmDialog, DeleteIconButton, ModalCloseButton, useConfirmDialog } from "@/components/admin-confirm-dialog";
 import { VisualText, VisualTextEditor, type VisualTextEditorHandle } from "@/components/visual-text-editor";
 import { useUnsavedGuard } from "@/components/unsaved-guard";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 import { Loader } from "@/app/admin/email-control/loader";
 import { NumberInput } from "@/components/number-input";
@@ -32,9 +32,48 @@ import {
  */
 
 type TimingSlot = { amount: number; unit: Unit; pos: TimingPos; packageStage?: PackageStage };
-type MessageStep = TimingSlot & { channel: Channel; subject: string; text: string };
+type MessageStep = TimingSlot & { libraryId?: string; libraryName?: string; channel: Channel; subject: string; text: string };
 type TemplateItem = { id: string; name: string; channel: Channel; subject: string; text: string; isDefault: boolean };
 type SingleMsg = { channel: Channel; subject: string; text: string; templates: TemplateItem[] };
+
+type LibraryKind = "template" | "reminder";
+type LibraryAudience = "client" | "admin" | "both";
+type LibraryItem = {
+  id: string;
+  kind: LibraryKind;
+  audience: LibraryAudience;
+  name: string;
+  channel: Channel;
+  subject: string;
+  text: string;
+};
+
+type LibraryOpResult = { ok: boolean; error?: string };
+type MessageLibraryCtxValue = {
+  items: LibraryItem[];
+  upsertItem: (item: LibraryItem) => Promise<LibraryOpResult>;
+  renameItem: (id: string, name: string, audience?: LibraryAudience) => Promise<LibraryOpResult>;
+  deleteItem: (id: string) => Promise<LibraryOpResult>;
+};
+
+const MessageLibraryContext = createContext<MessageLibraryCtxValue>({
+  items: [],
+  upsertItem: async () => ({ ok: true }),
+  renameItem: async () => ({ ok: true }),
+  deleteItem: async () => ({ ok: true }),
+});
+
+function useMessageLibrary() {
+  return useContext(MessageLibraryContext);
+}
+
+function filterLibraryItems(items: LibraryItem[], kind: LibraryKind, filter: LibraryAudience): LibraryItem[] {
+  return items.filter(item => {
+    if (item.kind !== kind) return false;
+    if (filter === "both") return true;
+    return item.audience === filter || item.audience === "both";
+  });
+}
 type InstantBlockState = {
   audience: InstantAudience;
   client: SingleMsg;
@@ -430,6 +469,8 @@ function normalizeSteps(raw: unknown): MessageStep[] {
   return raw.map(item => {
     const st = (item && typeof item === "object" ? item : {}) as Partial<MessageStep>;
     return {
+      ...(typeof st.libraryId === "string" && st.libraryId.trim() ? { libraryId: st.libraryId.trim() } : {}),
+      ...(typeof st.libraryName === "string" && st.libraryName.trim() ? { libraryName: st.libraryName.trim() } : {}),
       amount: typeof st.amount === "number" && Number.isFinite(st.amount) ? Math.max(0, st.amount) : 3,
       unit: st.unit === "hours" ? "hours" : "days",
       pos: st.pos === "on" || st.pos === "after" ? st.pos : "before",
@@ -1902,8 +1943,40 @@ function MessageEditor({
   </div>;
 }
 
+function AudienceFilterPills({
+  value,
+  onChange,
+  ariaLabel = "Filter audience",
+}: {
+  value: LibraryAudience;
+  onChange: (next: LibraryAudience) => void;
+  ariaLabel?: string;
+}) {
+  const opts: { id: LibraryAudience; label: string }[] = [
+    { id: "client", label: "Client" },
+    { id: "admin", label: "Admin" },
+    { id: "both", label: "Both" },
+  ];
+  return (
+    <div className={s.audFilterGroup} role="group" aria-label={ariaLabel}>
+      {opts.map(opt => (
+        <button
+          key={opt.id}
+          type="button"
+          className={value === opt.id ? `${s.audFilterBtn} ${s.audFilterBtnActive}` : s.audFilterBtn}
+          aria-pressed={value === opt.id}
+          onClick={() => onChange(opt.id)}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function TemplateEditorBlock({
   label,
+  audience = "client",
   msg,
   initialTemplateId,
   boxId,
@@ -1916,6 +1989,7 @@ function TemplateEditorBlock({
   onChange,
 }: {
   label: string;
+  audience?: "client" | "admin";
   msg: SingleMsg;
   initialTemplateId?: string;
   boxId?: string;
@@ -1927,6 +2001,8 @@ function TemplateEditorBlock({
   onQuickSave?: (next: SingleMsg) => Promise<QuickSaveResult>;
   onChange: (next: SingleMsg) => void;
 }) {
+  const lib = useMessageLibrary();
+  const [audFilter, setAudFilter] = useState<LibraryAudience>(audience);
   const list = msg.templates?.length ? msg.templates : syncSingleMsg([]).templates;
   const defaultTpl = list.find(t => t.isDefault) || list[0];
   const [selectedId, setSelectedId] = useState<string>(() => (
@@ -1934,6 +2010,7 @@ function TemplateEditorBlock({
   ));
   const [promptMode, setPromptMode] = useState<"" | "new" | "save_as" | "rename">("");
   const [nameInput, setNameInput] = useState("");
+  const [promptAudience, setPromptAudience] = useState<LibraryAudience>(audience);
   const [promptError, setPromptError] = useState("");
   const [savedNotice, setSavedNotice] = useState("");
   const [quickBusy, setQuickBusy] = useState(false);
@@ -1941,13 +2018,37 @@ function TemplateEditorBlock({
     Object.fromEntries(list.map(t => [t.id, { channel: t.channel, subject: t.subject, text: t.text }])),
   );
 
+  const activeTpl = list.find(t => t.id === selectedId) || defaultTpl;
+  const isUnsavedPlaceholder = activeTpl.name.trim().toLowerCase() === "default"
+    && !lib.items.some(i => i.id === activeTpl.id && i.kind === "template");
+  const visibleLibTemplates = useMemo(
+    () => filterLibraryItems(lib.items, "template", audFilter),
+    [lib.items, audFilter],
+  );
+  const dropdownOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string }[] = isUnsavedPlaceholder
+      ? [{ value: "", label: visibleLibTemplates.length ? "Select saved template…" : "No saved templates yet" }]
+      : [];
+    for (const t of list) {
+      if (t.id === activeTpl.id && isUnsavedPlaceholder) continue;
+      seen.add(t.id);
+      opts.push({ value: t.id, label: `${t.name}${t.isDefault ? " ★ Default" : ""}` });
+    }
+    for (const item of visibleLibTemplates) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      opts.push({ value: item.id, label: item.name });
+    }
+    return opts;
+  }, [list, visibleLibTemplates, isUnsavedPlaceholder, activeTpl.id]);
+
   useEffect(() => {
     if (!syncSnapSeq) return;
     setSavedSnap(Object.fromEntries(list.map(t => [t.id, { channel: t.channel, subject: t.subject, text: t.text }])));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncSnapSeq]);
 
-  const activeTpl = list.find(t => t.id === selectedId) || defaultTpl;
   const snap = savedSnap[activeTpl.id] || { channel: activeTpl.channel, subject: activeTpl.subject, text: activeTpl.text };
   const isDirty = activeTpl.channel !== snap.channel || activeTpl.subject !== snap.subject || activeTpl.text !== snap.text;
   const canSave = isDirty || Boolean(hasUnsavedLegacy);
@@ -1994,8 +2095,25 @@ function TemplateEditorBlock({
 
   async function saveActiveTemplate() {
     if (!canSave || busy) return;
+    if (isUnsavedPlaceholder) {
+      openPrompt("save_as");
+      return;
+    }
     const nextMsg = syncSingleMsg(list);
     onChange(nextMsg);
+    const libRes = await lib.upsertItem({
+      id: activeTpl.id,
+      kind: "template",
+      audience,
+      name: activeTpl.name,
+      channel: activeTpl.channel,
+      subject: activeTpl.subject,
+      text: activeTpl.text,
+    });
+    if (!libRes.ok) {
+      setPromptError(libRes.error || "Could not save template to library.");
+      return;
+    }
     await runQuickSave(nextMsg, "Saved ✓", undefined, {
       id: activeTpl.id,
       channel: activeTpl.channel,
@@ -2007,9 +2125,10 @@ function TemplateEditorBlock({
   function openPrompt(mode: "new" | "save_as" | "rename") {
     setPromptMode(mode);
     setPromptError("");
+    setPromptAudience(audience);
     if (mode === "rename") setNameInput(activeTpl.name);
-    else if (mode === "save_as") setNameInput(`${activeTpl.name} copy`);
-    else setNameInput(`Template ${list.length + 1}`);
+    else if (mode === "save_as") setNameInput(isUnsavedPlaceholder ? "" : `${activeTpl.name} copy`);
+    else setNameInput("");
   }
 
   async function confirmPrompt() {
@@ -2018,28 +2137,58 @@ function TemplateEditorBlock({
     const duplicate = list.some(t =>
       (promptMode === "rename" ? t.id !== activeTpl.id : true)
       && t.name.trim().toLowerCase() === clean.toLowerCase(),
+    ) || lib.items.some(item =>
+      item.kind === "template"
+      && (promptMode === "rename" ? item.id !== activeTpl.id : true)
+      && item.name.trim().toLowerCase() === clean.toLowerCase(),
     );
     if (duplicate) {
-      setPromptError("A template with this name already exists.");
+      setPromptError("A saved template with this name already exists.");
       return;
     }
     const mode = promptMode;
-    setPromptMode("");
-    setNameInput("");
-    setPromptError("");
+    const chosenAud = promptAudience;
     if (mode === "rename") {
+      if (lib.items.some(i => i.id === activeTpl.id)) {
+        const res = await lib.renameItem(activeTpl.id, clean, chosenAud);
+        if (!res.ok) {
+          setPromptError(res.error || "Could not rename template.");
+          return;
+        }
+      }
+      setPromptMode("");
+      setNameInput("");
+      setPromptError("");
       const nextMsg = syncSingleMsg(list.map(t => (t.id === activeTpl.id ? { ...t, name: clean } : t)));
       onChange(nextMsg);
       await runQuickSave(nextMsg, "Saved ✓", "Renamed in form");
     } else if (mode === "save_as") {
-      const created = blankTemplate(clean, false, {
+      const created = blankTemplate(clean, isUnsavedPlaceholder ? activeTpl.isDefault : false, {
         channel: activeTpl.channel,
         subject: activeTpl.subject,
         text: activeTpl.text,
       });
-      // Keep original template at its last saved snapshot so Save as new never overwrites it.
-      const restored = list.map(t => (t.id === activeTpl.id ? { ...t, ...snap } : t));
-      const nextMsg = syncSingleMsg([...restored, created]);
+      const res = await lib.upsertItem({
+        id: created.id,
+        kind: "template",
+        audience: chosenAud,
+        name: created.name,
+        channel: created.channel,
+        subject: created.subject,
+        text: created.text,
+      });
+      if (!res.ok) {
+        setPromptError(res.error || "Could not save template.");
+        return;
+      }
+      setPromptMode("");
+      setNameInput("");
+      setPromptError("");
+      // Replace unsaved placeholder, or keep saved original at its last snapshot.
+      const nextList = isUnsavedPlaceholder
+        ? list.map(t => (t.id === activeTpl.id ? created : t))
+        : [...list.map(t => (t.id === activeTpl.id ? { ...t, ...snap } : t)), created];
+      const nextMsg = syncSingleMsg(nextList);
       onChange(nextMsg);
       setSavedSnap(curr => ({
         ...curr,
@@ -2048,8 +2197,27 @@ function TemplateEditorBlock({
       setSelectedId(created.id);
       await runQuickSave(nextMsg, "Saved ✓", "Added in form · Click Save changes");
     } else if (mode === "new") {
-      const created = blankTemplate(clean, false, { channel: activeTpl.channel, subject: "", text: "" });
-      onChange(syncSingleMsg([...list, created]));
+      const created = blankTemplate(clean, isUnsavedPlaceholder ? activeTpl.isDefault : false, { channel: activeTpl.channel, subject: "", text: "" });
+      const res = await lib.upsertItem({
+        id: created.id,
+        kind: "template",
+        audience: chosenAud,
+        name: created.name,
+        channel: created.channel,
+        subject: "",
+        text: "",
+      });
+      if (!res.ok) {
+        setPromptError(res.error || "Could not create template.");
+        return;
+      }
+      setPromptMode("");
+      setNameInput("");
+      setPromptError("");
+      const nextList = isUnsavedPlaceholder
+        ? list.map(t => (t.id === activeTpl.id ? created : t))
+        : [...list, created];
+      onChange(syncSingleMsg(nextList));
       setSavedSnap(curr => ({
         ...curr,
         [created.id]: { channel: created.channel, subject: "", text: "" },
@@ -2074,6 +2242,13 @@ function TemplateEditorBlock({
       message: <>Delete template <strong>&ldquo;{activeTpl.name}&rdquo;</strong>? This cannot be undone.</>,
       confirmLabel: "Delete permanently",
     }))) return;
+    if (lib.items.some(i => i.id === activeTpl.id)) {
+      const res = await lib.deleteItem(activeTpl.id);
+      if (!res.ok) {
+        setPromptError(res.error || "Could not delete template.");
+        return;
+      }
+    }
     const remaining = list.filter(t => t.id !== activeTpl.id);
     const next = syncSingleMsg(remaining);
     onChange(next);
@@ -2096,9 +2271,44 @@ function TemplateEditorBlock({
             <CapsuleSelect
               className={s.select}
               ariaLabel={`${label} template`}
-              value={activeTpl.id}
-              onChange={value => { setSelectedId(value); setPromptMode(""); setPromptError(""); setSavedNotice(""); }}
-              options={list.map(t => ({ value: t.id, label: `${t.name}${t.isDefault ? " ★ Default" : ""}` }))}
+              value={isUnsavedPlaceholder ? "" : activeTpl.id}
+              menuHeader={(
+                <>
+                  <span className={s.miniLabel}>Show:</span>
+                  <AudienceFilterPills value={audFilter} onChange={setAudFilter} ariaLabel={`${label} saved template filter`} />
+                </>
+              )}
+              onChange={value => {
+                setPromptMode("");
+                setPromptError("");
+                setSavedNotice("");
+                if (!value) return;
+                if (list.some(t => t.id === value)) {
+                  setSelectedId(value);
+                  return;
+                }
+                const picked = lib.items.find(item => item.id === value && item.kind === "template");
+                if (picked) {
+                  const attached: TemplateItem = {
+                    id: picked.id,
+                    name: picked.name,
+                    channel: picked.channel,
+                    subject: picked.subject,
+                    text: picked.text,
+                    isDefault: isUnsavedPlaceholder ? activeTpl.isDefault : false,
+                  };
+                  const nextList = isUnsavedPlaceholder
+                    ? list.map(t => (t.id === activeTpl.id ? attached : t))
+                    : [...list, attached];
+                  onChange(syncSingleMsg(nextList));
+                  setSavedSnap(curr => ({
+                    ...curr,
+                    [picked.id]: { channel: picked.channel, subject: picked.subject, text: picked.text },
+                  }));
+                  setSelectedId(picked.id);
+                }
+              }}
+              options={dropdownOptions}
             />
             <span className={s.stackHint}>Auto sending uses ★ Default</span>
           </div>
@@ -2132,7 +2342,7 @@ function TemplateEditorBlock({
           {!activeTpl.isDefault && (
             <button type="button" className={s.miniBtn} disabled={busy} onClick={setAsDefault}>Set Default</button>
           )}
-          <button type="button" className={s.miniBtn} disabled={busy} onClick={() => openPrompt("rename")}>Rename</button>
+          <button type="button" className={s.miniBtn} disabled={busy || isUnsavedPlaceholder} onClick={() => openPrompt("rename")}>Rename</button>
           {list.length > 1 && (
             <button type="button" className={s.miniDangerBtn} disabled={busy} onClick={() => void deleteActive()}>Delete</button>
           )}
@@ -2157,6 +2367,7 @@ function TemplateEditorBlock({
                 if (e.key === "Escape") { e.preventDefault(); setPromptMode(""); setPromptError(""); }
               }}
             />
+            <AudienceFilterPills value={promptAudience} onChange={setPromptAudience} ariaLabel="Template audience" />
             <button type="button" className={s.miniBtn} disabled={!nameInput.trim() || busy} onClick={() => { void confirmPrompt(); }}>Save</button>
             <button type="button" className={s.miniBtn} onClick={() => { setPromptMode(""); setPromptError(""); }}>Cancel</button>
           </div>
@@ -2190,6 +2401,249 @@ function TemplateEditorBlock({
       </div>
       {topControls}
       {bodyContent}
+    </div>
+  );
+}
+
+function ReminderLibraryBar({
+  who,
+  step,
+  onApply,
+  onPatch,
+}: {
+  who: "client" | "admin";
+  step: MessageStep;
+  onApply: (patch: Partial<MessageStep>) => void;
+  onPatch: (patch: Partial<MessageStep>) => void;
+}) {
+  const lib = useMessageLibrary();
+  const [audFilter, setAudFilter] = useState<LibraryAudience>(who);
+  const [promptMode, setPromptMode] = useState<"" | "new" | "save_as" | "rename">("");
+  const [nameInput, setNameInput] = useState("");
+  const [promptAudience, setPromptAudience] = useState<LibraryAudience>(who);
+  const [promptError, setPromptError] = useState("");
+  const [savedNotice, setSavedNotice] = useState("");
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
+
+  const visibleReminders = useMemo(
+    () => filterLibraryItems(lib.items, "reminder", audFilter),
+    [lib.items, audFilter],
+  );
+  const activeItem = useMemo(
+    () => (step.libraryId ? lib.items.find(i => i.id === step.libraryId && i.kind === "reminder") || null : null),
+    [lib.items, step.libraryId],
+  );
+  const isDirty = activeItem
+    ? activeItem.channel !== step.channel || activeItem.subject !== step.subject || activeItem.text !== step.text
+    : Boolean(step.text.trim() || step.subject.trim());
+
+  function flashSaved(labelText = "Saved ✓") {
+    setSavedNotice(labelText);
+    window.setTimeout(() => setSavedNotice(curr => (curr === labelText ? "" : curr)), 2400);
+  }
+
+  function openPrompt(mode: "new" | "save_as" | "rename") {
+    setPromptMode(mode);
+    setPromptError("");
+    setPromptAudience(who);
+    if (mode === "rename" && activeItem) setNameInput(activeItem.name);
+    else if (mode === "save_as") setNameInput(activeItem ? `${activeItem.name} copy` : "");
+    else setNameInput("");
+  }
+
+  async function saveActive() {
+    if (!activeItem) {
+      openPrompt("save_as");
+      return;
+    }
+    const res = await lib.upsertItem({
+      ...activeItem,
+      channel: step.channel,
+      subject: step.subject,
+      text: step.text,
+    });
+    if (!res.ok) {
+      setPromptError(res.error || "Could not save reminder.");
+      return;
+    }
+    setPromptError("");
+    flashSaved("Saved ✓");
+  }
+
+  async function confirmPrompt() {
+    const clean = nameInput.trim();
+    if (!clean) return;
+    const dup = lib.items.some(item =>
+      item.kind === "reminder"
+      && (promptMode === "rename" && activeItem ? item.id !== activeItem.id : true)
+      && item.name.trim().toLowerCase() === clean.toLowerCase(),
+    );
+    if (dup) {
+      setPromptError("A saved reminder with this name already exists.");
+      return;
+    }
+    const mode = promptMode;
+    const chosenAud = promptAudience;
+
+    if (mode === "rename" && activeItem) {
+      const res = await lib.renameItem(activeItem.id, clean, chosenAud);
+      if (!res.ok) { setPromptError(res.error || "Could not rename reminder."); return; }
+      onPatch({ libraryName: clean });
+      flashSaved("Saved ✓");
+    } else if (mode === "save_as") {
+      const id = newObjectIdHex();
+      const res = await lib.upsertItem({
+        id,
+        kind: "reminder",
+        audience: chosenAud,
+        name: clean,
+        channel: step.channel,
+        subject: step.subject,
+        text: step.text,
+      });
+      if (!res.ok) { setPromptError(res.error || "Could not save reminder."); return; }
+      onPatch({ libraryId: id, libraryName: clean });
+      flashSaved("Saved ✓");
+    } else if (mode === "new") {
+      const id = newObjectIdHex();
+      const res = await lib.upsertItem({
+        id,
+        kind: "reminder",
+        audience: chosenAud,
+        name: clean,
+        channel: step.channel,
+        subject: "",
+        text: "",
+      });
+      if (!res.ok) { setPromptError(res.error || "Could not create reminder."); return; }
+      onApply({ libraryId: id, libraryName: clean, channel: step.channel, subject: "", text: "" });
+      flashSaved("Created ✓");
+    }
+    setPromptMode("");
+    setNameInput("");
+    setPromptError("");
+  }
+
+  async function deleteActive() {
+    if (!activeItem) return;
+    if (!(await confirm({
+      title: "Delete saved reminder?",
+      message: <>Delete saved reminder <strong>&ldquo;{activeItem.name}&rdquo;</strong> from the library? Existing trails will keep their current message text.</>,
+      confirmLabel: "Delete permanently",
+    }))) return;
+    const res = await lib.deleteItem(activeItem.id);
+    if (!res.ok) { setPromptError(res.error || "Could not delete reminder."); return; }
+    onPatch({ libraryId: undefined, libraryName: undefined });
+    flashSaved("Deleted");
+  }
+
+  const options = [
+    { value: "", label: visibleReminders.length ? "Select saved reminder…" : "No saved reminders yet" },
+    ...visibleReminders.map(item => ({ value: item.id, label: item.name })),
+  ];
+  if (activeItem && !visibleReminders.some(i => i.id === activeItem.id)) {
+    options.push({ value: activeItem.id, label: activeItem.name });
+  }
+
+  return (
+    <div className={s.tplBar}>
+      <div className={s.gridTemplateChannel}>
+        <div className={s.stackField}>
+          <label className={s.stackLabel}>Saved reminder</label>
+          <CapsuleSelect
+            className={s.select}
+            ariaLabel="Saved reminder"
+            value={activeItem?.id || ""}
+            menuHeader={(
+              <>
+                <span className={s.miniLabel}>Show:</span>
+                <AudienceFilterPills value={audFilter} onChange={setAudFilter} ariaLabel="Filter saved reminders by audience" />
+              </>
+            )}
+            onChange={value => {
+              setPromptMode("");
+              setPromptError("");
+              setSavedNotice("");
+              if (!value) {
+                onPatch({ libraryId: undefined, libraryName: undefined });
+                return;
+              }
+              const picked = lib.items.find(item => item.id === value && item.kind === "reminder");
+              if (picked) {
+                onApply({
+                  libraryId: picked.id,
+                  libraryName: picked.name,
+                  channel: picked.channel,
+                  subject: picked.subject,
+                  text: picked.text,
+                });
+              }
+            }}
+            options={options}
+          />
+        </div>
+
+        <div className={s.stackField}>
+          <label className={s.stackLabel}>Channel</label>
+          <CapsuleSelect
+            className={s.select}
+            ariaLabel="Reminder channel"
+            value={step.channel}
+            onChange={value => {
+              if (savedNotice) setSavedNotice("");
+              onPatch({ channel: value as Channel });
+            }}
+            options={[
+              { value: "whatsapp", label: "WhatsApp only" },
+              { value: "email", label: "Email only" },
+              { value: "both", label: "Both (WhatsApp + Email)" },
+            ]}
+          />
+        </div>
+      </div>
+
+      <div className={s.tplActions}>
+        <button
+          type="button"
+          className={isDirty ? s.miniPrimaryBtn : s.miniBtn}
+          disabled={activeItem ? !isDirty : !step.text.trim()}
+          onClick={saveActive}
+        >
+          Save
+        </button>
+        <button type="button" className={s.miniBtn} onClick={() => openPrompt("save_as")}>Save as new</button>
+        <button type="button" className={s.miniBtn} onClick={() => openPrompt("new")}>+ New</button>
+        <button type="button" className={s.miniBtn} disabled={!activeItem} onClick={() => openPrompt("rename")}>Rename</button>
+        {activeItem && (
+          <button type="button" className={s.miniDangerBtn} onClick={() => void deleteActive()}>Delete</button>
+        )}
+        {savedNotice && <span className={s.tplSavedTag}>{savedNotice}</span>}
+        {confirmDialog}
+      </div>
+
+      {promptMode && (
+        <div className={s.tplPromptRow}>
+          <span className={s.miniLabel}>
+            {promptMode === "new" ? "New reminder name:" : promptMode === "save_as" ? "Save copy as:" : "Rename to:"}
+          </span>
+          <input
+            type="text"
+            className={s.tplPromptInput}
+            maxLength={80}
+            autoFocus
+            value={nameInput}
+            onChange={e => { setNameInput(e.target.value); if (promptError) setPromptError(""); }}
+            onKeyDown={e => {
+              if (e.key === "Enter") { e.preventDefault(); confirmPrompt(); }
+              if (e.key === "Escape") { e.preventDefault(); setPromptMode(""); setPromptError(""); }
+            }}
+          />
+          <AudienceFilterPills value={promptAudience} onChange={setPromptAudience} ariaLabel="Reminder audience" />
+          <button type="button" className={s.miniBtn} disabled={!nameInput.trim()} onClick={confirmPrompt}>Save</button>
+          <button type="button" className={s.miniBtn} onClick={() => { setPromptMode(""); setPromptError(""); }}>Cancel</button>
+        </div>
+      )}
+      {promptError && <span className={s.tplErrText}>{promptError}</span>}
     </div>
   );
 }
@@ -2471,6 +2925,7 @@ function InstantAutoMsgBlock({
               <div data-outline-section={`${stagePrefix}-tpl-client`}>
                 <TemplateEditorBlock
                   label="Client instant message"
+                  audience="client"
                   msg={state.client}
                   initialTemplateId={focusAudience === "client" ? focusTemplateId : undefined}
                   boxId={`${stagePrefix}-tpl-client`}
@@ -2489,6 +2944,7 @@ function InstantAutoMsgBlock({
               <div data-outline-section={`${stagePrefix}-tpl-admin`}>
                 <TemplateEditorBlock
                   label="Admin / Team instant message"
+                  audience="admin"
                   msg={state.admin}
                   initialTemplateId={focusAudience === "admin" ? focusTemplateId : undefined}
                   boxId={`${stagePrefix}-tpl-admin`}
@@ -2713,14 +3169,23 @@ function AudienceBlock({
       )}
 
       {universal ? (
-        <MessageEditor
-          title="Universal Admin message"
-          step={primaryStep}
-          showTiming={false}
-          flat={true}
-          onPreview={accordion?.openPreview}
-          onChange={patch => onUpdateSteps(steps.map(st => ({ ...st, channel: patch.channel ?? st.channel, subject: patch.subject ?? st.subject, text: patch.text ?? st.text })))}
-        />
+        <div className={s.docMsgItem}>
+          <ReminderLibraryBar
+            who={who}
+            step={primaryStep}
+            onApply={patch => onUpdateSteps(steps.map(st => ({ ...st, ...patch })))}
+            onPatch={patch => onUpdateSteps(steps.map(st => ({ ...st, ...patch })))}
+          />
+          <MessageEditor
+            title="Universal Admin message"
+            step={primaryStep}
+            showTiming={false}
+            hideChannel={true}
+            flat={true}
+            onPreview={accordion?.openPreview}
+            onChange={patch => onUpdateSteps(steps.map(st => ({ ...st, channel: patch.channel ?? st.channel, subject: patch.subject ?? st.subject, text: patch.text ?? st.text })))}
+          />
+        </div>
       ) : (
         <div className={s.docFlatGroup}>
           {steps.map((step, idx) => (
@@ -2731,6 +3196,12 @@ function AudienceBlock({
               data-just-moved={moveAnim?.movedIdx === idx ? "true" : undefined}
               data-just-displaced={moveAnim?.displacedIdx === idx ? "true" : undefined}
             >
+              <ReminderLibraryBar
+                who={who}
+                step={step}
+                onApply={patch => onUpdateSteps(steps.map((st, i) => i === idx ? { ...st, ...patch } : st))}
+                onPatch={patch => onUpdateSteps(steps.map((st, i) => i === idx ? { ...st, ...patch } : st))}
+              />
               <MessageEditor
                 title={`Message #${idx + 1}`}
                 step={step}
@@ -2740,6 +3211,7 @@ function AudienceBlock({
                 baseDate={baseDate}
                 canRemove={steps.length > 1}
                 flat={true}
+                hideChannel={true}
                 onPreview={accordion?.openPreview}
                 onMoveUp={idx > 0 ? () => moveStep(idx, -1) : undefined}
                 onMoveDown={idx < steps.length - 1 ? () => moveStep(idx, 1) : undefined}
@@ -5758,11 +6230,68 @@ const automatedCache: {
   actionsAt: number;
   trails: TrailForm[] | null;
   trailsAt: number;
-} = { actionsData: null, actionsAt: 0, trails: null, trailsAt: 0 };
+  libraryItems: LibraryItem[] | null;
+} = { actionsData: null, actionsAt: 0, trails: null, trailsAt: 0, libraryItems: null };
 
 function syncTrailsCache(nextTrails: TrailForm[]) {
   automatedCache.trails = nextTrails;
   automatedCache.trailsAt = Date.now();
+}
+
+function seedLibraryFromTrails(trails: TrailForm[]): LibraryItem[] {
+  const out: LibraryItem[] = [];
+  const seenKeys = new Set<string>();
+  const pushItem = (item: LibraryItem) => {
+    const cleanName = item.name.trim();
+    if (!cleanName || !item.text.trim()) return;
+    const key = `${item.kind}:${cleanName.toLowerCase()}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    out.push({ ...item, name: cleanName });
+  };
+  const collectInstant = (inst: InstantBlockState | undefined) => {
+    if (!inst) return;
+    for (const aud of ["client", "admin"] as const) {
+      for (const tpl of inst[aud]?.templates || []) {
+        pushItem({
+          id: tpl.id,
+          kind: "template",
+          audience: aud,
+          name: tpl.name,
+          channel: tpl.channel,
+          subject: tpl.subject,
+          text: tpl.text,
+        });
+      }
+    }
+  };
+  const collectReminders = (rems: Reminder[] | undefined) => {
+    for (const rem of rems || []) {
+      for (const [aud, steps] of [["client", rem.clientSteps], ["admin", rem.adminSteps]] as const) {
+        for (const st of steps || []) {
+          const fallbackName = st.libraryName || st.subject || st.text.trim().slice(0, 42);
+          pushItem({
+            id: st.libraryId || newObjectIdHex(),
+            kind: "reminder",
+            audience: aud,
+            name: fallbackName,
+            channel: st.channel,
+            subject: st.subject,
+            text: st.text,
+          });
+        }
+      }
+    }
+  };
+  for (const trail of trails) {
+    collectInstant(trail.instant);
+    collectReminders(trail.reminders);
+    for (const st of trail.stages || []) {
+      collectInstant(st.instant);
+      collectReminders(st.reminders);
+    }
+  }
+  return out;
 }
 
 export function AutomatedMessagesPanel({ active }: { active: boolean }) {
@@ -5770,6 +6299,90 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
   const [hasLoadedOnce, setHasLoadedOnce] = useState(() => Boolean(automatedCache.actionsData && automatedCache.trails));
   const [loading, setLoading] = useState(false);
   const [trails, setTrails] = useState<TrailForm[]>(() => automatedCache.trails ?? []);
+  const [libraryItems, setLibraryItems] = useState<LibraryItem[]>(() => automatedCache.libraryItems ?? seedLibraryFromTrails(automatedCache.trails ?? []));
+  const libraryItemsRef = useRef<LibraryItem[]>(libraryItems);
+  libraryItemsRef.current = libraryItems;
+  const persistLibraryRequest = useCallback(async (url: string, method: "POST" | "PUT", body?: Record<string, unknown>): Promise<{ ok: boolean; data?: unknown; error?: string }> => {
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+        cache: "no-store",
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        return { ok: false, error: json?.error || json?.message || "Could not save to library." };
+      }
+      return { ok: true, data: json?.data };
+    } catch {
+      return { ok: false, error: "Could not reach library service." };
+    }
+  }, []);
+  const libraryCtx = useMemo<MessageLibraryCtxValue>(() => ({
+    items: libraryItems,
+    upsertItem: async item => {
+      const prev = libraryItemsRef.current;
+      const exists = prev.some(x => x.id === item.id);
+      setLibraryItems(curr => {
+        const idx = curr.findIndex(x => x.id === item.id);
+        const next = idx >= 0 ? curr.map((x, i) => (i === idx ? item : x)) : [...curr, item];
+        automatedCache.libraryItems = next;
+        return next;
+      });
+      let res = exists
+        ? await persistLibraryRequest(`/api/auto-reply/action-rules/library/${item.id}`, "PUT", {
+            name: item.name,
+            audience: item.audience,
+            channel: item.channel,
+            subject: item.subject,
+            text: item.text,
+          })
+        : await persistLibraryRequest("/api/auto-reply/action-rules/library", "POST", item);
+      if (!res.ok && exists) {
+        res = await persistLibraryRequest("/api/auto-reply/action-rules/library", "POST", item);
+      }
+      if (!res.ok) {
+        setLibraryItems(prev);
+        automatedCache.libraryItems = prev;
+        return { ok: false, error: res.error };
+      }
+      return { ok: true };
+    },
+    renameItem: async (id, name, audience) => {
+      const prev = libraryItemsRef.current;
+      setLibraryItems(curr => {
+        const next = curr.map(x => (x.id === id ? { ...x, name, ...(audience ? { audience } : {}) } : x));
+        automatedCache.libraryItems = next;
+        return next;
+      });
+      const res = await persistLibraryRequest(`/api/auto-reply/action-rules/library/${id}`, "PUT", {
+        name,
+        ...(audience ? { audience } : {}),
+      });
+      if (!res.ok) {
+        setLibraryItems(prev);
+        automatedCache.libraryItems = prev;
+        return { ok: false, error: res.error };
+      }
+      return { ok: true };
+    },
+    deleteItem: async id => {
+      const prev = libraryItemsRef.current;
+      setLibraryItems(curr => {
+        const next = curr.filter(x => x.id !== id);
+        automatedCache.libraryItems = next;
+        return next;
+      });
+      const res = await persistLibraryRequest(`/api/auto-reply/action-rules/library/${id}/delete`, "POST");
+      if (!res.ok) {
+        setLibraryItems(prev);
+        automatedCache.libraryItems = prev;
+        return { ok: false, error: res.error };
+      }
+      return { ok: true };
+    },
+  }), [libraryItems, persistLibraryRequest]);
   const [legacyTriggers, setLegacyTriggers] = useState<string[]>([]);
   const [editing, setEditing] = useState<{ trail: TrailForm; focus: EditFocus } | null>(null);
   const [expandedTplCards, setExpandedTplCards] = useState<Record<string, boolean>>({});
@@ -5849,13 +6462,15 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
 
     setLoading(true);
     try {
-      const [actionsRes, trailsRes] = await Promise.all([
+      const [actionsRes, trailsRes, libRes] = await Promise.all([
         needCatalog ? fetch("/api/auto-reply/actions?view=catalog", { signal, cache: "no-store" }) : Promise.resolve(null),
         needTrails ? fetch("/api/auto-reply/action-rules/trails", { signal, cache: "no-store" }) : Promise.resolve(null),
+        needTrails ? fetch("/api/auto-reply/action-rules/library", { signal, cache: "no-store" }) : Promise.resolve(null),
       ]);
-      const [actionsJson, trailsJson] = await Promise.all([
+      const [actionsJson, trailsJson, libJson] = await Promise.all([
         actionsRes ? actionsRes.json().catch(() => null) : Promise.resolve(null),
         trailsRes ? trailsRes.json().catch(() => null) : Promise.resolve(null),
+        libRes ? libRes.json().catch(() => null) : Promise.resolve(null),
       ]);
       if (!signal.aborted) {
         if (actionsRes?.ok && actionsJson?.data) {
@@ -5871,6 +6486,11 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
           setPanelError("");
         } else if (trailsRes && !trailsRes.ok) {
           setPanelError(trailsJson?.error || "Could not load saved automated messages.");
+        }
+        if (libRes?.ok && Array.isArray(libJson?.data)) {
+          const nextLib = libJson.data as LibraryItem[];
+          automatedCache.libraryItems = nextLib;
+          setLibraryItems(nextLib);
         }
         setHasLoadedOnce(true);
       }
@@ -6217,14 +6837,25 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
 
   async function refreshTrailData(trailId?: string): Promise<{ ok: boolean; trail?: TrailForm | null; deleted?: boolean; error?: string }> {
     try {
-      const trailsRes = await fetch("/api/auto-reply/action-rules/trails", { cache: "no-store" });
-      const trailsJson = await trailsRes.json().catch(() => null);
+      const [trailsRes, libRes] = await Promise.all([
+        fetch("/api/auto-reply/action-rules/trails", { cache: "no-store" }),
+        fetch("/api/auto-reply/action-rules/library", { cache: "no-store" }),
+      ]);
+      const [trailsJson, libJson] = await Promise.all([
+        trailsRes.json().catch(() => null),
+        libRes.json().catch(() => null),
+      ]);
       if (!trailsRes.ok) {
         return { ok: false, error: trailsJson?.error || "Could not refresh latest trails." };
       }
       const nextTrails = Array.isArray(trailsJson?.data) ? trailsJson.data.map(normalizeTrail) : [];
       syncTrailsCache(nextTrails);
       setTrails(nextTrails);
+      if (libRes.ok && Array.isArray(libJson?.data)) {
+        const nextLib = libJson.data as LibraryItem[];
+        automatedCache.libraryItems = nextLib;
+        setLibraryItems(nextLib);
+      }
       if (trailId) {
         const found = nextTrails.find((t: TrailForm) => t._id === trailId) || null;
         if (!found) return { ok: true, deleted: true, trail: null };
@@ -6317,7 +6948,8 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
 
   if (!active && !editing) return null;
 
-  return <section className={s.panel} aria-label="Automated message system">
+  return <MessageLibraryContext.Provider value={libraryCtx}>
+  <section className={s.panel} aria-label="Automated message system">
     <div className={s.toolbar}>
       <div className={s.toolbarText}>
         <p>Create end-to-end trails in one form and manage Trails, Templates, and Reminders cleanly below.</p>
@@ -6920,7 +7552,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
     <ConfirmDialog
       open={Boolean(pendingDeleteTrail)}
       title="Delete trail?"
-      message={pendingDeleteTrail ? <>Are you sure you want to permanently delete <strong>&ldquo;{pendingDeleteTrail.title}&rdquo;</strong>? All its templates, reminders, stages, and scheduled runs will be removed and cannot be undone.</> : ""}
+      message={pendingDeleteTrail ? <>Are you sure you want to permanently delete <strong>&ldquo;{pendingDeleteTrail.title}&rdquo;</strong>? Its stages and scheduled runs will be removed. Your saved templates and saved reminders in the library will NOT be deleted.</> : ""}
       confirmLabel="Delete permanently"
       busyLabel="Deleting…"
       busy={Boolean(busyId)}
@@ -6953,5 +7585,6 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
         onRefresh={refreshTrailData}
       />
     )}
-  </section>;
+  </section>
+  </MessageLibraryContext.Provider>;
 }

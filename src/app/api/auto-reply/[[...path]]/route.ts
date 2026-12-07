@@ -4,7 +4,7 @@ import { AuthError, getSession } from "@/lib/auth";
 import { PortalApiError, portalApiRequest } from "@/lib/portal-api";
 
 type Context = { params: Promise<{ path?: string[] }> };
-const allowed = (method: string, path: string) => (method === "GET" && (["status", "final-message", "reservations", "payment-reminders", "reminder-work-summary", "reminder-runs", "actions", "action-rules", "action-rules/runs", "action-rules/trails"].includes(path) || /^reservations\/[a-f\d]{24}\/paid-projects$/i.test(path))) || (method === "POST" && (["switches", "message", "reply", "final-message/time", "final-message/ignored", "final-message/decision", "action-rules", "action-rules/trails", "action-rules/sync-active"].includes(path) || /^action-rules\/[a-f\d]{24}\/(enabled|delete|enroll-pending)$/i.test(path) || /^action-rules\/trails\/[a-f\d]{24}\/(enabled|delete)$/i.test(path) || /^action-rules\/runs\/[a-f\d]{24}\/cancel$/i.test(path) || /^reminder-runs\/[a-f\d]{24}\/retry$/i.test(path) || /^reservations\/[a-f\d]{24}\/reconcile-paid-project$/i.test(path) || /^package-starts\/[a-f\d]{24}\/close$/i.test(path))) || (method === "PUT" && (/^action-rules\/[a-f\d]{24}$/i.test(path) || /^action-rules\/trails\/[a-f\d]{24}$/i.test(path) || /^actions\/[AB]\d{2,3}$/.test(path)));
+const allowed = (method: string, path: string) => (method === "GET" && (["status", "final-message", "reservations", "payment-reminders", "reminder-work-summary", "reminder-runs", "actions", "action-rules", "action-rules/runs", "action-rules/trails", "action-rules/library"].includes(path) || /^reservations\/[a-f\d]{24}\/paid-projects$/i.test(path))) || (method === "POST" && (["switches", "message", "reply", "final-message/time", "final-message/ignored", "final-message/decision", "action-rules", "action-rules/trails", "action-rules/library", "action-rules/sync-active"].includes(path) || /^action-rules\/[a-f\d]{24}\/(enabled|delete|enroll-pending)$/i.test(path) || /^action-rules\/trails\/[a-f\d]{24}\/(enabled|delete)$/i.test(path) || /^action-rules\/library\/[a-f\d]{24}\/delete$/i.test(path) || /^action-rules\/runs\/[a-f\d]{24}\/cancel$/i.test(path) || /^reminder-runs\/[a-f\d]{24}\/retry$/i.test(path) || /^reservations\/[a-f\d]{24}\/reconcile-paid-project$/i.test(path) || /^package-starts\/[a-f\d]{24}\/close$/i.test(path))) || (method === "PUT" && (/^action-rules\/[a-f\d]{24}$/i.test(path) || /^action-rules\/trails\/[a-f\d]{24}$/i.test(path) || /^action-rules\/library\/[a-f\d]{24}$/i.test(path) || /^actions\/[AB]\d{2,3}$/.test(path)));
 async function handle(request: Request, context: Context) {
   try {
     const path = ((await context.params).path || []).join("/");
@@ -24,6 +24,11 @@ async function handle(request: Request, context: Context) {
     if (path === "reminder-runs") {
       const source = new URL(request.url).searchParams.get("source");
       if (source) params.set("source", source);
+    }
+    if (path === "action-rules/library") {
+      const sp = new URL(request.url).searchParams;
+      if (sp.get("kind")) params.set("kind", sp.get("kind")!);
+      if (sp.get("audience")) params.set("audience", sp.get("audience")!);
     }
     const query = params.size ? `?${params}` : "";
     const data = await portalApiRequest("Auto Reply", `/api/auto-reply/${path}${query}`, request.method, { Cookie: `token=${token}` }, body);
