@@ -2648,6 +2648,53 @@ function ReminderLibraryBar({
   );
 }
 
+function PlanPolicyControl({
+  actions,
+  policy,
+  onChange,
+  scopeLabel,
+  ariaLabel,
+}: {
+  actions?: { key: string }[];
+  policy?: "package_default" | "force_trail";
+  onChange: (next: "package_default" | "force_trail") => void;
+  scopeLabel: "trail" | "stage";
+  ariaLabel: string;
+}) {
+  const hasPlanAction = (actions || []).some(a => a.key.startsWith("plan."));
+  if (!hasPlanAction) return null;
+  const effective = policy === "force_trail" ? "force_trail" : "package_default";
+  const scopeText = scopeLabel === "stage" ? "Stage" : "Trail";
+  return (
+    <div className={s.stackField} style={{ marginTop: "8px" }}>
+      <label className={s.stackLabel}>
+        Who controls plan pause / expiry?
+        <InfoTip text={`'Follow Package Settings' obeys the package's own due/grace rules. 'Follow This ${scopeText} Only' overrides package rules and forces the selected plan action.`} />
+      </label>
+      <CapsuleSelect
+        className={s.select}
+        ariaLabel={ariaLabel}
+        value={effective}
+        showSelectedTick
+        onChange={value => onChange(value === "force_trail" ? "force_trail" : "package_default")}
+        options={[
+          { value: "package_default", label: "Follow Package Settings (use the package's own due/grace rules)" },
+          { value: "force_trail", label: `Follow This ${scopeText} Only (override package rules & force this action)` },
+        ]}
+      />
+      {effective === "package_default" ? (
+        <div className={s.policyWarn}>
+          <strong>Conflict warning:</strong> Your selected Plans &amp; Services action will be <strong>SKIPPED</strong> at runtime because &ldquo;Follow Package Settings&rdquo; is active. Switch to &ldquo;Follow This {scopeText} Only&rdquo; above if you want to override package rules and run it.
+        </div>
+      ) : (
+        <div className={s.policyWarn}>
+          <strong>Override active:</strong> Package&apos;s built-in payment, grace, and auto-deactivation rules will be ignored — this action will run on this {scopeLabel}&apos;s schedule.
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ConditionsField({
   visibleConditions,
   conditions,
@@ -2677,7 +2724,8 @@ function ConditionsField({
   const numericDefs = safeConditions
     .map(k => visibleConditions.find(item => item.id === k))
     .filter((def): def is (typeof visibleConditions)[number] & { valueConfig: NonNullable<(typeof visibleConditions)[number]["valueConfig"]> } => Boolean(def?.valueConfig));
-  const showCustom = !onChangePolicy || conditionPolicy === "force_trail";
+  const showCustom = visibleConditions.length > 1;
+  const effectivePolicy = conditionPolicy === "force_trail" ? "force_trail" : "package_default";
 
   return (
     <div className={`${s.field} ${s.fieldFull}`}>
@@ -2685,19 +2733,28 @@ function ConditionsField({
         <div className={s.stackField} style={{ marginBottom: showCustom ? "8px" : "0" }}>
           <label className={s.stackLabel}>
             Which rules should decide if this sends?
-            <InfoTip text="Choose whether the package's built-in payment/grace rules decide, or your own custom conditions below." />
+            <InfoTip text="Choose whether the package's built-in payment/grace rules remain active (with optional extra filters below), or your custom conditions override package rules." />
           </label>
           <CapsuleSelect
             className={s.select}
             ariaLabel="Condition mode"
-            value={conditionPolicy === "force_trail" ? "force_trail" : "package_default"}
+            value={effectivePolicy}
             showSelectedTick
             onChange={value => onChangePolicy(value === "force_trail" ? "force_trail" : "package_default")}
             options={[
-              { value: "package_default", label: "Use Package Rules (automatic — based on package payment/grace settings)" },
-              { value: "force_trail", label: "Use My Custom Conditions below (ignore package rules)" },
+              { value: "package_default", label: "Use Package Rules + extra conditions below (recommended)" },
+              { value: "force_trail", label: "Override Package Rules — use only my custom conditions below" },
             ]}
           />
+          {effectivePolicy === "force_trail" ? (
+            <div className={s.policyWarn}>
+              <strong>Warning:</strong> Package&apos;s built-in payment, grace, and auto-deactivation rules will be ignored. Only your custom conditions and trail rules will apply.
+            </div>
+          ) : (
+            <span className={s.policyHint}>
+              Package rules remain active. Any conditions selected below act as extra AND filters and do not override package rules.
+            </span>
+          )}
         </div>
       )}
       {showCustom && visibleConditions.length > 1 && (
@@ -4067,25 +4124,6 @@ function ReminderCard({
 
           {timeoutCfg.enabled && (
             <div className={s.stackField}>
-              {(supportsPkgRules || (timeoutCfg.actions || []).some(a => a.key.startsWith("plan."))) && (
-                <div className={s.stackField}>
-                  <label className={s.stackLabel}>
-                    Who controls plan pause / expiry?
-                    <InfoTip text="'Follow Package Settings' obeys the package's own due/grace rules before pausing or expiring the plan. 'Follow This Trail Only' ignores package grace rules and runs your action below right on this trail's schedule." />
-                  </label>
-                  <CapsuleSelect
-                    className={s.select}
-                    ariaLabel="Timeout condition policy"
-                    value={timeoutCfg.conditionPolicy === "force_trail" ? "force_trail" : "package_default"}
-                    showSelectedTick
-                    onChange={value => setTimeoutCfg({ conditionPolicy: value === "force_trail" ? "force_trail" : "package_default" })}
-                    options={[
-                      { value: "package_default", label: "Follow Package Settings (use the package's own due/grace rules)" },
-                      { value: "force_trail", label: "Follow This Trail Only (override package rules & force this action)" },
-                    ]}
-                  />
-                </div>
-              )}
               {/* System Action (SSOT from backend, trigger-filtered) */}
               <div className={`${s.stackField} ${s.actionSectionBlock}`}>
                 <label className={s.stackLabel}>Action to run next</label>
@@ -4136,6 +4174,13 @@ function ReminderCard({
                   </div>
                 )}
               </div>
+              <PlanPolicyControl
+                actions={timeoutCfg.actions}
+                policy={timeoutCfg.conditionPolicy}
+                onChange={conditionPolicy => setTimeoutCfg({ conditionPolicy })}
+                scopeLabel="trail"
+                ariaLabel="Timeout condition policy"
+              />
             </div>
           )}
         </div>
@@ -5658,30 +5703,18 @@ function FormDialog({
                       </strong>
                       <span className={s.stackHint}>Runs automatically the moment this sub-stage begins (e.g. Start Deactivation Countdown)</span>
                     </div>
-                    {(st.onStartActions || []).some(a => a.key.startsWith("plan.")) && (
-                      <div className={s.stackField} style={{ marginBottom: "8px" }}>
-                        <label className={s.stackLabel}>
-                          Who controls plan pause / expiry?
-                          <InfoTip text="Choose whether the package's own due/grace rules decide, or this stage forces the action below." />
-                        </label>
-                        <CapsuleSelect
-                          className={s.select}
-                          ariaLabel="Stage start condition policy"
-                          value={st.onStartConditionPolicy === "force_trail" ? "force_trail" : "package_default"}
-                          showSelectedTick
-                          onChange={value => updateStage(st.id, { onStartConditionPolicy: value === "force_trail" ? "force_trail" : "package_default" })}
-                          options={[
-                            { value: "package_default", label: "Follow Package Settings (use the package's own due/grace rules)" },
-                            { value: "force_trail", label: "Follow This Stage Only (override package rules & force this action)" },
-                          ]}
-                        />
-                      </div>
-                    )}
                     <SystemActionsEditor
                       actions={st.onStartActions || []}
                       availableActions={subStartActionsAvail}
                       emptyLabel="Select One"
                       onChange={onStartActions => updateStage(st.id, { onStartActions })}
+                    />
+                    <PlanPolicyControl
+                      actions={st.onStartActions}
+                      policy={st.onStartConditionPolicy}
+                      onChange={onStartConditionPolicy => updateStage(st.id, { onStartConditionPolicy })}
+                      scopeLabel="stage"
+                      ariaLabel="Stage start condition policy"
                     />
                   </div>
 
