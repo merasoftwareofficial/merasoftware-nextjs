@@ -24,7 +24,13 @@ export async function portalApiRequest<T>(label: string, path: string, method = 
       method, headers: { "Content-Type": "application/json", ...headers }, cache: "no-store", signal: AbortSignal.timeout(25000),
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
-  } catch { throw new PortalApiError(`${label} service is unavailable. Please try again.`); }
+  } catch (err) {
+    const isTimeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    throw new PortalApiError(
+      isTimeout ? `${label} request timed out. Please try again.` : `${label} service is unavailable. Please try again.`,
+      isTimeout ? 504 : 503,
+    );
+  }
   const result = await response.json().catch(() => null);
   if (!response.ok || !result?.success) throw new PortalApiError(result?.message || `${label} request failed.`, response.status >= 400 ? response.status : 502,
     typeof result?.code === "string" ? result.code : undefined, result?.details ?? undefined);
