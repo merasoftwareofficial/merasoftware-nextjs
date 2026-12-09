@@ -137,16 +137,15 @@ export function visualHtmlToMessageMarkup(html: string | null | undefined): stri
   const safe = sanitizeVisualHtml(html);
   if (!safe) return "";
 
+  const wrapInlineMark = (text: string, mark: string): string => {
+    const [, lead = "", core = "", trail = ""] = text.match(/^(\s*)([\s\S]*?)(\s*)$/) || [];
+    return core ? `${lead}${mark}${core}${mark}${trail}` : text;
+  };
+
   const convertInline = (fragment: string): string => {
     const withMarks = fragment
-      .replace(/<strong>([\s\S]*?)<\/strong>/gi, (_, inner: string) => {
-        const clean = convertInline(inner);
-        return clean.trim() ? `**${clean}**` : clean;
-      })
-      .replace(/<em>([\s\S]*?)<\/em>/gi, (_, inner: string) => {
-        const clean = convertInline(inner);
-        return clean.trim() ? `_${clean}_` : clean;
-      })
+      .replace(/<strong>([\s\S]*?)<\/strong>/gi, (_, inner: string) => wrapInlineMark(convertInline(inner), "**"))
+      .replace(/<em>([\s\S]*?)<\/em>/gi, (_, inner: string) => wrapInlineMark(convertInline(inner), "_"))
       .replace(/<u>([\s\S]*?)<\/u>/gi, (_, inner: string) => convertInline(inner))
       .replace(/<br\s*\/?>/gi, "\n")
       .replace(/<[^>]+>/g, "");

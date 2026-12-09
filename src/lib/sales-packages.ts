@@ -33,6 +33,8 @@ export type SalesPackage = {
   inactivityDeactivateDays?: number;
   /** One-time paid inactivity deactivation condition. */
   inactivityCondition?: InactivityCondition;
+  /** Days before inactivity deactivation to start showing portal countdown (default 3, 0 = off). */
+  inactivityCountdownDays?: number;
   /** Packages priced from their category and add-ons (backend helpers/salesPackages.js, 10 + 11 Nov 2026; monthly: the price of a month): the add-ons chosen
    * (what the form sends) and the prices frozen when it was saved (read only; the backend ignores a copy sent back).
    * Missing on packages priced by hand. */

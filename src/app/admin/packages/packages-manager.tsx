@@ -57,7 +57,7 @@ const blankPaymentRule: OneTimePaymentRule = { mode: "current", advanceType: "fi
 // A new package starts one-time and fully paid; whether it has portal uploads and its category are always chosen.
 const blank: SalesPackage = { id: "", name: "", description: "", status: "draft", category: "", regularPrice: 0, discountedPrice: 0, offerExtraPrice: 0, offerSlug: "", inclusions: [], terms: [], linkedPlanIds: [], order: 0, pages: [],
   billing: "one_time", portalUploads: undefined, paymentOptions: ["full"], monthly: undefined, paymentDueDays: 0,
-  paymentRule: { ...blankPaymentRule }, inactivityDeactivateDays: 0, inactivityCondition: "incomplete",
+  paymentRule: { ...blankPaymentRule }, inactivityDeactivateDays: 0, inactivityCondition: "incomplete", inactivityCountdownDays: 3,
   // A new one-time package is priced from its category and add-ons (services: []); an older package has none and keeps its typed price.
   services: [], pricing: undefined };
 // A package switched to monthly starts billed every month, for up to a year, at one fixed monthly price, with
@@ -91,6 +91,7 @@ function toItem(row: SalesPackage, offers: Offer[] = []): Item {
   config.paymentRule = { ...blankPaymentRule, ...(row.paymentRule ?? {}) };
   config.inactivityDeactivateDays = typeof row.inactivityDeactivateDays === "number" && Number.isFinite(row.inactivityDeactivateDays) ? row.inactivityDeactivateDays : 0;
   config.inactivityCondition = row.inactivityCondition ?? "incomplete";
+  config.inactivityCountdownDays = typeof row.inactivityCountdownDays === "number" && Number.isFinite(row.inactivityCountdownDays) ? row.inactivityCountdownDays : 3;
   if (!config.pages) config.pages = [];
   // What the form edits of the frozen pricing is only which add-ons and how many. A hand-priced package has none (its row has no
   // services either); a new package starts with an empty list, so it is priced from its category and add-ons.
@@ -123,6 +124,7 @@ function fromDraft(draft: PackageDraft, offers: Offer[]): { item: Item; form: Of
     paymentRule: { ...blankPaymentRule, ...(raw.paymentRule ?? {}) },
     inactivityDeactivateDays: typeof raw.inactivityDeactivateDays === "number" && Number.isFinite(raw.inactivityDeactivateDays) ? raw.inactivityDeactivateDays : 0,
     inactivityCondition: raw.inactivityCondition ?? "incomplete",
+    inactivityCountdownDays: typeof raw.inactivityCountdownDays === "number" && Number.isFinite(raw.inactivityCountdownDays) ? raw.inactivityCountdownDays : 3,
     // A copy made before add-on pricing has no services and keeps its typed price; nothing is filled in for it.
     services: Array.isArray(raw.services) ? raw.services : undefined, pricing: raw.pricing, repriceFromCurrent: raw.repriceFromCurrent === true ? true : undefined,
     repriceServiceIds: Array.isArray(raw.repriceServiceIds) ? raw.repriceServiceIds : undefined,
@@ -200,6 +202,9 @@ function check(item: Item, offer: OfferForm | null, now: number, extra: Errors =
     }
     if (item.billing !== "monthly" && item.inactivityDeactivateDays !== undefined && (!Number.isInteger(item.inactivityDeactivateDays) || item.inactivityDeactivateDays < 0 || item.inactivityDeactivateDays > 365)) {
       errors.inactivityDeactivateDays = "Enter whole days between 0 and 365.";
+    }
+    if (item.billing !== "monthly" && (item.inactivityDeactivateDays ?? 0) > 0 && item.inactivityCountdownDays !== undefined && (!Number.isInteger(item.inactivityCountdownDays) || item.inactivityCountdownDays < 0 || item.inactivityCountdownDays > 365)) {
+      errors.inactivityCountdownDays = "Enter whole days between 0 and 365.";
     }
   }
   // How customers buy it: all three together (package.md decision 7). An older package without them may stay as it is.
@@ -437,7 +442,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
         ? { paymentOptions: undefined, monthly: current.monthly ?? { ...blankMonthly }, offerExtraPrice: 0,
             paymentRule: rule.balanceDueBasis === "progress" ? { ...rule, balanceDueBasis: "days" } : rule }
         : { paymentOptions: current.paymentOptions?.length ? current.paymentOptions : ["full"], monthly: undefined, paymentDueDays: 0, graceEndAction: undefined,
-            paymentRule: rule, inactivityDeactivateDays: current.inactivityDeactivateDays ?? 0, inactivityCondition: current.inactivityCondition ?? "incomplete" }) };
+            paymentRule: rule, inactivityDeactivateDays: current.inactivityDeactivateDays ?? 0, inactivityCondition: current.inactivityCondition ?? "incomplete", inactivityCountdownDays: current.inactivityCountdownDays ?? 3 }) };
       return services === undefined ? withTypedCategory(next) : next;
     });
   }
@@ -1015,6 +1020,9 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
                   <div className="admin-field"><span>Deactivate when</span><CapsuleSelect ariaLabel="Deactivate when" value={item.inactivityCondition ?? "incomplete"} onChange={value => update("inactivityCondition", value as InactivityCondition)} options={[{ value: "upload_pending", label: "Client upload pending" }, { value: "incomplete", label: "Project incomplete (< 100%)" }]} /><small>Soft-locks uploads and fires Project Deactivated trigger.</small></div>
                 )}
               </div>
+              {(item.inactivityDeactivateDays ?? 0) > 0 && (
+                <label className={`admin-field ${bad("inactivityCountdownDays") ?? ""}`}><span>Show expiry/deactivation countdown (days before)</span><NumberInput aria-label="Show deactivation countdown days before" min={0} max={365} value={item.inactivityCountdownDays ?? 3} onValueChange={n => update("inactivityCountdownDays", n)} onEmpty={() => update("inactivityCountdownDays", 0)} /><small>Default 3 days (e.g. 3, 10, 15). 0 = off. Shows countdown on customer portal before deactivation.</small>{err("inactivityCountdownDays")}</label>
+              )}
             </> : monthly && <>
               <p className={s.note}>A monthly package runs as a plan in the client portal: its billing cycle starts when the client makes the first payment (not when created). The client can stop it any time; it ends after the period paid for.</p>
               {item.portalUploads && <div className={s.twoFields}>

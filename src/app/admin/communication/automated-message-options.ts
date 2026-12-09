@@ -283,6 +283,8 @@ export const PLACEHOLDERS: { token: string; label: string }[] = [
   { token: "{{rejectionReason}}", label: "Rejection reason" },
   { token: "{{deactivationDays}}", label: "Deactivation days left" },
   { token: "{{deactivationDate}}", label: "Deactivation date" },
+  { token: "{{remainingDays}}", label: "Remaining days" },
+  { token: "{{elapsedDays}}", label: "Elapsed days" },
   { token: "{{invoiceLink}}", label: "Invoice link" },
   { token: "{{portalLink}}", label: "Portal link" },
   { token: "{{planLink}}", label: "Plan link" },
