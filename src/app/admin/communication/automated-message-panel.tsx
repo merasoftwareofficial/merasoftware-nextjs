@@ -2650,48 +2650,68 @@ function ReminderLibraryBar({
 
 function PlanPolicyControl({
   actions,
+  availableActions,
   policy,
   onChange,
   scopeLabel,
   ariaLabel,
+  mode = "both",
 }: {
   actions?: { key: string }[];
+  availableActions?: { key: string; label?: string }[];
   policy?: "package_default" | "force_trail";
   onChange: (next: "package_default" | "force_trail") => void;
   scopeLabel: "trail" | "stage";
   ariaLabel: string;
+  mode?: "selector" | "warning" | "both";
 }) {
-  const hasPlanAction = (actions || []).some(a => a.key.startsWith("plan."));
-  if (!hasPlanAction) return null;
+  const selectedPlanActions = (actions || []).filter(a => a.key.startsWith("plan."));
+  const hasSelectedPlanAction = selectedPlanActions.length > 0;
+  const hasAnyPlanOption = availableActions
+    ? availableActions.some(a => a.key.startsWith("plan."))
+    : hasSelectedPlanAction;
   const effective = policy === "force_trail" ? "force_trail" : "package_default";
   const scopeText = scopeLabel === "stage" ? "Stage" : "Trail";
+  const labelMap = new Map((availableActions || []).map(a => [a.key, a.label || a.key]));
+  const selectedPlanNames = selectedPlanActions.map(a => labelMap.get(a.key) || a.key).join(", ");
+
+  const showSelector = (mode === "selector" || mode === "both") && hasAnyPlanOption;
+  const showWarning = (mode === "warning" || mode === "both") && hasSelectedPlanAction;
+  if (!showSelector && !showWarning) return null;
+
   return (
-    <div className={s.stackField} style={{ marginTop: "8px" }}>
-      <label className={s.stackLabel}>
-        Who controls plan pause / expiry?
-        <InfoTip text={`'Follow Package Settings' obeys the package's own due/grace rules. 'Follow This ${scopeText} Only' overrides package rules and forces the selected plan action.`} />
-      </label>
-      <CapsuleSelect
-        className={s.select}
-        ariaLabel={ariaLabel}
-        value={effective}
-        showSelectedTick
-        onChange={value => onChange(value === "force_trail" ? "force_trail" : "package_default")}
-        options={[
-          { value: "package_default", label: "Follow Package Settings (use the package's own due/grace rules)" },
-          { value: "force_trail", label: `Follow This ${scopeText} Only (override package rules & force this action)` },
-        ]}
-      />
-      {effective === "package_default" ? (
-        <div className={s.policyWarn}>
-          <strong>Conflict warning:</strong> Your selected Plans &amp; Services action will be <strong>SKIPPED</strong> at runtime because &ldquo;Follow Package Settings&rdquo; is active. Switch to &ldquo;Follow This {scopeText} Only&rdquo; above if you want to override package rules and run it.
-        </div>
-      ) : (
-        <div className={s.policyWarn}>
-          <strong>Override active:</strong> Package&apos;s built-in payment, grace, and auto-deactivation rules will be ignored — this action will run on this {scopeLabel}&apos;s schedule.
+    <>
+      {showSelector && (
+        <div className={s.stackField} style={{ marginTop: "8px" }}>
+          <label className={s.stackLabel}>
+            Who controls plan pause / expiry?
+            <InfoTip text={`'Follow Package Settings' obeys the package's own due/grace rules. 'Follow This ${scopeText} Only' overrides package rules and forces any selected plan action below.`} />
+          </label>
+          <CapsuleSelect
+            className={s.select}
+            ariaLabel={ariaLabel}
+            value={effective}
+            showSelectedTick
+            onChange={value => onChange(value === "force_trail" ? "force_trail" : "package_default")}
+            options={[
+              { value: "package_default", label: "Follow Package Settings (use the package's own due/grace rules)" },
+              { value: "force_trail", label: `Follow This ${scopeText} Only (override package rules & force selected action)` },
+            ]}
+          />
         </div>
       )}
-    </div>
+      {showWarning && (
+        effective === "package_default" ? (
+          <div className={s.policyWarn} style={{ marginTop: "8px" }}>
+            <strong>Conflict warning:</strong> <strong>{selectedPlanNames}</strong> will be <strong>SKIPPED</strong> at runtime because &ldquo;Follow Package Settings&rdquo; is active. Switch to &ldquo;Follow This {scopeText} Only&rdquo; above if you want to bypass package rules and run it.
+          </div>
+        ) : (
+          <div className={s.policyWarn} style={{ marginTop: "8px" }}>
+            <strong>Bypass warning:</strong> <strong>{selectedPlanNames}</strong> will override the package&apos;s built-in payment, grace, and auto-deactivation rules and run on this {scopeLabel}&apos;s schedule.
+          </div>
+        )
+      )}
+    </>
   );
 }
 
@@ -4124,6 +4144,15 @@ function ReminderCard({
 
           {timeoutCfg.enabled && (
             <div className={s.stackField}>
+              <PlanPolicyControl
+                mode="selector"
+                actions={timeoutCfg.actions}
+                availableActions={liveEscalationActions}
+                policy={timeoutCfg.conditionPolicy}
+                onChange={conditionPolicy => setTimeoutCfg({ conditionPolicy })}
+                scopeLabel="trail"
+                ariaLabel="Timeout condition policy"
+              />
               {/* System Action (SSOT from backend, trigger-filtered) */}
               <div className={`${s.stackField} ${s.actionSectionBlock}`}>
                 <label className={s.stackLabel}>Action to run next</label>
@@ -4175,7 +4204,9 @@ function ReminderCard({
                 )}
               </div>
               <PlanPolicyControl
+                mode="warning"
                 actions={timeoutCfg.actions}
+                availableActions={liveEscalationActions}
                 policy={timeoutCfg.conditionPolicy}
                 onChange={conditionPolicy => setTimeoutCfg({ conditionPolicy })}
                 scopeLabel="trail"
@@ -4274,10 +4305,7 @@ function TrailStageBlock({
   }, [canPullLegacy, stageTriggersCsv, legacyRefreshSeq]);
 
   function addStageReminder() {
-    const defaultStops = [...new Set(
-      stageTriggers.flatMap(k => byKey.get(k)?.defaultStopOn || []),
-    )].filter(k => byKey.has(k) && !stageTriggers.includes(k));
-    const created = newReminder(defaultStops, stageTriggers[0]);
+    const created = newReminder([], stageTriggers[0]);
     onChangeReminders([...reminders, created]);
     if (accordion) accordion.openOnly(`${stagePrefix}-r${created.id}-client-0`);
   }
@@ -4783,11 +4811,7 @@ function FormDialog({
   }
 
   function addStage(mode: "template" | "reminder") {
-    const prefill = lastStopTriggers();
-    const defaultStops = [...new Set(
-      prefill.flatMap(k => byKey.get(k)?.defaultStopOn || []),
-    )].filter(k => byKey.has(k) && !prefill.includes(k));
-    const created = newTrailStage(mode, prefill, defaultStops);
+    const created = newTrailStage(mode, [], []);
     set({ stages: [...form.stages, created] });
     if (mode === "template") accordion.openOnly(`st${created.id}-tpl-client`);
     else if (created.reminder) accordion.openOnly(`st${created.id}-r${created.reminder.id}-client-0`);
@@ -5166,10 +5190,7 @@ function FormDialog({
     : "";
 
   function addFocusedStageReminder() {
-    const defaultStops = [...new Set(
-      focusStageTriggers.flatMap(k => byKey.get(k)?.defaultStopOn || []),
-    )].filter(k => byKey.has(k) && !focusStageTriggers.includes(k));
-    const created = newReminder(defaultStops, focusStageTriggers[0]);
+    const created = newReminder([], focusStageTriggers[0]);
     if (focusStageIdx === 0) {
       updateRootReminders([...form.reminders, created]);
       accordion.openOnly(`s0-r${created.id}-client-0`);
@@ -5703,6 +5724,15 @@ function FormDialog({
                       </strong>
                       <span className={s.stackHint}>Runs automatically the moment this sub-stage begins (e.g. Start Deactivation Countdown)</span>
                     </div>
+                    <PlanPolicyControl
+                      mode="selector"
+                      actions={st.onStartActions}
+                      availableActions={subStartActionsAvail}
+                      policy={st.onStartConditionPolicy}
+                      onChange={onStartConditionPolicy => updateStage(st.id, { onStartConditionPolicy })}
+                      scopeLabel="stage"
+                      ariaLabel="Stage start condition policy"
+                    />
                     <SystemActionsEditor
                       actions={st.onStartActions || []}
                       availableActions={subStartActionsAvail}
@@ -5710,7 +5740,9 @@ function FormDialog({
                       onChange={onStartActions => updateStage(st.id, { onStartActions })}
                     />
                     <PlanPolicyControl
+                      mode="warning"
                       actions={st.onStartActions}
+                      availableActions={subStartActionsAvail}
                       policy={st.onStartConditionPolicy}
                       onChange={onStartConditionPolicy => updateStage(st.id, { onStartConditionPolicy })}
                       scopeLabel="stage"
@@ -5751,6 +5783,95 @@ function FormDialog({
                 </div>
               );
             });
+          };
+
+          const renderScopeStrip = (stageTriggers: string[], isPrimaryStage: boolean) => {
+            const stageSupportsScope = stageTriggers.length > 0 && stageTriggers.some(k => byKey.get(k)?.supportsScope);
+            if (!stageSupportsScope) return null;
+            return (
+              <div className={s.scopeStrip} {...(isPrimaryStage ? { "data-outline-section": "trigger" } : {})}>
+                <div className={s.grid2}>
+                  <div className={s.stackField}>
+                    <label className={s.stackLabel}>
+                      Applies to
+                      <InfoTip text="Choose which packages/plans this trail runs on (All, Monthly only, One-time only, or specific packages)." />
+                    </label>
+                    <CapsuleSelect
+                      className={s.select}
+                      ariaLabel="Package scope"
+                      value={form.scope}
+                      placeholder="Select One"
+                      showSelectedTick
+                      onChange={value => set({ scope: value as PackageScopeMode, selectedPackages: [] })}
+                      options={[
+                        ...(form.scope === "" ? [{ value: "" as const, label: "Select One", disabled: true }] : []),
+                        ...PACKAGE_SCOPES.map(item => ({ value: item.id, label: item.label })),
+                      ]}
+                    />
+                  </div>
+                  {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (
+                    <div className={s.stackField}>
+                      <label className={s.stackLabel}>
+                        If an &quot;All packages&quot; trail already exists for this trigger
+                        <InfoTip text="Decide whether this specific trail replaces the broader 'All packages' trail or runs alongside it." />
+                      </label>
+                      <CapsuleSelect
+                        className={s.select}
+                        ariaLabel="Universal trail override"
+                        value={form.overrideUniversal !== false ? "replace" : "both"}
+                        showSelectedTick
+                        onChange={value => set({ overrideUniversal: value === "replace" })}
+                        options={[
+                          { value: "replace", label: 'Run only this specific trail (skip the "All packages" trail)' },
+                          { value: "both", label: "Run both trails together" },
+                        ]}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {(form.scope === "include" || form.scope === "exclude") && (
+                  <SearchableMultiSelect
+                    ariaLabel="Pick packages"
+                    placeholder={packages.length ? `Select packages to ${form.scope}…` : "No live packages loaded"}
+                    addPlaceholder="Add another package…"
+                    options={packageOptions}
+                    values={form.selectedPackages}
+                    onChange={selectedPackages => set({ selectedPackages })}
+                  />
+                )}
+
+                {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (() => {
+                  const prioOf = (sc: PackageScopeMode | "") => (sc === "include" ? 3 : (sc === "monthly" || sc === "onetime") ? 2 : 1);
+                  const curPrio = prioOf(form.scope);
+                  const curTrigs = new Set(allTrailTriggerKeys(form));
+                  const broader = existingTrails.filter(t => {
+                    if (t._id && form._id && t._id === form._id) return false;
+                    if (t.enabled === false) return false;
+                    if (prioOf(t.scope) >= curPrio) return false;
+                    const tTrigs = allTrailTriggerKeys(t);
+                    return tTrigs.some(k => curTrigs.has(k) && byKey.get(k)?.supportsScope);
+                  });
+                  const broaderNames = broader.slice(0, 3).map(t => {
+                    const lbl = t.triggers.map(k => workLabel(k, byKey)).join(" + ");
+                    const sc = PACKAGE_SCOPES.find(p => p.id === t.scope)?.label || t.scope;
+                    return `${lbl} (${sc})`;
+                  });
+                  const moreCount = Math.max(0, broader.length - broaderNames.length);
+                  return (
+                    <span className={s.stackHint}>
+                      {broader.length > 0
+                        ? (form.overrideUniversal !== false
+                          ? `Replaces ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""} for these packages.`
+                          : `Will run alongside ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""}.`)
+                        : (form.overrideUniversal !== false
+                          ? "Broader/universal trails on these packages will be skipped."
+                          : "Runs together with broader/universal trails.")}
+                    </span>
+                  );
+                })()}
+              </div>
+            );
           };
 
           return (
@@ -5807,90 +5928,7 @@ function FormDialog({
                   currentStages={form.stages}
                   triggerExtras={(
                     <>
-                      {form.triggers.length > 0 && hasPackageScope && (
-                        <div className={s.scopeStrip} data-outline-section="trigger">
-                          <div className={s.grid2}>
-                            <div className={s.stackField}>
-                              <label className={s.stackLabel}>
-                                Applies to
-                                <InfoTip text="Choose which packages/plans this trail runs on (All, Monthly only, One-time only, or specific packages)." />
-                              </label>
-                              <CapsuleSelect
-                                className={s.select}
-                                ariaLabel="Package scope"
-                                value={form.scope}
-                                placeholder="Select One"
-                                showSelectedTick
-                                onChange={value => set({ scope: value as PackageScopeMode, selectedPackages: [] })}
-                                options={[
-                                  ...(form.scope === "" ? [{ value: "" as const, label: "Select One", disabled: true }] : []),
-                                  ...PACKAGE_SCOPES.map(item => ({ value: item.id, label: item.label })),
-                                ]}
-                              />
-                            </div>
-                            {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (
-                              <div className={s.stackField}>
-                                <label className={s.stackLabel}>
-                                  If an &quot;All packages&quot; trail already exists for this trigger
-                                  <InfoTip text="Decide whether this specific trail replaces the broader 'All packages' trail or runs alongside it." />
-                                </label>
-                                <CapsuleSelect
-                                  className={s.select}
-                                  ariaLabel="Universal trail override"
-                                  value={form.overrideUniversal !== false ? "replace" : "both"}
-                                  showSelectedTick
-                                  onChange={value => set({ overrideUniversal: value === "replace" })}
-                                  options={[
-                                    { value: "replace", label: 'Run only this specific trail (skip the "All packages" trail)' },
-                                    { value: "both", label: "Run both trails together" },
-                                  ]}
-                                />
-                              </div>
-                            )}
-                          </div>
-
-                          {(form.scope === "include" || form.scope === "exclude") && (
-                            <SearchableMultiSelect
-                              ariaLabel="Pick packages"
-                              placeholder={packages.length ? `Select packages to ${form.scope}…` : "No live packages loaded"}
-                              addPlaceholder="Add another package…"
-                              options={packageOptions}
-                              values={form.selectedPackages}
-                              onChange={selectedPackages => set({ selectedPackages })}
-                            />
-                          )}
-
-                          {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (() => {
-                            const prioOf = (sc: PackageScopeMode | "") => (sc === "include" ? 3 : (sc === "monthly" || sc === "onetime") ? 2 : 1);
-                            const curPrio = prioOf(form.scope);
-                            const curTrigs = new Set(allTrailTriggerKeys(form));
-                            const broader = existingTrails.filter(t => {
-                              if (t._id && form._id && t._id === form._id) return false;
-                              if (t.enabled === false) return false;
-                              if (prioOf(t.scope) >= curPrio) return false;
-                              const tTrigs = allTrailTriggerKeys(t);
-                              return tTrigs.some(k => curTrigs.has(k) && byKey.get(k)?.supportsScope);
-                            });
-                            const broaderNames = broader.slice(0, 3).map(t => {
-                              const lbl = t.triggers.map(k => workLabel(k, byKey)).join(" + ");
-                              const sc = PACKAGE_SCOPES.find(p => p.id === t.scope)?.label || t.scope;
-                              return `${lbl} (${sc})`;
-                            });
-                            const moreCount = Math.max(0, broader.length - broaderNames.length);
-                            return (
-                              <span className={s.stackHint}>
-                                {broader.length > 0
-                                  ? (form.overrideUniversal !== false
-                                    ? `Replaces ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""} for these packages.`
-                                    : `Will run alongside ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""}.`)
-                                  : (form.overrideUniversal !== false
-                                    ? "Broader/universal trails on these packages will be skipped."
-                                    : "Runs together with broader/universal trails.")}
-                              </span>
-                            );
-                          })()}
-                        </div>
-                      )}
+                      {renderScopeStrip(form.triggers, true)}
                       {legacyData && (
                         <div className={s.legacyBanner} data-pulled={legacyPulled} role="status">
                           <div className={s.noticeText}>
@@ -6092,6 +6130,7 @@ function FormDialog({
                         onChangeTriggers={next => changeStageTriggers(stage, next)}
                         onChangeInstant={instant => updateStage(stage.id, { instant })}
                         onChangeReminders={rems => updateStage(stage.id, { reminders: rems, reminder: rems[0] || null })}
+                        triggerExtras={renderScopeStrip(stage.triggers, false)}
                       />
 
                       {renderSubStages(stage.id)}
@@ -6114,11 +6153,7 @@ function FormDialog({
               <span>
                 {!primaryKey
                   ? "Choose a trigger point first to add follow-up stages"
-                  : lastStopActiveCov.length > 0
-                    ? `“${lastStopActiveCov.map(c => c.triggerLabel).join(", ")}” already has an active trail (runs automatically on stop). Add a stage only if you need a separate message.`
-                    : lastStops.length > 0
-                      ? `Next stage pre-selects “${triggersLabel(lastStops, byKey)}” (editable)`
-                      : "Add another Template or Reminder stage"}
+                  : "Add another Template or Reminder stage"}
               </span>
             </div>
             <div className={s.continueActions}>
