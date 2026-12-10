@@ -275,7 +275,11 @@ export const CONDITIONS = [
 export const PLACEHOLDERS: { token: string; label: string }[] = [
   { token: "{{name}}", label: "Client name" },
   { token: "{{package}}", label: "Package / Plan / Project" },
-  { token: "{{amount}}", label: "Amount" },
+  { token: "{{invoiceAmount}}", label: "Invoice amount" },
+  { token: "{{packageTotal}}", label: "Package total" },
+  { token: "{{paidAmount}}", label: "Paid amount" },
+  { token: "{{remainingAmount}}", label: "Remaining amount" },
+  { token: "{{paymentType}}", label: "Payment type" },
   { token: "{{dueDate}}", label: "Due date" },
   { token: "{{graceEndDate}}", label: "Grace end date" },
   { token: "{{graceDays}}", label: "Grace days" },
