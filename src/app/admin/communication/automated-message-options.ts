@@ -92,7 +92,7 @@ export function buildWorkCatalog(data: ActionsData | null): {
       supportsProgress: true,
       supportsLimit: false,
       defaultStopOn: ["payment.received", "order.upi_pending"],
-      conditions: ["anytime", "unpaid", "installment_due", "has_grace_period"],
+      conditions: ["anytime", "unpaid", "installment_due", "has_grace_period", "within_grace_period"],
       baseDates: ["due_date", "deactivation_date", "trigger_date"],
       systemActions: ["stage.continue", "reminders.stop_all", "lead.create", "lead.change_stage", "lead.add_note"],
     };
@@ -265,6 +265,7 @@ export const CONDITIONS = [
   { id: "pending_approval", label: "UPI submitted — waiting for admin approval" },
   { id: "installment_due", label: "Installment is due" },
   { id: "has_grace_period", label: "Package has a grace period" },
+  { id: "within_grace_period", label: "Only while grace period is active" },
   { id: "upload_pending", label: "Client data upload is pending" },
   { id: "progress_min", label: "Project progress is at least (%)", value: true, defaultVal: 50, max: 100 },
   { id: "limit_min", label: "Portal upload limit remaining is at least", value: true, defaultVal: 1, max: 1000 },

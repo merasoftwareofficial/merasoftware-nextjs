@@ -8,7 +8,7 @@ export type RuleStep = {
   subject: string;
   text: string;
 };
-export type RuleCondition = "anytime" | "unpaid" | "paid" | "installment_due" | "upload_pending" | "has_grace_period";
+export type RuleCondition = "anytime" | "unpaid" | "paid" | "installment_due" | "upload_pending" | "has_grace_period" | "within_grace_period";
 export type RuleScopeKind = "all" | "monthly" | "one_time" | "package" | "offer_payment";
 export type DoAlsoType = "change_lead_stage" | "add_lead_note" | "stop_reminders";
 export type DoAlsoStep = { type: DoAlsoType; stage?: string; note?: string };
@@ -214,7 +214,8 @@ export function ruleSummaryLine(rule: ActionRuleRecord) {
     : rule.condition === "paid" ? " · If paid"
       : rule.condition === "installment_due" ? " · If installment due"
         : rule.condition === "upload_pending" ? " · If upload pending"
-          : rule.condition === "has_grace_period" ? " · If package has grace period" : "";
+          : rule.condition === "has_grace_period" ? " · If package has grace period"
+            : rule.condition === "within_grace_period" ? " · While grace period active" : "";
   const prog = (rule.minProgress ?? 0) > 0 ? ` · Progress >= ${rule.minProgress}%` : "";
   const lim = rule.maxRemainingLimit !== null && rule.maxRemainingLimit !== undefined ? ` · Limit <= ${rule.maxRemainingLimit}` : "";
   const origins = rule.originFilter?.length ? ` · Only ${rule.originFilter.join(", ")}` : "";
