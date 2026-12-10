@@ -76,7 +76,7 @@ export function textToVisualHtml(value: string | null | undefined): string {
   if (!trimmed) return "";
   if (isVisualHtml(trimmed)) return sanitizeVisualHtml(trimmed);
 
-  const blocks = trimmed.split(/\r?\n\s*\r?\n/);
+  const blocks = trimmed.split(/\r?\n[ \t]*\r?\n/);
   const htmlBlocks = blocks.map(block => {
     const lines = block.split(/\r?\n/);
     const nonEmpty = lines.filter(l => l.trim().length > 0);
@@ -163,7 +163,8 @@ export function visualHtmlToMessageMarkup(html: string | null | undefined): stri
     const inner = match[2];
 
     if (tag === "p") {
-      const line = convertInline(inner).replace(/\r\n/g, "\n");
+      const isBlankBreak = /^(\s*<br\s*\/?>\s*)*$/i.test(inner);
+      const line = isBlankBreak ? "" : convertInline(inner).replace(/\r\n/g, "\n");
       parts.push(line);
     } else if (tag === "ul") {
       const items: string[] = [];

@@ -6186,18 +6186,18 @@ function FormDialog({
           <button
             type="button"
             className={s.ghostBtn}
-            disabled={!primaryKey || saving || refreshing}
+            disabled={!primaryKey || !hasPendingChanges || saving || refreshing}
             onClick={() => { void handleSaveStayOpen(); }}
           >
             {saving ? "Saving…" : "Save changes"}
           </button>
           <button
             type="button"
-            className={s.primaryBtn}
-            disabled={!primaryKey || saving || refreshing}
-            onClick={handleSaveClick}
+            className={hasPendingChanges ? s.primaryBtn : s.ghostBtn}
+            disabled={(hasPendingChanges && !primaryKey) || saving || refreshing}
+            onClick={hasPendingChanges ? handleSaveClick : onClose}
           >
-            {saving ? "Saving…" : "Save changes & close"}
+            {saving ? "Saving…" : (hasPendingChanges ? "Save changes & close" : "Close")}
           </button>
         </div>
       </footer>
