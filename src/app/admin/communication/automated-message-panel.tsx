@@ -22,7 +22,7 @@ import {
   MAX_CHAIN_DEPTH, PACKAGE_SCOPES, PLACEHOLDERS,
   timingPositionLabel,
   type BaseDate, type Channel, type InstantAudience, type MessageMode,
-  type PackageScopeMode, type PackageStage, type ReminderAudience, type RepeatMode,
+  type PackageScopeMode, type PackageStage, type PackageTimingKind, type ReminderAudience, type RepeatMode,
   type TimingMode, type TimingPos, type Unit, type WorkFolder, type WorkItem,
 } from "./automated-message-options";
 
@@ -476,7 +476,7 @@ function normalizeSteps(raw: unknown): MessageStep[] {
       amount: typeof st.amount === "number" && Number.isFinite(st.amount) ? Math.max(0, st.amount) : 3,
       unit: st.unit === "hours" ? "hours" : "days",
       pos: st.pos === "on" || st.pos === "after" ? st.pos : "before",
-      packageStage: st.packageStage === "pre_due" || st.packageStage === "on_due" || st.packageStage === "grace" ? st.packageStage : "on_due",
+      packageStage: st.packageStage === "pre_due" || st.packageStage === "on_due" || st.packageStage === "grace" || st.packageStage === "pre_deactivation" || st.packageStage === "on_deactivation" ? st.packageStage : "on_due",
       channel: st.channel === "email" || st.channel === "both" ? st.channel : "whatsapp",
       subject: typeof st.subject === "string" ? st.subject : "",
       text: typeof st.text === "string" ? st.text : "",
@@ -1921,7 +1921,7 @@ function MessageEditor({
               <CapsuleSelect
                 className={s.select}
                 ariaLabel={`${title} package stage`}
-                value={step.packageStage || "on_due"}
+                value={packageStageOptions?.some(o => o.id === step.packageStage) ? (step.packageStage || packageStageOptions[0].id) : (packageStageOptions?.[0]?.id || "on_due")}
                 showSelectedTick
                 onChange={value => onChange({ packageStage: value as PackageStage })}
                 options={(packageStageOptions || [
@@ -3107,22 +3107,18 @@ function InstantAutoMsgBlock({
                 )}
               </div>
             )}
-            {hasConditions && (() => {
-              const supportsPkgRules = stageTriggers.some(k => Boolean(byKey?.get(k)?.supportsPackageRules));
-              return (
-                <div className={s.grid2}>
-                  <ConditionsField
-                    visibleConditions={visibleConditions}
-                    conditions={conditions}
-                    conditionValues={conditionValues}
-                    fallbackValue={state.conditionValue ?? 50}
-                    conditionPolicy={supportsPkgRules ? (state.conditionPolicy === "force_trail" ? "force_trail" : "package_default") : "force_trail"}
-                    onChangePolicy={supportsPkgRules ? (conditionPolicy => onChange({ ...state, conditionPolicy })) : undefined}
-                    onChange={next => onChange({ ...state, ...next })}
-                  />
-                </div>
-              );
-            })()}
+            {hasConditions && (
+              <div className={s.grid2}>
+                <ConditionsField
+                  visibleConditions={visibleConditions}
+                  conditions={conditions}
+                  conditionValues={conditionValues}
+                  fallbackValue={state.conditionValue ?? 50}
+                  conditionPolicy="force_trail"
+                  onChange={next => onChange({ ...state, ...next })}
+                />
+              </div>
+            )}
           </>
         ) : null;
 
@@ -3321,7 +3317,7 @@ function AudienceBlock({
                 <CapsuleSelect
                   className={s.select}
                   ariaLabel="Package stage"
-                  value={slot.packageStage || "on_due"}
+                  value={packageStageOptions?.some(o => o.id === slot.packageStage) ? (slot.packageStage || packageStageOptions[0].id) : (packageStageOptions?.[0]?.id || "on_due")}
                   showSelectedTick
                   onChange={value => onUpdateSteps(steps.map((st, i) => i === idx ? { ...st, packageStage: value as PackageStage } : st))}
                   options={(packageStageOptions || [
@@ -3696,17 +3692,30 @@ function ReminderCard({
     ? reminder.countDaysFrom
     : (visibleBaseDates[0]?.id || "trigger_date");
   const supportsPkgRules = effectiveWorks.some(w => Boolean(w?.supportsPackageRules));
-  const canPackageTiming = supportsPkgRules && visibleBaseDates.some(d => d.id !== "trigger_date");
+  const resolvedPkgTimingKind: PackageTimingKind | null = (() => {
+    for (const w of effectiveWorks) {
+      const k = w?.packageTimingKind || null;
+      if (k === "monthly_billing" && scope !== "onetime") return "monthly_billing";
+      if (k === "onetime_inactivity" && scope !== "monthly") return "onetime_inactivity";
+    }
+    return null;
+  })();
+  const canPackageTiming = resolvedPkgTimingKind !== null;
   const effectiveTimingMode: TimingMode = canPackageTiming && reminder.timingMode === "package" ? "package" : "manual";
-  const packageStageOptions: { id: PackageStage; label: string }[] = scope === "onetime"
-    ? [{ id: "on_due", label: "On Due Date (Due day)" }]
+  const packageStageOptions: { id: PackageStage; label: string }[] = resolvedPkgTimingKind === "onetime_inactivity"
+    ? [
+        { id: "pre_deactivation", label: "Pre-Deactivation Countdown (Package countdown days)" },
+        { id: "on_deactivation", label: "On Auto-Deactivation Date (Inactivity deactivation day)" },
+      ]
     : [
         { id: "pre_due", label: "Pre-Due (Package pre-due reminder days)" },
         { id: "on_due", label: "On Due Date (Due day)" },
         { id: "grace", label: "During Grace (Package grace reminder days)" },
       ];
   const isDueAnchored = effectiveTimingMode === "package" || safeBaseDate !== "trigger_date";
-  const dueTargetLabel = safeBaseDate === "grace_end_date"
+  const dueTargetLabel = effectiveTimingMode === "package" && resolvedPkgTimingKind === "onetime_inactivity"
+    ? "auto-deactivation date"
+    : safeBaseDate === "grace_end_date"
     ? "grace end date"
     : safeBaseDate === "expiry_date"
       ? "expiry date"
@@ -3756,7 +3765,10 @@ function ReminderCard({
       : (reminder.countDaysFrom === "trigger_date" && preferredBase !== "trigger_date" ? preferredBase : reminder.countDaysFrom);
     const nextConds = normalizeConditionsList(reminder.conditions, reminder.condition).filter(k => nextAllowed.includes(k));
     const safeNextConds = nextConds.length ? nextConds : ["any"];
-    const nextCanPkg = targetWorks.some(w => Boolean(w?.supportsScope)) && nextBaseDates.some(d => d.id !== "trigger_date");
+    const nextCanPkg = targetWorks.some(w => {
+      const k = w?.packageTimingKind || null;
+      return (k === "monthly_billing" && scope !== "onetime") || (k === "onetime_inactivity" && scope !== "monthly");
+    });
     set({
       startTrigger: nextStart,
       timingMode: nextCanPkg ? (reminder.timingMode || "manual") : "manual",
@@ -3949,15 +3961,21 @@ function ReminderCard({
       {/* 3. Send only if (live SSOT trigger-specific conditions — multi-select chips, auto-hidden when only Always) + Repeat + Stop + Escalation */}
       <div className={s.grid2}>
         <div className={s.fieldFull} data-outline-section={`${stagePrefix}-condition`}>
-          <ConditionsField
-            visibleConditions={visibleConditions}
-            conditions={safeConditions}
-            conditionValues={conditionValues}
-            fallbackValue={reminder.conditionValue}
-            conditionPolicy={supportsPkgRules ? (reminder.conditionPolicy === "force_trail" ? "force_trail" : "package_default") : "force_trail"}
-            onChangePolicy={supportsPkgRules ? (conditionPolicy => set({ conditionPolicy })) : undefined}
-            onChange={next => set(next)}
-          />
+          {(() => {
+            const isDeactivationReminder = safeBaseDate === "deactivation_date"
+              || (effectiveTimingMode === "package" && resolvedPkgTimingKind === "onetime_inactivity");
+            return (
+              <ConditionsField
+                visibleConditions={visibleConditions}
+                conditions={safeConditions}
+                conditionValues={conditionValues}
+                fallbackValue={reminder.conditionValue}
+                conditionPolicy={isDeactivationReminder ? (reminder.conditionPolicy === "force_trail" ? "force_trail" : "package_default") : "force_trail"}
+                onChangePolicy={isDeactivationReminder ? (conditionPolicy => set({ conditionPolicy })) : undefined}
+                onChange={next => set(next)}
+              />
+            );
+          })()}
         </div>
 
         <div className={`${s.stackField} ${s.fieldFull}`}>

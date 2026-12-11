@@ -82,6 +82,7 @@ export type TriggerGroup = {
   entityType?: string;
   supportsScope?: boolean;
   supportsPackageRules?: boolean;
+  packageTimingKind?: "monthly_billing" | "onetime_inactivity" | null;
   supportsProgress?: boolean;
   supportsLimit?: boolean;
   canStop?: boolean;
@@ -158,7 +159,7 @@ export type ActionRow = {
 };
 
 export type ActionCategory = { name: string; meaning: string };
-export type ActionPackageOption = { slug: string; name: string };
+export type ActionPackageOption = { slug: string; name: string; billing?: "monthly" | "one_time" };
 export type ActionsData = {
   actions: ActionRow[];
   triggers?: TriggerGroup[];

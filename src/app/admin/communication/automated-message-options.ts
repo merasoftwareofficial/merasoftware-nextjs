@@ -15,7 +15,8 @@ export type Unit = "days" | "hours";
 export type Channel = "whatsapp" | "email" | "both";
 export type TimingPos = "before" | "on" | "after";
 export type TimingMode = "manual" | "package";
-export type PackageStage = "pre_due" | "on_due" | "grace";
+export type PackageTimingKind = "monthly_billing" | "onetime_inactivity";
+export type PackageStage = "pre_due" | "on_due" | "grace" | "pre_deactivation" | "on_deactivation";
 export type BaseDate = "trigger_date" | "due_date" | "grace_end_date" | "expiry_date" | "deadline_date" | "deactivation_date";
 export type InstantAudience = "off" | "client" | "admin" | "both";
 export type ReminderAudience = "client" | "admin" | "both";
@@ -33,6 +34,7 @@ export type WorkItem = {
   entityType: string;
   supportsScope: boolean;
   supportsPackageRules: boolean;
+  packageTimingKind?: PackageTimingKind | null;
   supportsProgress: boolean;
   supportsLimit: boolean;
   defaultStopOn: string[];
@@ -56,6 +58,7 @@ function triggerToWork(t: TriggerGroup): WorkItem {
     entityType: t.entityType || "none",
     supportsScope: Boolean(t.supportsScope),
     supportsPackageRules: Boolean(t.supportsPackageRules),
+    packageTimingKind: t.packageTimingKind || null,
     supportsProgress: Boolean(t.supportsProgress),
     supportsLimit: Boolean(t.supportsLimit),
     defaultStopOn: Array.isArray(t.defaultStopOn) ? t.defaultStopOn : [],
