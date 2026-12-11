@@ -39,6 +39,7 @@ export type WorkItem = {
   conditions: string[];
   baseDates?: BaseDate[];
   systemActions?: string[] | null;
+  actors?: ("admin" | "user")[];
 };
 
 export type WorkFolder = {
@@ -65,6 +66,7 @@ function triggerToWork(t: TriggerGroup): WorkItem {
       ? (t.baseDates.filter((d): d is BaseDate => ["trigger_date", "due_date", "grace_end_date", "expiry_date", "deadline_date", "deactivation_date"].includes(d)))
       : ["trigger_date"],
     systemActions: Array.isArray(t.systemActions) ? t.systemActions : null,
+    actors: Array.isArray(t.actors) && t.actors.length ? t.actors : ["admin", "user"],
   };
 }
 
@@ -95,6 +97,7 @@ export function buildWorkCatalog(data: ActionsData | null): {
       conditions: ["anytime", "unpaid", "installment_due", "has_grace_period", "within_grace_period"],
       baseDates: ["due_date", "deactivation_date", "trigger_date"],
       systemActions: ["stage.continue", "reminders.stop_all", "lead.create", "lead.change_stage", "lead.add_note"],
+      actors: ["admin", "user"],
     };
     raw.push(instItem);
     byKey.set(instItem.key, instItem);

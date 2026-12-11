@@ -118,6 +118,7 @@ type Reminder = {
   repeatMode: RepeatMode;
   repeatForDays: number;
   repeatEveryDays: number;
+  repeatEveryHours?: number;
   repeatPerDay: number;
   repeatWindowStart?: string;
   repeatWindowEnd?: string;
@@ -380,6 +381,7 @@ const newReminder = (defaultStops: string[] = [], triggerKey?: string): Reminder
     repeatMode: "off",
     repeatForDays: 7,
     repeatEveryDays: 2,
+    repeatEveryHours: 1,
     repeatPerDay: 1,
     repeatWindowStart: "",
     repeatWindowEnd: "",
@@ -558,13 +560,29 @@ function formatMinutes12h(totalMin: number): string {
   return `${h12}:${String(m).padStart(2, "0")} ${ampm}`;
 }
 
+function isHourlyReminder(rem: Pick<Reminder, "audience" | "clientSteps" | "adminSteps" | "timingMode">): boolean {
+  if (rem.timingMode === "package") return false;
+  const active: MessageStep[] = [
+    ...(rem.audience === "client" || rem.audience === "both" ? rem.clientSteps : []),
+    ...(rem.audience === "admin" || rem.audience === "both" ? rem.adminSteps : []),
+  ];
+  return active.length > 0 && active.every(st => st.pos !== "on" && st.unit === "hours");
+}
+
 function describeRepeatWindowSlots(
   start?: string,
   end?: string,
   perDay = 1,
+  hourly = false,
 ): { slots: string[]; error?: string } {
   const sMin = parseTimeMinutes(start);
   const eMin = parseTimeMinutes(end);
+  if (hourly) {
+    if (!start && !end) return { slots: [] };
+    if (sMin === null || eMin === null) return { slots: [], error: "Set both Start time and End time." };
+    if (eMin <= sMin) return { slots: [], error: "End time must be after Start time." };
+    return { slots: [formatMinutes12h(sMin), formatMinutes12h(eMin)] };
+  }
   if (perDay <= 1) {
     if (!start) return { slots: [] };
     if (sMin === null) return { slots: [], error: "Choose a valid Start time." };
@@ -621,6 +639,7 @@ function normalizeReminder(raw: unknown, depth = 0): Reminder {
     repeatMode,
     repeatForDays: safeForDays,
     repeatEveryDays: typeof r.repeatEveryDays === "number" && Number.isFinite(r.repeatEveryDays) ? Math.max(1, r.repeatEveryDays) : 2,
+    repeatEveryHours: typeof r.repeatEveryHours === "number" && Number.isFinite(r.repeatEveryHours) ? Math.min(24, Math.max(1, Math.round(r.repeatEveryHours))) : 1,
     repeatPerDay: typeof r.repeatPerDay === "number" && Number.isFinite(r.repeatPerDay) ? Math.min(4, Math.max(1, r.repeatPerDay)) : 1,
     repeatWindowStart: normalizeTimeString(r.repeatWindowStart),
     repeatWindowEnd: normalizeTimeString(r.repeatWindowEnd),
@@ -1234,7 +1253,8 @@ function cleanSingleReminder(
   const label = triggersLabel(effTriggers, byKey);
 
   if (repeatMode !== "off") {
-    const winCheck = describeRepeatWindowSlots(rem.repeatWindowStart, rem.repeatWindowEnd, rem.repeatPerDay);
+    const hourly = isHourlyReminder(rem);
+    const winCheck = describeRepeatWindowSlots(rem.repeatWindowStart, rem.repeatWindowEnd, rem.repeatPerDay, hourly);
     if (winCheck.error) {
       return { error: `${winCheck.error} (in ${stageLabel} Reminder: ${label})`, errorBoxId: `${stagePrefix}-r${rem.id}` };
     }
@@ -1461,23 +1481,108 @@ function prepareTrailForSave(form: TrailForm, byKey: Map<string, WorkItem>, cata
   };
 }
 
-function buildFlowTokens(form: TrailForm, byKey: Map<string, WorkItem>): string[] {
-  if (!form.triggers.length) return [];
-  const out: string[] = [triggersLabel(form.triggers, byKey)];
-  if (form.instant.audience !== "off") out.push(`Instant (${audienceShort(form.instant.audience)})`);
-  for (const rem of form.reminders) {
-    out.push(`Reminder (${audienceShort(rem.audience)})`);
-    if (rem.stopOn.length) out.push(`Stop: ${triggersLabel(rem.stopOn, byKey)}`);
+function trailScopeBadgeLabel(trail: TrailForm): string {
+  if (trail.scope === "monthly") return "Monthly";
+  if (trail.scope === "onetime") return "One-time";
+  if (trail.scope === "include") {
+    const n = trail.selectedPackages.length;
+    return n > 0 ? `${n} ${n === 1 ? "package" : "packages"}` : "Specific packages";
   }
-  form.stages.forEach((st, idx) => {
-    const label = triggersLabel(st.triggers, byKey) || `Stage ${idx + 2}`;
-    if (st.instant.audience !== "off") out.push(`${label}: Instant`);
-    for (const rem of stageRemindersOf(st)) {
-      out.push(`${label}: Reminder`);
-      if (rem.stopOn.length) out.push(`Stop: ${triggersLabel(rem.stopOn, byKey)}`);
+  if (trail.scope === "exclude") {
+    const n = trail.selectedPackages.length;
+    return n > 0 ? `Excl. ${n} ${n === 1 ? "package" : "packages"}` : "Exclude packages";
+  }
+  return "All packages";
+}
+
+function summarizeAudienceSet(list: (InstantAudience | ReminderAudience)[]): string {
+  const hasClient = list.some(a => a === "client" || a === "both");
+  const hasAdmin = list.some(a => a === "admin" || a === "both");
+  if (hasClient && hasAdmin) return "Client & Admin";
+  if (hasAdmin) return "Admin";
+  return "Client";
+}
+
+function collectChannelsFromMsg(msg: SingleMsg | undefined, out: Set<"whatsapp" | "email">) {
+  if (!msg) return;
+  const activeTpls = (msg.templates || []).filter(t => t.text.trim());
+  const channels = activeTpls.length ? activeTpls.map(t => t.channel) : (msg.text.trim() ? [msg.channel] : []);
+  for (const ch of channels) {
+    if (ch === "whatsapp" || ch === "both") out.add("whatsapp");
+    if (ch === "email" || ch === "both") out.add("email");
+  }
+}
+
+function collectChannelsFromSteps(steps: MessageStep[] | undefined, out: Set<"whatsapp" | "email">) {
+  for (const st of steps || []) {
+    if (st.channel === "whatsapp" || st.channel === "both") out.add("whatsapp");
+    if (st.channel === "email" || st.channel === "both") out.add("email");
+  }
+}
+
+function buildTrailCardSummary(form: TrailForm, byKey: Map<string, WorkItem>): { title: string; badges: string[] } {
+  const stageTriggerLabels: string[] = [];
+  const pushTriggerLabel = (keys: string[]) => {
+    const label = triggersLabel(keys, byKey);
+    if (label && !stageTriggerLabels.includes(label)) stageTriggerLabels.push(label);
+  };
+  pushTriggerLabel(form.triggers);
+  for (const st of form.stages) pushTriggerLabel(st.triggers);
+  const title = stageTriggerLabels.join(" → ") || "Automated message trail";
+
+  const badges: string[] = [];
+  const hasScope = allTrailTriggerKeys(form).some(k => byKey.get(k)?.supportsScope);
+  if (hasScope) {
+    badges.push(trailScopeBadgeLabel(form));
+    if (form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") {
+      badges.push(form.overrideUniversal !== false ? "Replaces universal" : "Runs with universal");
     }
-  });
-  return out;
+  }
+
+  const instantAuds: InstantAudience[] = [];
+  const remAuds: ReminderAudience[] = [];
+  const channels = new Set<"whatsapp" | "email">();
+  let hasAutoAction = false;
+
+  const inspectInstant = (inst: InstantBlockState) => {
+    if (inst.audience === "off") return;
+    instantAuds.push(inst.audience);
+    if (inst.audience === "client" || inst.audience === "both") collectChannelsFromMsg(inst.client, channels);
+    if (inst.audience === "admin" || inst.audience === "both") collectChannelsFromMsg(inst.admin, channels);
+  };
+  const inspectReminders = (rems: Reminder[]) => {
+    for (const rem of rems) {
+      remAuds.push(rem.audience);
+      if (rem.audience === "client" || rem.audience === "both") collectChannelsFromSteps(rem.clientSteps, channels);
+      if (rem.audience === "admin" || rem.audience === "both") collectChannelsFromSteps(rem.adminSteps, channels);
+      if (rem.onTimeout?.enabled && (rem.onTimeout.actions || []).length > 0) hasAutoAction = true;
+    }
+  };
+
+  inspectInstant(form.instant);
+  inspectReminders(form.reminders);
+  for (const st of form.stages) {
+    if ((st.onStartActions || []).length > 0) hasAutoAction = true;
+    inspectInstant(st.instant);
+    inspectReminders(stageRemindersOf(st));
+  }
+
+  if (instantAuds.length > 0) {
+    badges.push(`${instantAuds.length} Instant · ${summarizeAudienceSet(instantAuds)}`);
+  }
+  if (remAuds.length > 0) {
+    const noun = remAuds.length === 1 ? "Reminder" : "Reminders";
+    badges.push(`${remAuds.length} ${noun} · ${summarizeAudienceSet(remAuds)}`);
+  }
+  const stageCount = 1 + form.stages.length;
+  badges.push(`${stageCount} ${stageCount === 1 ? "Stage" : "Stages"}`);
+  if (channels.has("whatsapp") && channels.has("email")) badges.push("WhatsApp + Email");
+  else if (channels.has("whatsapp")) badges.push("WhatsApp");
+  else if (channels.has("email")) badges.push("Email");
+
+  if (hasAutoAction) badges.push("Auto-action");
+
+  return { title, badges };
 }
 
 /**
@@ -2852,6 +2957,7 @@ function InstantAutoMsgBlock({
   state,
   stagePrefix = "s0",
   stageTriggers = [],
+  actorTriggers,
   byKey,
   catalogConditions = [],
   accordion,
@@ -2870,6 +2976,7 @@ function InstantAutoMsgBlock({
   state: InstantBlockState;
   stagePrefix?: string;
   stageTriggers?: string[];
+  actorTriggers?: string[];
   byKey?: Map<string, WorkItem>;
   catalogConditions?: ConditionCatalogItem[];
   accordion?: AccordionCtrl;
@@ -2923,6 +3030,24 @@ function InstantAutoMsgBlock({
 
       {(() => {
         const hasActorControls = Boolean(onChangeAdminControl && onChangeUserControl);
+        const actorTriggerKeys = (actorTriggers ?? stageTriggers).filter(Boolean);
+        let showAdminActor = false;
+        let showUserActor = false;
+        if (hasActorControls && actorTriggerKeys.length > 0) {
+          for (const k of actorTriggerKeys) {
+            const actors = byKey?.get(k)?.actors;
+            if (Array.isArray(actors) && actors.length > 0) {
+              if (actors.includes("admin")) showAdminActor = true;
+              if (actors.includes("user")) showUserActor = true;
+            } else {
+              showAdminActor = true;
+              showUserActor = true;
+            }
+          }
+        }
+        const hasVisibleActorControls = showAdminActor || showUserActor;
+        const adminControlVal = adminActionControl || "auto";
+        const allowAdminReview = state.audience !== "admin" || adminControlVal === "review";
         const visibleConditions = byKey
           ? getApplicableConditions(stageTriggers.map(k => byKey.get(k)), catalogConditions, "reminder")
             .map(c => ({ id: c.key, label: c.label, group: c.group || "Conditions", valueConfig: c.valueConfig }))
@@ -2930,52 +3055,56 @@ function InstantAutoMsgBlock({
         const hasConditions = visibleConditions.length > 1;
         const conditions = normalizeConditionsList(state.conditions, state.condition || "any");
         const conditionValues = normalizeConditionValues(state.conditionValues, state.condition || "any", state.conditionValue ?? 50);
-        const controlsNode = state.audience !== "off" && (hasActorControls || hasConditions) ? (
+        const controlsNode = state.audience !== "off" && (hasVisibleActorControls || hasConditions) ? (
           <>
-            {hasActorControls && (
-              <div className={s.grid2}>
-                <div className={s.stackField}>
-                  <label className={s.stackLabel}>When Admin does it</label>
-                  <CapsuleSelect
-                    className={s.select}
-                    ariaLabel="When Admin performs this trigger"
-                    value={adminActionControl || "auto"}
-                    onChange={value => onChangeAdminControl!(value as "auto" | "review" | "off")}
-                    options={[
-                      { value: "auto", label: "Auto (send immediately)" },
-                      { value: "review", label: "Show live Send popup" },
-                      { value: "off", label: "Off" },
-                    ]}
-                  />
-                  <span className={s.stackHint}>
-                    {(adminActionControl || "auto") === "review"
-                      ? "Opens live Send / Edit popup on Admin's screen."
-                      : (adminActionControl || "auto") === "off"
-                        ? "No instant message on Admin action."
-                        : "Sends immediately on Admin action."}
-                  </span>
-                </div>
-                <div className={s.stackField}>
-                  <label className={s.stackLabel}>When Client / System does it</label>
-                  <CapsuleSelect
-                    className={s.select}
-                    ariaLabel="When Client or System triggers this automatically"
-                    value={userActionControl || "auto"}
-                    onChange={value => onChangeUserControl!(value as "auto" | "review" | "off")}
-                    options={[
-                      { value: "auto", label: "Auto (send immediately)" },
-                      { value: "review", label: "Hold in Review & delivery" },
-                      { value: "off", label: "Off" },
-                    ]}
-                  />
-                  <span className={s.stackHint}>
-                    {(userActionControl || "auto") === "review"
-                      ? "Holds in Review & delivery for Admin approval."
-                      : (userActionControl || "auto") === "off"
-                        ? "No instant message on Client / System trigger."
-                        : "Sends automatically on Client / System trigger."}
-                  </span>
-                </div>
+            {hasVisibleActorControls && (
+              <div className={showAdminActor && showUserActor ? s.grid2 : undefined}>
+                {showAdminActor && (
+                  <div className={s.stackField}>
+                    <label className={s.stackLabel}>When Admin does it</label>
+                    <CapsuleSelect
+                      className={s.select}
+                      ariaLabel="When Admin performs this trigger"
+                      value={adminControlVal}
+                      onChange={value => onChangeAdminControl!(value as "auto" | "review" | "off")}
+                      options={[
+                        { value: "auto", label: "Auto (send immediately)" },
+                        ...(allowAdminReview ? [{ value: "review", label: "Show live Send popup" }] : []),
+                        { value: "off", label: "Off" },
+                      ]}
+                    />
+                    <span className={s.stackHint}>
+                      {adminControlVal === "review"
+                        ? "Opens live Send / Edit popup on Admin's screen."
+                        : adminControlVal === "off"
+                          ? "No instant message on Admin action."
+                          : "Sends immediately on Admin action."}
+                    </span>
+                  </div>
+                )}
+                {showUserActor && (
+                  <div className={s.stackField}>
+                    <label className={s.stackLabel}>When Client / System does it</label>
+                    <CapsuleSelect
+                      className={s.select}
+                      ariaLabel="When Client or System triggers this automatically"
+                      value={userActionControl || "auto"}
+                      onChange={value => onChangeUserControl!(value as "auto" | "review" | "off")}
+                      options={[
+                        { value: "auto", label: "Auto (send immediately)" },
+                        { value: "review", label: "Hold in Review & delivery" },
+                        { value: "off", label: "Off" },
+                      ]}
+                    />
+                    <span className={s.stackHint}>
+                      {(userActionControl || "auto") === "review"
+                        ? "Holds in Review & delivery for Admin approval."
+                        : (userActionControl || "auto") === "off"
+                          ? "No instant message on Client / System trigger."
+                          : "Sends automatically on Client / System trigger."}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
             {hasConditions && (() => {
@@ -3593,6 +3722,8 @@ function ReminderCard({
 
   const showClient = reminder.audience === "client" || reminder.audience === "both";
   const showAdmin = reminder.audience === "admin" || reminder.audience === "both";
+  const isHourly = isHourlyReminder({ ...reminder, timingMode: effectiveTimingMode });
+  const everyHoursVal = Math.min(24, Math.max(1, Math.round(reminder.repeatEveryHours || 1)));
 
   const msgCount = (showClient ? reminder.clientSteps.length : 0) + (showAdmin ? reminder.adminSteps.length : 0);
   const repeatSummary = reminder.repeatMode === "permanent"
@@ -3845,13 +3976,16 @@ function ReminderCard({
                   const nextMode = value as RepeatMode;
                   set({
                     repeatMode: nextMode,
+                    ...(nextMode !== "off" && isHourly && !reminder.repeatWindowStart && !reminder.repeatWindowEnd
+                      ? { repeatWindowStart: "10:00", repeatWindowEnd: "20:00" }
+                      : {}),
                     ...(nextMode === "permanent" && timeoutCfg.enabled ? { onTimeout: { ...timeoutCfg, enabled: false } } : {}),
                   });
                 }}
                 options={[
                   { value: "off", label: "Off — Send scheduled steps once (no repeat)" },
                   ...(isDueAnchored ? [{ value: "until_due", label: `Repeat until ${dueTargetLabel}` }] : []),
-                  { value: "permanent", label: "Repeat daily until stopped" },
+                  { value: "permanent", label: isHourly ? "Repeat hourly until stopped" : "Repeat daily until stopped" },
                   { value: "limited", label: "Repeat for fixed number of days" },
                 ]}
               />
@@ -3870,7 +4004,20 @@ function ReminderCard({
                 />
               </div>
             )}
-            {reminder.repeatMode !== "off" && (
+            {reminder.repeatMode !== "off" && (isHourly ? (
+              <div className={s.stackField} style={{ flex: "0 0 auto" }}>
+                <label className={s.stackLabel}>Every (hours)</label>
+                <NumberInput
+                  className={s.numInput}
+                  min={1}
+                  max={24}
+                  aria-label="Repeat every hours"
+                  value={everyHoursVal}
+                  emptyOnBlur="revert"
+                  onValueChange={n => set({ repeatEveryHours: Math.min(24, Math.max(1, Math.round(n))) })}
+                />
+              </div>
+            ) : (
               <>
                 <div className={s.stackField} style={{ flex: "0 0 auto" }}>
                   <label className={s.stackLabel}>Every (days)</label>
@@ -3909,10 +4056,11 @@ function ReminderCard({
                   />
                 </div>
               </>
-            )}
+            ))}
           </div>
           {reminder.repeatMode !== "off" && (() => {
-            const win = describeRepeatWindowSlots(reminder.repeatWindowStart, reminder.repeatWindowEnd, reminder.repeatPerDay);
+            const showEndTime = isHourly || reminder.repeatPerDay > 1;
+            const win = describeRepeatWindowSlots(reminder.repeatWindowStart, reminder.repeatWindowEnd, reminder.repeatPerDay, isHourly);
             const tzLabel = reminder.repeatTimezone === "client_local" && reminder.audience !== "admin"
               ? (reminder.audience === "both" ? "Client: local time · Admin: India IST" : "Client's local time")
               : "India (IST)";
@@ -3921,7 +4069,7 @@ function ReminderCard({
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: reminder.repeatPerDay > 1 ? "repeat(3, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))",
+                    gridTemplateColumns: showEndTime ? "repeat(3, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))",
                     gap: 12,
                     alignItems: "end",
                   }}
@@ -3939,11 +4087,11 @@ function ReminderCard({
                       onChange={e => set({ repeatWindowStart: e.target.value })}
                     />
                   </div>
-                  {reminder.repeatPerDay > 1 && (
+                  {showEndTime && (
                     <div className={s.stackField} style={{ minWidth: 0 }}>
                       <label className={s.stackLabel}>
                         End time
-                        <InfoTip text="1x/day sends at Start time; 2x/day sends at both Start time and End time." />
+                        <InfoTip text={isHourly ? "Hourly repeats only send between Start time and End time (skips nighttime)." : "1x/day sends at Start time; 2x/day sends at both Start time and End time."} />
                       </label>
                       <input
                         type="time"
@@ -3974,6 +4122,16 @@ function ReminderCard({
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
                   {win.error ? (
                     <p className={s.whenHint} style={{ color: "var(--pn-err, #b91c1c)", fontWeight: 600, margin: 0 }}>{win.error}</p>
+                  ) : isHourly ? (
+                    win.slots.length === 2 ? (
+                      <p className={s.whenHint} style={{ margin: 0 }}>
+                        Repeats every <strong>{everyHoursVal}h</strong> between <strong>{win.slots[0]} – {win.slots[1]}</strong> ({tzLabel})
+                      </p>
+                    ) : (
+                      <p className={s.whenHint} style={{ margin: 0 }}>
+                        Repeats every <strong>{everyHoursVal}h</strong> (24/7 — set Start &amp; End time to skip nighttime).
+                      </p>
+                    )
                   ) : win.slots.length > 0 ? (
                     <p className={s.whenHint} style={{ margin: 0 }}>
                       Will send at: <strong>{win.slots.join(", ")}</strong> ({tzLabel})
@@ -4395,6 +4553,14 @@ function TrailStageBlock({
         state={instant}
         stagePrefix={stagePrefix}
         stageTriggers={stageTriggers}
+        actorTriggers={stageId === 0
+          ? [
+              ...stageTriggers,
+              ...(currentStages || [])
+                .filter(st => st.instant?.audience && st.instant.audience !== "off")
+                .flatMap(st => st.triggers || []),
+            ]
+          : stageTriggers}
         byKey={byKey}
         catalogConditions={catalogConditions}
         accordion={accordion}
@@ -5587,6 +5753,14 @@ function FormDialog({
               state={focusStageIdx === 0 ? form.instant : (focusStageObj?.instant || blankInstant("client"))}
               stagePrefix={focusStageIdx === 0 ? "s0" : `st${focusStageObj?.id ?? 0}`}
               stageTriggers={focusStageTriggers}
+              actorTriggers={focusStageIdx === 0
+                ? [
+                    ...focusStageTriggers,
+                    ...form.stages
+                      .filter(st => st.instant?.audience && st.instant.audience !== "off")
+                      .flatMap(st => st.triggers || []),
+                  ]
+                : focusStageTriggers}
               byKey={byKey}
               catalogConditions={catalogConditions}
               accordion={accordion}
@@ -6288,8 +6462,18 @@ function summarizeReminderTiming(rem: Reminder): string {
 }
 
 function summarizeRepeat(rem: Reminder): string {
-  const win = describeRepeatWindowSlots(rem.repeatWindowStart, rem.repeatWindowEnd, rem.repeatPerDay);
-  const winText = win.slots.length > 0 ? ` [${win.slots.join(", ")} ${rem.repeatTimezone === "client_local" && rem.audience !== "admin" ? "Local" : "IST"}]` : "";
+  const hourly = isHourlyReminder(rem);
+  const win = describeRepeatWindowSlots(rem.repeatWindowStart, rem.repeatWindowEnd, rem.repeatPerDay, hourly);
+  const tzShort = rem.repeatTimezone === "client_local" && rem.audience !== "admin" ? "Local" : "IST";
+  if (hourly) {
+    const eh = Math.min(24, Math.max(1, Math.round(rem.repeatEveryHours || 1)));
+    const winText = win.slots.length === 2 ? ` [${win.slots[0]}–${win.slots[1]} ${tzShort}]` : "";
+    if (rem.repeatMode === "permanent") return `Every ${eh}h${winText} until stop`;
+    if (rem.repeatMode === "until_due") return `Every ${eh}h${winText} until due date`;
+    if (rem.repeatMode === "limited") return `Every ${eh}h for ${rem.repeatForDays}d${winText}`;
+    return "No repeat";
+  }
+  const winText = win.slots.length > 0 ? ` [${win.slots.join(", ")} ${tzShort}]` : "";
   if (rem.repeatMode === "permanent") return `Every ${rem.repeatEveryDays}d (${rem.repeatPerDay}x/day${winText}) until stop`;
   if (rem.repeatMode === "until_due") return `Every ${rem.repeatEveryDays}d (${rem.repeatPerDay}x/day${winText}) until due date`;
   if (rem.repeatMode === "limited") return `Every ${rem.repeatEveryDays}d for ${rem.repeatForDays}d (${rem.repeatPerDay}x/day${winText})`;
@@ -7111,10 +7295,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
       ) : (
         <div className={s.list}>
           {filteredTrails.map(trail => {
-            const title = trail.triggers.map(k => workLabel(k, catalog.byKey)).join(" + ");
-            const tokens = buildFlowTokens(trail, catalog.byKey).slice(1);
-            const hasScope = allTrailTriggerKeys(trail).some(k => catalog.byKey.get(k)?.supportsScope);
-            const scopeLabel = PACKAGE_SCOPES.find(p => p.id === trail.scope)?.label;
+            const { title, badges } = buildTrailCardSummary(trail, catalog.byKey);
             const isOn = trail.enabled !== false;
             const busy = busyId === trail._id;
             return (
@@ -7122,19 +7303,18 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
                 <div className={s.listMain}>
                   <div className={s.listTitleRow}>
                     <strong>{title}</strong>
-                    {hasScope && scopeLabel && <span className={s.badge}>{scopeLabel}</span>}
-                    {hasScope && (trail.scope === "monthly" || trail.scope === "onetime" || trail.scope === "include") && (
-                      <span className={s.badge}>{trail.overrideUniversal !== false ? "Replaces universal" : "Runs with universal"}</span>
-                    )}
-                    {(trail.control === "review" || trail.adminActionControl === "review" || trail.userActionControl === "review") && <span className={s.reviewBadge}>Review</span>}
                     <span className={s.liveTag} data-live={isOn}>
                       <span className={s.liveDot} aria-hidden="true" />
                       {isOn ? "Active" : "Paused"}
                     </span>
                   </div>
-                  <p className={s.listSummary}>
-                    {tokens.length ? tokens.join(" → ") : "Trigger only (no message or reminder added yet)"}
-                  </p>
+                  {badges.length > 0 ? (
+                    <div className={s.listBadgeRow}>
+                      {badges.map(b => <span key={b} className={s.badge}>{b}</span>)}
+                    </div>
+                  ) : (
+                    <p className={s.listSummary}>Trigger only (no message or reminder added yet)</p>
+                  )}
                 </div>
                 <div className={s.listActions}>
                   <button type="button" className={s.ghostBtn} disabled={busy} onClick={() => void toggleEnabled(trail)}>

@@ -59,9 +59,10 @@
   border-color: var(--pn-accent);
   box-shadow: 0 2px 10px rgb(0 0 0 / .06);
 }
-.listMain { display: grid; gap: 4px; min-width: 0; }
+.listMain { display: grid; gap: 6px; min-width: 0; }
 .listTitleRow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .listTitleRow strong { font-size: var(--fs-text); font-weight: 650; color: var(--pn-text); }
+.listBadgeRow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .listSummary {
   margin: 0;
   font-size: var(--fs-meta);
@@ -415,7 +416,7 @@
   width: max-content;
   max-width: min(380px, 88vw);
 }
-.dialog :global(.capsule-panel) button {
+.dialog :global(.capsule-panel) button[role="option"] {
   white-space: normal;
   text-align: left;
 }
@@ -864,7 +865,7 @@
   width: max-content;
   max-width: min(380px, 88vw);
 }
-.panel :global(.capsule-panel) button {
+.panel :global(.capsule-panel) button[role="option"] {
   white-space: normal;
   text-align: left;
 }
@@ -891,15 +892,6 @@
   border-radius: 999px;
   background: var(--pn-ok-bg);
   color: var(--pn-ok);
-  font-size: var(--fs-tag);
-  font-weight: 700;
-}
-.reviewBadge {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--pn-raised);
-  border: 1px solid var(--pn-accent);
-  color: var(--pn-accent);
   font-size: var(--fs-tag);
   font-weight: 700;
 }
@@ -1030,6 +1022,7 @@
   font: inherit;
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: background .12s, color .12s;
 }

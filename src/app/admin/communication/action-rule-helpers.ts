@@ -89,6 +89,7 @@ export type TriggerGroup = {
   conditions?: { key: string; label: string }[];
   baseDates?: string[];
   systemActions?: string[] | null;
+  actors?: ("admin" | "user")[];
   origins: TriggerOrigin[];
   builtIn?: BuiltInInfo;
   rules?: ActionRuleRecord[];
