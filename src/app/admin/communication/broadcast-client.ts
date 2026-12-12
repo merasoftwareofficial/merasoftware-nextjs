@@ -52,6 +52,7 @@ export type BroadcastTemplate = {
   name: string;
   purpose?: "legacy" | "broadcast" | "offer_campaign";
   offerSlug?: string;
+  isUniversalDefault?: boolean;
   updatedAt?: string;
   doc: JSONContent;
   media?: BroadcastMedia | null;
@@ -60,12 +61,32 @@ export type BroadcastTemplate = {
   position?: "before" | "after";
 };
 
+export type AutoPublishSettings = {
+  enabled: boolean;
+  rule: "offer_or_universal" | "force_universal";
+  channel: "whatsapp" | "email" | "both";
+};
+
+export type OptOutSettings = {
+  trigger: string;
+  whatsappText: string;
+  emailText: string;
+  confirmText: string;
+};
+
+export type OptInSettings = {
+  trigger: string;
+  welcomeText: string;
+  inviteText: string;
+};
+
 export type BroadcastRun = {
   id: string;
   audience: string;
   channel?: string;
   title: string;
   state: string;
+  scheduledAt?: string | null;
   total: number;
   createdAt: string;
   counts: Record<string, number>;
@@ -95,6 +116,37 @@ export type BroadcastRecipientResults = {
   page: number;
   pages: number;
   total: number;
+};
+
+export type SubscriberItem = {
+  leadId: string;
+  name: string;
+  nameConfirmed: boolean;
+  kind: "Lead" | "Client";
+  status: string;
+  phone: string;
+  altPhone: string;
+  email: string;
+  offerSubscribedAt: string | null;
+  eligible: boolean;
+  eligibility: string;
+};
+
+export type SubscribersResult = {
+  items: SubscriberItem[];
+  total: number;
+  page: number;
+  totalPages: number;
+  limit: number;
+  group: string;
+  channel: string;
+};
+
+export type TestSendResult = {
+  whatsappQueued: number;
+  emailSent: boolean;
+  testPhone: string | null;
+  testEmail: string | null;
 };
 
 export async function broadcastApi<T>(

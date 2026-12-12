@@ -8,9 +8,10 @@ import { PortalApiError, portalApiRequest } from "@/lib/portal-api";
 
 type Context = { params: Promise<{ path?: string[] }> };
 const allowed = (method: string, path: string) => (
-  (method === "GET" && (["audiences", "templates", "history"].includes(path) || /^history\/[a-f\d]{24}\/recipients$/i.test(path))) ||
-  (method === "POST" && (["templates", "preview", "send"].includes(path) || /^history\/[a-f\d]{24}\/retry-email$/i.test(path))) ||
-  (["PUT", "DELETE"].includes(method) && /^templates\/[a-f\d]{24}$/i.test(path))
+  (method === "GET" && (["audiences", "templates", "history", "subscribers", "auto-publish-settings", "opt-out-settings", "opt-in-settings"].includes(path) || /^history\/[a-f\d]{24}\/recipients$/i.test(path))) ||
+  (method === "POST" && (["templates", "preview", "send", "test-send"].includes(path) || /^history\/[a-f\d]{24}\/(?:retry-email|cancel)$/i.test(path))) ||
+  (method === "PUT" && (["auto-publish-settings", "opt-out-settings", "opt-in-settings"].includes(path) || /^templates\/[a-f\d]{24}$/i.test(path))) ||
+  (method === "DELETE" && /^templates\/[a-f\d]{24}$/i.test(path))
 );
 async function handle(request: Request, context: Context) {
   try {
@@ -46,6 +47,13 @@ async function handle(request: Request, context: Context) {
       query = `?${q}`;
     } else if ((path === "templates" || path.startsWith("templates/")) && params.get("purpose")) {
       query = `?${new URLSearchParams({ purpose: params.get("purpose")! })}`;
+    } else if (path === "subscribers") {
+      const q = new URLSearchParams();
+      for (const k of ["group", "channel", "q", "page"]) {
+        if (params.get(k)) q.set(k, params.get(k)!);
+      }
+      const qs = q.toString();
+      if (qs) query = `?${qs}`;
     }
     const data = await portalApiRequest("Broadcast", `/api/broadcast/${path}${query}`, request.method, { Cookie: `token=${token}` }, body);
     return NextResponse.json({ data }, { headers: { "Cache-Control": "no-store" } });

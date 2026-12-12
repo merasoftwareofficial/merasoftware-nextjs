@@ -8,7 +8,7 @@ import { settingsRepo } from "@/lib/repo";
 import { offerSchema, offerSlugSchema, listingSchema } from "@/lib/offers";
 import { createServicePlanOffer, saveOfferRecord } from "@/lib/offer-save-server";
 const requestSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("plan_offer"), offer: z.record(z.string(), z.unknown()), creating: z.boolean() }).strict(),
+  z.object({ kind: z.literal("plan_offer"), offer: z.record(z.string(), z.unknown()), creating: z.boolean(), notifySubscribers: z.boolean().optional() }).strict(),
   z.object({ kind: z.literal("terms"), terms: z.array(z.string().trim().min(1).max(1500)).max(50) }).strict(),
   z.object({ kind: z.literal("listing"), listing: listingSchema }).strict(),
 ]);
@@ -37,7 +37,7 @@ export async function PATCH(request: Request) {
       if (data.creating) {
         const { slug: _drop, packageId: _pkg, ...rest } = base as Record<string, unknown>;
         void _drop; void _pkg;
-        const result = await createServicePlanOffer(rest as Parameters<typeof createServicePlanOffer>[0]);
+        const result = await createServicePlanOffer(rest as Parameters<typeof createServicePlanOffer>[0], undefined, { notifySubscribers: data.notifySubscribers });
         if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
         return NextResponse.json(result.offer);
       }
@@ -45,7 +45,7 @@ export async function PATCH(request: Request) {
       if (!checked.success) return NextResponse.json({ error: checked.error.issues[0]?.message ?? "Check the offer fields." }, { status: 400 });
       const saved = (await settingsRepo.get()).offers?.[checked.data.slug];
       if (saved?.packageId) return NextResponse.json({ error: "This offer belongs to a package. Edit it in Packages." }, { status: 400 });
-      const result = await saveOfferRecord(checked.data, false);
+      const result = await saveOfferRecord(checked.data, false, undefined, { notifySubscribers: data.notifySubscribers });
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
       return NextResponse.json(result.offer);
     }

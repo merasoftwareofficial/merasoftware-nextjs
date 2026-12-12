@@ -7,10 +7,10 @@ import { salesBackend } from "@/lib/sales-catalogue-server";
 export const dynamic = "force-dynamic";
 
 const offerSubscribeSchema = z.object({
-  name: z.string().trim().min(2, "Please enter your name.").max(100),
-  email: z.string().trim().email("Please enter a valid email address.").max(160),
+  name: z.string().trim().max(100).optional().default(""),
+  email: z.union([z.literal(""), z.string().trim().email("Please enter a valid email address.").max(160)]).optional().default(""),
   countryCode: z.string().trim().min(1).max(10).default("+91"),
-  phone: z.string().trim().min(5, "Please enter a valid mobile number.").max(20),
+  phone: z.string().trim().min(5, "Please enter a valid WhatsApp number.").max(20),
   website: z.string().optional().default(""),
 });
 

@@ -1,10 +1,22 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 
+const COUNTRY_CODES = [
+  { code: "+91", label: "India (+91)" },
+  { code: "+1", label: "US / Canada (+1)" },
+  { code: "+44", label: "UK (+44)" },
+  { code: "+61", label: "Australia (+61)" },
+  { code: "+971", label: "UAE (+971)" },
+  { code: "+65", label: "Singapore (+65)" },
+  { code: "+60", label: "Malaysia (+60)" },
+  { code: "+49", label: "Germany (+49)" },
+  { code: "+33", label: "France (+33)" },
+  { code: "+81", label: "Japan (+81)" },
+];
+
 /**
- * Offer Subscribe Popup Form.
- * Submits to /api/offer-subscribe -> backend creates a new Lead or updates an existing Lead
- * with the Offer Subscribed badge (reviving Negative/Dead leads via takeRequest).
+ * Fast WhatsApp-First Offer Subscribe Popup.
+ * Country + WhatsApp Number (mandatory) + Email (optional).
  */
 export function OfferSubscribeModal({
   open,
@@ -14,10 +26,9 @@ export function OfferSubscribeModal({
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [countryCode, setCountryCode] = useState("+91");
   const [phone, setPhone] = useState("");
-  const [notifyOffers, setNotifyOffers] = useState(true);
+  const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
@@ -25,11 +36,8 @@ export function OfferSubscribeModal({
   useEffect(() => {
     const el = dialogRef.current;
     if (!el) return;
-    if (open && !el.open) {
-      el.showModal();
-    } else if (!open && el.open) {
-      el.close();
-    }
+    if (open && !el.open) el.showModal();
+    else if (!open && el.open) el.close();
   }, [open]);
 
   function handleClose() {
@@ -40,17 +48,13 @@ export function OfferSubscribeModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!notifyOffers) {
-      setError("Please tick the offer alerts checkbox to subscribe.");
-      return;
-    }
     setBusy(true);
     setError("");
     try {
       const response = await fetch("/api/offer-subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, phone }),
+        body: JSON.stringify({ countryCode, phone, email }),
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) {
@@ -58,9 +62,8 @@ export function OfferSubscribeModal({
         return;
       }
       setSubmitted(true);
-      setName("");
-      setEmail("");
       setPhone("");
+      setEmail("");
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -99,9 +102,9 @@ export function OfferSubscribeModal({
 
         {submitted ? (
           <div className="offer-sub-done">
-            <p className="offer-sub-done-title">You&apos;re on the list!</p>
+            <p className="offer-sub-done-title">You&apos;re subscribed!</p>
             <p className="offer-sub-done-copy">
-              We&apos;ll notify you as soon as our next special offer goes live.
+              We&apos;ve sent a confirmation on WhatsApp and will notify you as soon as our next offer goes live.
             </p>
             <button type="button" className="button button-dark" onClick={handleClose}>
               Done
@@ -110,23 +113,34 @@ export function OfferSubscribeModal({
         ) : (
           <form className="offer-sub-form" onSubmit={handleSubmit}>
             <label className="offer-sub-field">
-              <span>Full Name *</span>
-              <input
-                type="text"
-                required
-                minLength={2}
-                maxLength={100}
-                placeholder="Your name"
-                value={name}
+              <span>Country *</span>
+              <select
+                value={countryCode}
                 disabled={busy}
-                onChange={e => setName(e.target.value)}
+                onChange={e => setCountryCode(e.target.value)}
+              >
+                {COUNTRY_CODES.map(c => (
+                  <option key={c.code} value={c.code}>{c.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="offer-sub-field">
+              <span>WhatsApp Number *</span>
+              <input
+                type="tel"
+                required
+                minLength={5}
+                maxLength={20}
+                placeholder="98765 43210"
+                value={phone}
+                disabled={busy}
+                onChange={e => setPhone(e.target.value)}
               />
             </label>
             <label className="offer-sub-field">
-              <span>Email Address *</span>
+              <span>Email Address (Optional)</span>
               <input
                 type="email"
-                required
                 maxLength={160}
                 placeholder="you@example.com"
                 value={email}
@@ -134,32 +148,10 @@ export function OfferSubscribeModal({
                 onChange={e => setEmail(e.target.value)}
               />
             </label>
-            <label className="offer-sub-field">
-              <span>Phone / WhatsApp Number *</span>
-              <input
-                type="tel"
-                required
-                minLength={5}
-                maxLength={20}
-                placeholder="+91 98765 43210"
-                value={phone}
-                disabled={busy}
-                onChange={e => setPhone(e.target.value)}
-              />
-            </label>
-            <label className="admin-check">
-              <input
-                type="checkbox"
-                checked={notifyOffers}
-                disabled={busy}
-                onChange={e => setNotifyOffers(e.target.checked)}
-              />
-              <span>Notify me about upcoming offers &amp; deals</span>
-            </label>
             {error ? <p className="form-error" role="alert">{error}</p> : null}
             <div className="offer-sub-actions">
               <button type="submit" className="button button-dark" disabled={busy}>
-                {busy ? "Subscribing…" : <>Subscribe for Offers <span>→</span></>}
+                {busy ? "Checking WhatsApp…" : <>Subscribe for Offers <span>→</span></>}
               </button>
             </div>
           </form>

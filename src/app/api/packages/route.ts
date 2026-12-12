@@ -39,7 +39,7 @@ export async function DELETE(request: Request) {
 // The offer part of a package form save (src/docs/package-offers.md): a new offer has no link yet (it is
 // made from its name), an existing one names its link.
 // The offer itself is checked by offerSchema once its package values are applied (below).
-const offerPart = z.object({ creating: z.boolean(), offer: z.record(z.string(), z.unknown()) }).strict();
+const offerPart = z.object({ creating: z.boolean(), offer: z.record(z.string(), z.unknown()), notifySubscribers: z.boolean().optional() }).strict();
 // Publishing from a working copy (api/packages/drafts): the copy is removed once published, only if nobody saved
 // a newer one. An offer still marked draft is not published; it stays in the copy (keepOffer) with the package.
 const draftPart = z.object({ version: z.number().int().min(0), keepOffer: z.record(z.string(), z.unknown()).optional() }).strict();
@@ -132,9 +132,10 @@ export async function PATCH(request: Request) {
     invalidatePublicPages();
     let offerResult: Awaited<ReturnType<typeof saveOfferRecord>> | null = null;
     if (offerInput && part?.success) {
+      const saveOpts = { notifySubscribers: part.data.notifySubscribers };
       offerResult = part.data.creating
-        ? await createPackageOffer({ ...offerInput, packageId: saved.id, slug: undefined } as Omit<Offer, "slug">)
-        : await saveOfferRecord({ ...offerInput, packageId: saved.id }, false);
+        ? await createPackageOffer({ ...offerInput, packageId: saved.id, slug: undefined } as Omit<Offer, "slug">, undefined, saveOpts)
+        : await saveOfferRecord({ ...offerInput, packageId: saved.id }, false, undefined, saveOpts);
       if (offerResult.ok && offerRunning(offerResult.offer, now) && !offerResult.linkError) {
         saved = { ...saved, offerSlug: offerResult.offer.slug };
       }

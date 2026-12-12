@@ -1,5 +1,7 @@
 import "server-only";
+import { cookies } from "next/headers";
 import { settingsRepo } from "@/lib/repo";
+import { portalApiRequest } from "@/lib/portal-api";
 import { offerSchema, resolvedOffers, type Offer } from "@/lib/offers";
 import { busyPackageMessage, offerRunning, offerSlugFor, packageOfferProblem, runningOfferForPackage, syncOfferWithPackage } from "@/lib/offer-packages";
 import { OFFER_DESIGN_KEYS } from "@/lib/package-design";
@@ -9,11 +11,12 @@ import type { QuotedPackage, SalesCatalogue } from "@/lib/sales-packages";
 
 // Saving one offer: the offers route (offers without a package, edited in Offers) and the package form
 // (every offer on a package, src/docs/package-offers.md) both come here, so every path applies the same rules.
-export type OfferSaveResult = { ok: true; offer: Offer; linkError?: string } | { ok: false; error: string; status: number };
+export type OfferSaveOptions = { notifySubscribers?: boolean };
+export type OfferSaveResult = { ok: true; offer: Offer; linkError?: string; campaignWarning?: string } | { ok: false; error: string; status: number };
 const refuse = (error: string, status = 400): OfferSaveResult => ({ ok: false, error, status });
 
 
-export async function saveOfferRecord(input: Offer, creating: boolean, catalogueIn?: SalesCatalogue): Promise<OfferSaveResult> {
+export async function saveOfferRecord(input: Offer, creating: boolean, catalogueIn?: SalesCatalogue, options?: OfferSaveOptions): Promise<OfferSaveResult> {
   const settings = await settingsRepo.get();
   const savedOffers = resolvedOffers(settings.offers);
   const saved = savedOffers.find(offer => offer.slug === input.slug);
@@ -74,6 +77,7 @@ export async function saveOfferRecord(input: Offer, creating: boolean, catalogue
   // it alone, so it can never take a package back.
   const linked = source?.offerSlug === offer.slug;
   const link = source && (offerRunning(offer, now) ? !linked : linked && offer.status !== "published");
+  const isFirstPublish = offer.status === "published" && saved?.status !== "published";
   if (source && link) {
     try { await salesBackend(true, { offerSlug: offer.slug, packageIds: offerRunning(offer, now) ? [source.id] : [] }, "sales-packages/offer-links"); }
     catch (error) {
@@ -81,23 +85,38 @@ export async function saveOfferRecord(input: Offer, creating: boolean, catalogue
       return { ok: true, offer, linkError: `Offer saved, but its package link was not updated (${reason}). Save again to retry.` };
     }
   }
-  return { ok: true, offer };
+  let campaignWarning: string | undefined;
+  if (isFirstPublish && options?.notifySubscribers !== false) {
+    try {
+      const token = (await cookies()).get("token")?.value ?? "";
+      if (token) {
+        await portalApiRequest("Auto-publish campaign", "/api/broadcast/auto-publish", "POST", { cookie: `token=${token}` }, {
+          slug: offer.slug,
+          title: offer.title,
+          offerPrice: offer.offerPrice,
+        });
+      }
+    } catch (error) {
+      campaignWarning = error instanceof Error ? error.message : "Offer saved, but auto-publish campaign could not be queued.";
+    }
+  }
+  return { ok: true, offer, ...(campaignWarning ? { campaignWarning } : {}) };
 }
 
 /**
  * A new offer from the package form: it gets its link from its name. A link taken at the same moment moves to
  * the next number (the save only creates when the link is still free).
  */
-export async function createPackageOffer(input: Omit<Offer, "slug">, catalogue?: SalesCatalogue): Promise<OfferSaveResult> {
+export async function createPackageOffer(input: Omit<Offer, "slug">, catalogue?: SalesCatalogue, options?: OfferSaveOptions): Promise<OfferSaveResult> {
   for (let attempt = 0; attempt < 20; attempt++) {
     const taken = new Set(Object.keys((await settingsRepo.get()).offers ?? {}));
     const parsed = offerSchema.safeParse({ ...input, slug: offerSlugFor(input.title, taken) });
     if (!parsed.success) return refuse(parsed.error.issues[0]?.message ?? "Check the offer fields.");
-    const result = await saveOfferRecord(parsed.data, true, catalogue);
+    const result = await saveOfferRecord(parsed.data, true, catalogue, options);
     if (result.ok || result.status !== 409 || result.error !== "An offer already uses this URL slug.") return result;
   }
   return refuse("Could not give this offer a link. Please save again.", 409);
 }
 
 /** A new standalone service-plan offer from Plans: gets a unique link from its name. */
-export const createServicePlanOffer = (input: Omit<Offer, "slug">, catalogue?: SalesCatalogue) => createPackageOffer(input, catalogue);
+export const createServicePlanOffer = (input: Omit<Offer, "slug">, catalogue?: SalesCatalogue, options?: OfferSaveOptions) => createPackageOffer(input, catalogue, options);

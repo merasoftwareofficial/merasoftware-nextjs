@@ -42,7 +42,7 @@ import s from "./packages-manager.module.css";
 type Item = SalesPackage & { design: PackageDesign; repriceFromCurrent?: boolean; repriceServiceIds?: string[] };
 type OfferForm = {
   base?: Offer; title: string; status: "draft" | "published"; offerPrice: string; endsAt: string;
-  reserveWindowHours: string; reservationHoldHours: string;
+  reserveWindowHours: string; reservationHoldHours: string; notifySubscribers: boolean;
 };
 type Errors = Record<string, string>;
 // A new project category is saved by the portal backend through the plan catalogue route, as the plan form does.
@@ -143,12 +143,13 @@ function fromDraft(draft: PackageDraft, offers: Offer[]): { item: Item; form: Of
 function blankOffer(): OfferForm {
   const end = new Date(Date.now() + 7 * 86400000);
   const day = toIndiaInput(end).slice(0, 10);
-  return { title: "", status: "draft", offerPrice: "", endsAt: `${day}T23:59`, reserveWindowHours: "", reservationHoldHours: "" };
+  return { title: "", status: "draft", offerPrice: "", endsAt: `${day}T23:59`, reserveWindowHours: "", reservationHoldHours: "", notifySubscribers: true };
 }
 function formFromOffer(offer: Offer): OfferForm {
   return { base: offer, title: offer.title, status: offer.status === "published" ? "published" : "draft", offerPrice: String(offer.offerPrice), endsAt: toIndiaInput(offer.endsAt),
     reserveWindowHours: offer.reserveWindowHours ? String(offer.reserveWindowHours) : "",
-    reservationHoldHours: offer.reservationHoldHours ? String(offer.reservationHoldHours) : "" };
+    reservationHoldHours: offer.reservationHoldHours ? String(offer.reservationHoldHours) : "",
+    notifySubscribers: true };
 }
 const hours = (value: string) => value.trim() === "" ? undefined : Number(value);
 
@@ -760,7 +761,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
     try {
       const config = { ...next, inclusions: lines(next.inclusions), terms: lines(next.terms),
         ...(next.billing === "monthly" && next.monthly ? { monthly: { ...next.monthly, uploadsPerMonth: next.portalUploads ? next.monthly.uploadsPerMonth ?? null : null } } : {}) };
-      const offerPart = form ? { creating: !form.base, offer: offerPayload(form, next) } : undefined;
+      const offerPart = form ? { creating: !form.base, offer: offerPayload(form, next), notifySubscribers: form.notifySubscribers } : undefined;
       const response = await fetch("/api/packages", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item: config, creating: isNew, ...(offerPart ? { offer: offerPart } : {}), ...(draft ? { draft } : {}) }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Nothing was published. Please try again.");
@@ -1256,7 +1257,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
             {(isExpiredOffer || isArchivedOffer) && <p className={s.warnNote}>Editing {isArchivedOffer ? "archived" : "ended"} offer &ldquo;{savedOffer!.title}&rdquo;. Set a future expiry date and Published status to run it again{isArchivedOffer ? "." : ", or delete it to remove it from this package."} Existing reservations keep their frozen price.</p>}
             <div className="form-columns">
               <label className={`admin-field ${bad("offerTitle") ?? ""}`}><span>Offer name *</span><input aria-label="Offer name" maxLength={120} placeholder="e.g. Diwali Launch Offer" value={offerForm.title} onChange={e => offerField("title", e.target.value)} /><small>Shown on the card, sticky bar, emails and My offers.</small>{err("offerTitle")}</label>
-              <div className={`admin-field ${bad("offerStatus") ?? ""}`}><span>Offer status *</span><CapsuleSelect ariaLabel="Offer status" value={offerForm.status} onChange={value => offerField("status", value as OfferForm["status"])} options={[{ value: "draft", label: savedOffer ? "Draft (not on the website)" : "Draft (kept in the package draft)" }, { value: "published", label: "Published" }]} />{!savedOffer && offerForm.status === "draft" && <small>Publish keeps this offer in the draft. Choose Published to make it live with the package.</small>}{err("offerStatus")}</div>
+              <div className={`admin-field ${bad("offerStatus") ?? ""}`}><span>Offer status *</span><CapsuleSelect ariaLabel="Offer status" value={offerForm.status} onChange={value => offerField("status", value as OfferForm["status"])} options={[{ value: "draft", label: savedOffer ? "Draft (not on the website)" : "Draft (kept in the package draft)" }, { value: "published", label: "Published" }]} />{!savedOffer && offerForm.status === "draft" && <small>Publish keeps this offer in the draft. Choose Published to make it live with the package.</small>}{offerForm.status === "published" && savedOffer?.status !== "published" && <label style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 13 }}><input type="checkbox" checked={offerForm.notifySubscribers} onChange={e => offerField("notifySubscribers", e.target.checked)} /> Notify Offer Subscribers on publish</label>}{err("offerStatus")}</div>
             </div>
             <p className={s.idline}>Offer link: <code>/offer/{offerLink}</code> <span className={s.lock}>auto</span> <span>Opens this package page. Made from the offer name; never reused.</span></p>
             <p className={s.inherit}>From the package (not typed again): {shown.regularPrice > shown.discountedPrice ? <>main price <b>{rupee(shown.regularPrice)}</b> · normal price <b>{rupee(shown.discountedPrice)}</b></> : <>price <b>{rupee(shown.discountedPrice)}</b></>} · category, included work, terms and page design.</p>
