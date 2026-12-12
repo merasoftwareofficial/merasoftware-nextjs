@@ -1162,6 +1162,65 @@ type AccordionCtrl = {
   openPreview: (req: PreviewRequest) => void;
 };
 
+/**
+ * Shared modal shell for Instant & Follow-up Settings popups.
+ * Captures Escape so the underlying Trail FormDialog stays open.
+ */
+function RulesDialogShell({
+  open,
+  title,
+  subtitle,
+  onClose,
+  onApply,
+  applyLabel = "Apply",
+  children,
+}: {
+  open: boolean;
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  onApply: () => void;
+  applyLabel?: string;
+  children: React.ReactNode;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (document.querySelector(`.${s.comboMenu}`)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div className={s.rulesModalOverlay}>
+      <div className={s.previewBackdrop} onClick={onClose} />
+      <div className={s.rulesModalDialog} role="dialog" aria-modal="true" aria-label={title}>
+        <header className={s.previewHead}>
+          <div>
+            <h3>{title}</h3>
+            {subtitle && <p>{subtitle}</p>}
+          </div>
+          <ModalCloseButton ariaLabel={`Close ${title}`} onClick={onClose} />
+        </header>
+        <div className={s.rulesModalBody}>
+          {children}
+        </div>
+        <footer className={`${s.previewFoot} ${s.rulesModalFoot}`}>
+          <button type="button" className={s.ghostBtn} onClick={onClose}>Cancel</button>
+          <button type="button" className={s.primaryBtn} onClick={onApply}>{applyLabel}</button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
 function collectVisibleBoxIds(form: TrailForm, focus: EditFocus): string[] {
   const ids: string[] = [];
   const pushInstant = (prefix: string, inst: InstantBlockState) => {
@@ -1621,6 +1680,14 @@ function SearchableMultiSelect({
     return m;
   }, [options]);
 
+  const subByKey = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const o of options) {
+      if (o.sub) m.set(o.key, o.sub);
+    }
+    return m;
+  }, [options]);
+
   const updateMenuPos = useCallback(() => {
     const el = boxRef.current;
     if (!el) return;
@@ -1703,7 +1770,7 @@ function SearchableMultiSelect({
         {values.map(k => {
           const name = labelByKey.get(k) || k;
           return (
-            <span key={k} className={s.comboChip}>
+            <span key={k} className={s.comboChip} title={subByKey.get(k) || name}>
               <span>{name}</span>
               {!single && (
                 <button
@@ -1884,7 +1951,20 @@ function MessageEditor({
   onRemove?: () => void;
 }) {
   const editorRef = useRef<VisualTextEditorHandle | null>(null);
+  const [varsExpanded, setVarsExpanded] = useState(false);
+  const [hoveredVar, setHoveredVar] = useState<{
+    ph: (typeof PLACEHOLDERS)[number];
+    left: number;
+    top: number;
+  } | null>(null);
   const effectivePos = step.pos;
+
+  function showVarTip(el: HTMLElement, ph: (typeof PLACEHOLDERS)[number]) {
+    const rect = el.getBoundingClientRect();
+    const left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - 316));
+    const top = Math.max(96, rect.top - 8);
+    setHoveredVar({ ph, left, top });
+  }
 
   function insertPlaceholder(token: string) {
     if (editorRef.current) {
@@ -2034,21 +2114,49 @@ function MessageEditor({
         ) : null}
       />
 
-      <div className={s.varPillList}>
-        <span className={s.stackHint}>Insert variable:</span>
-        {PLACEHOLDERS.map(ph => (
-          <button
-            key={ph.token}
-            type="button"
-            className={s.varPill}
-            title={ph.label}
-            onMouseDown={e => e.preventDefault()}
-            onClick={() => insertPlaceholder(ph.token)}
-          >
-            {ph.token}
-          </button>
-        ))}
+      <div className={s.varPillRow}>
+        <div className={s.varPillList} data-collapsed={!varsExpanded}>
+          <span className={s.stackHint}>Insert variable:</span>
+          {PLACEHOLDERS.map(ph => (
+            <button
+              key={ph.token}
+              type="button"
+              className={s.varPill}
+              aria-label={`${ph.label}: ${ph.description}`}
+              onMouseEnter={e => showVarTip(e.currentTarget, ph)}
+              onMouseLeave={() => setHoveredVar(null)}
+              onFocus={e => showVarTip(e.currentTarget, ph)}
+              onBlur={() => setHoveredVar(null)}
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => insertPlaceholder(ph.token)}
+            >
+              {ph.token}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className={s.varMoreBtn}
+          aria-expanded={varsExpanded}
+          onClick={() => setVarsExpanded(v => !v)}
+        >
+          {varsExpanded ? "Less ▴" : "+ More ▾"}
+        </button>
       </div>
+      {hoveredVar && (
+        <div
+          className={s.varHoverTip}
+          role="tooltip"
+          style={{ left: hoveredVar.left, top: hoveredVar.top }}
+        >
+          <div className={s.varHoverTipHead}>
+            <span>{hoveredVar.ph.label}</span>
+            <code>{hoveredVar.ph.token}</code>
+          </div>
+          <div className={s.varHoverTipDesc}>{hoveredVar.ph.description}</div>
+          <div className={s.varHoverTipEx}>Example: {hoveredVar.ph.example}</div>
+        </div>
+      )}
     </div>
   </div>;
 }
@@ -2995,6 +3103,69 @@ function InstantAutoMsgBlock({
   const showClient = state.audience === "client" || state.audience === "both";
   const showAdmin = state.audience === "admin" || state.audience === "both";
 
+  const hasActorControls = Boolean(onChangeAdminControl && onChangeUserControl);
+  const actorTriggerKeys = (actorTriggers ?? stageTriggers).filter(Boolean);
+  let showAdminActor = false;
+  let showUserActor = false;
+  if (hasActorControls && actorTriggerKeys.length > 0) {
+    for (const k of actorTriggerKeys) {
+      const actors = byKey?.get(k)?.actors;
+      if (Array.isArray(actors) && actors.length > 0) {
+        if (actors.includes("admin")) showAdminActor = true;
+        if (actors.includes("user")) showUserActor = true;
+      } else {
+        showAdminActor = true;
+        showUserActor = true;
+      }
+    }
+  }
+  const hasVisibleActorControls = showAdminActor || showUserActor;
+  const adminControlVal = adminActionControl || "auto";
+  const userControlVal = userActionControl || "auto";
+  const visibleConditions = useMemo(() => (
+    byKey
+      ? getApplicableConditions(stageTriggers.map(k => byKey.get(k)), catalogConditions, "reminder")
+          .map(c => ({ id: c.key, label: c.label, group: c.group || "Conditions", valueConfig: c.valueConfig }))
+      : []
+  ), [byKey, stageTriggers, catalogConditions]);
+  const hasConditions = visibleConditions.length > 1;
+  const hasRulesToConfigure = state.audience !== "off" && (hasVisibleActorControls || hasConditions);
+  const conditions = normalizeConditionsList(state.conditions, state.condition || "any");
+  const conditionValues = normalizeConditionValues(state.conditionValues, state.condition || "any", state.conditionValue ?? 50);
+
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [draftAdminCtrl, setDraftAdminCtrl] = useState<"auto" | "review" | "off">(adminControlVal);
+  const [draftUserCtrl, setDraftUserCtrl] = useState<"auto" | "review" | "off">(userControlVal);
+  const [draftConds, setDraftConds] = useState<string[]>(conditions);
+  const [draftCondVals, setDraftCondVals] = useState<Record<string, number>>(conditionValues);
+  const [draftCond, setDraftCond] = useState<string>(state.condition || "any");
+  const [draftCondVal, setDraftCondVal] = useState<number>(state.conditionValue ?? 50);
+
+  function openInstantSettings() {
+    setDraftAdminCtrl(adminControlVal);
+    setDraftUserCtrl(userControlVal);
+    setDraftConds(conditions);
+    setDraftCondVals(conditionValues);
+    setDraftCond(state.condition || "any");
+    setDraftCondVal(state.conditionValue ?? 50);
+    setRulesOpen(true);
+  }
+
+  function applyInstantSettings() {
+    if (onChangeAdminControl && showAdminActor) onChangeAdminControl(draftAdminCtrl);
+    if (onChangeUserControl && showUserActor) onChangeUserControl(draftUserCtrl);
+    onChange({
+      ...state,
+      conditions: draftConds,
+      conditionValues: draftCondVals,
+      condition: draftCond,
+      conditionValue: draftCondVal,
+    });
+    setRulesOpen(false);
+  }
+
+  const allowAdminReviewInDraft = state.audience !== "admin" || draftAdminCtrl === "review";
+
   return (
     <div className={s.stageSection} data-outline-section={`${stagePrefix}-instant`}>
       <div className={s.blockHead}>
@@ -3025,149 +3196,135 @@ function InstantAutoMsgBlock({
               { value: "both", label: "Both (Client & Admin)" },
             ]}
           />
+          {hasRulesToConfigure && (
+            <button type="button" className={s.rulesTriggerBtn} onClick={openInstantSettings}>
+              ⚙ Settings
+            </button>
+          )}
         </div>
       </div>
 
-      {(() => {
-        const hasActorControls = Boolean(onChangeAdminControl && onChangeUserControl);
-        const actorTriggerKeys = (actorTriggers ?? stageTriggers).filter(Boolean);
-        let showAdminActor = false;
-        let showUserActor = false;
-        if (hasActorControls && actorTriggerKeys.length > 0) {
-          for (const k of actorTriggerKeys) {
-            const actors = byKey?.get(k)?.actors;
-            if (Array.isArray(actors) && actors.length > 0) {
-              if (actors.includes("admin")) showAdminActor = true;
-              if (actors.includes("user")) showUserActor = true;
-            } else {
-              showAdminActor = true;
-              showUserActor = true;
-            }
-          }
-        }
-        const hasVisibleActorControls = showAdminActor || showUserActor;
-        const adminControlVal = adminActionControl || "auto";
-        const allowAdminReview = state.audience !== "admin" || adminControlVal === "review";
-        const visibleConditions = byKey
-          ? getApplicableConditions(stageTriggers.map(k => byKey.get(k)), catalogConditions, "reminder")
-            .map(c => ({ id: c.key, label: c.label, group: c.group || "Conditions", valueConfig: c.valueConfig }))
-          : [];
-        const hasConditions = visibleConditions.length > 1;
-        const conditions = normalizeConditionsList(state.conditions, state.condition || "any");
-        const conditionValues = normalizeConditionValues(state.conditionValues, state.condition || "any", state.conditionValue ?? 50);
-        const controlsNode = state.audience !== "off" && (hasVisibleActorControls || hasConditions) ? (
-          <>
-            {hasVisibleActorControls && (
-              <div className={showAdminActor && showUserActor ? s.grid2 : undefined}>
-                {showAdminActor && (
-                  <div className={s.stackField}>
-                    <label className={s.stackLabel}>When Admin does it</label>
-                    <CapsuleSelect
-                      className={s.select}
-                      ariaLabel="When Admin performs this trigger"
-                      value={adminControlVal}
-                      onChange={value => onChangeAdminControl!(value as "auto" | "review" | "off")}
-                      options={[
-                        { value: "auto", label: "Auto (send immediately)" },
-                        ...(allowAdminReview ? [{ value: "review", label: "Show live Send popup" }] : []),
-                        { value: "off", label: "Off" },
-                      ]}
-                    />
-                    <span className={s.stackHint}>
-                      {adminControlVal === "review"
-                        ? "Opens live Send / Edit popup on Admin's screen."
-                        : adminControlVal === "off"
-                          ? "No instant message on Admin action."
-                          : "Sends immediately on Admin action."}
-                    </span>
-                  </div>
-                )}
-                {showUserActor && (
-                  <div className={s.stackField}>
-                    <label className={s.stackLabel}>When Client / System does it</label>
-                    <CapsuleSelect
-                      className={s.select}
-                      ariaLabel="When Client or System triggers this automatically"
-                      value={userActionControl || "auto"}
-                      onChange={value => onChangeUserControl!(value as "auto" | "review" | "off")}
-                      options={[
-                        { value: "auto", label: "Auto (send immediately)" },
-                        { value: "review", label: "Hold in Review & delivery" },
-                        { value: "off", label: "Off" },
-                      ]}
-                    />
-                    <span className={s.stackHint}>
-                      {(userActionControl || "auto") === "review"
-                        ? "Holds in Review & delivery for Admin approval."
-                        : (userActionControl || "auto") === "off"
-                          ? "No instant message on Client / System trigger."
-                          : "Sends automatically on Client / System trigger."}
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
-            {hasConditions && (
-              <div className={s.grid2}>
-                <ConditionsField
-                  visibleConditions={visibleConditions}
-                  conditions={conditions}
-                  conditionValues={conditionValues}
-                  fallbackValue={state.conditionValue ?? 50}
-                  conditionPolicy="force_trail"
-                  onChange={next => onChange({ ...state, ...next })}
-                />
-              </div>
-            )}
-          </>
-        ) : null;
+      {state.audience === "off" && (
+        <span className={s.cardSub}>Instant auto message is off for this stage.</span>
+      )}
 
-        return (
-          <>
-            {state.audience === "off" && (
-              <span className={s.cardSub}>Instant auto message is off for this stage.</span>
-            )}
+      {showClient && (
+        <div data-outline-section={`${stagePrefix}-tpl-client`}>
+          <TemplateEditorBlock
+            label="Client instant message"
+            audience="client"
+            msg={state.client}
+            initialTemplateId={focusAudience === "client" ? focusTemplateId : undefined}
+            boxId={`${stagePrefix}-tpl-client`}
+            accordion={accordion}
+            saving={saving}
+            hasUnsavedLegacy={hasUnsavedLegacy}
+            syncSnapSeq={syncSnapSeq}
+            onQuickSave={onQuickSaveAudience ? next => onQuickSaveAudience("client", next) : undefined}
+            onChange={client => onChange({ ...state, client })}
+          />
+        </div>
+      )}
 
-            {showClient && (
-              <div data-outline-section={`${stagePrefix}-tpl-client`}>
-                <TemplateEditorBlock
-                  label="Client instant message"
-                  audience="client"
-                  msg={state.client}
-                  initialTemplateId={focusAudience === "client" ? focusTemplateId : undefined}
-                  boxId={`${stagePrefix}-tpl-client`}
-                  accordion={accordion}
-                  saving={saving}
-                  hasUnsavedLegacy={hasUnsavedLegacy}
-                  syncSnapSeq={syncSnapSeq}
-                  topControls={controlsNode}
-                  onQuickSave={onQuickSaveAudience ? next => onQuickSaveAudience("client", next) : undefined}
-                  onChange={client => onChange({ ...state, client })}
-                />
-              </div>
-            )}
+      {showAdmin && (
+        <div data-outline-section={`${stagePrefix}-tpl-admin`}>
+          <TemplateEditorBlock
+            label="Admin / Team instant message"
+            audience="admin"
+            msg={state.admin}
+            initialTemplateId={focusAudience === "admin" ? focusTemplateId : undefined}
+            boxId={`${stagePrefix}-tpl-admin`}
+            accordion={accordion}
+            saving={saving}
+            hasUnsavedLegacy={hasUnsavedLegacy}
+            syncSnapSeq={syncSnapSeq}
+            onQuickSave={onQuickSaveAudience ? next => onQuickSaveAudience("admin", next) : undefined}
+            onChange={admin => onChange({ ...state, admin })}
+          />
+        </div>
+      )}
 
-            {showAdmin && (
-              <div data-outline-section={`${stagePrefix}-tpl-admin`}>
-                <TemplateEditorBlock
-                  label="Admin / Team instant message"
-                  audience="admin"
-                  msg={state.admin}
-                  initialTemplateId={focusAudience === "admin" ? focusTemplateId : undefined}
-                  boxId={`${stagePrefix}-tpl-admin`}
-                  accordion={accordion}
-                  saving={saving}
-                  hasUnsavedLegacy={hasUnsavedLegacy}
-                  syncSnapSeq={syncSnapSeq}
-                  topControls={!showClient ? controlsNode : undefined}
-                  onQuickSave={onQuickSaveAudience ? next => onQuickSaveAudience("admin", next) : undefined}
-                  onChange={admin => onChange({ ...state, admin })}
-                />
-              </div>
-            )}
-          </>
-        );
-      })()}
+      <RulesDialogShell
+        open={rulesOpen}
+        title="Instant Message — Settings"
+        subtitle="Configure send control and conditions for this stage's instant message."
+        onClose={() => setRulesOpen(false)}
+        onApply={applyInstantSettings}
+      >
+        {hasVisibleActorControls && (
+          <div className={s.rulesModalSection}>
+            <h4 className={s.rulesModalSectionTitle}>Send Control</h4>
+            <div className={showAdminActor && showUserActor ? s.grid2 : undefined}>
+              {showAdminActor && (
+                <div className={s.stackField}>
+                  <label className={s.stackLabel}>When Admin does it</label>
+                  <CapsuleSelect
+                    className={s.select}
+                    ariaLabel="When Admin performs this trigger"
+                    value={draftAdminCtrl}
+                    onChange={value => setDraftAdminCtrl(value as "auto" | "review" | "off")}
+                    options={[
+                      { value: "auto", label: "Auto (send immediately)" },
+                      ...(allowAdminReviewInDraft ? [{ value: "review", label: "Show live Send popup" }] : []),
+                      { value: "off", label: "Off" },
+                    ]}
+                  />
+                  <span className={s.stackHint}>
+                    {draftAdminCtrl === "review"
+                      ? "Opens live Send / Edit popup on Admin's screen."
+                      : draftAdminCtrl === "off"
+                        ? "No instant message on Admin action."
+                        : "Sends immediately on Admin action."}
+                  </span>
+                </div>
+              )}
+              {showUserActor && (
+                <div className={s.stackField}>
+                  <label className={s.stackLabel}>When Client / System does it</label>
+                  <CapsuleSelect
+                    className={s.select}
+                    ariaLabel="When Client or System triggers this automatically"
+                    value={draftUserCtrl}
+                    onChange={value => setDraftUserCtrl(value as "auto" | "review" | "off")}
+                    options={[
+                      { value: "auto", label: "Auto (send immediately)" },
+                      { value: "review", label: "Hold in Review & delivery" },
+                      { value: "off", label: "Off" },
+                    ]}
+                  />
+                  <span className={s.stackHint}>
+                    {draftUserCtrl === "review"
+                      ? "Holds in Review & delivery for Admin approval."
+                      : draftUserCtrl === "off"
+                        ? "No instant message on Client / System trigger."
+                        : "Sends automatically on Client / System trigger."}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {hasConditions && (
+          <div className={s.rulesModalSection}>
+            <h4 className={s.rulesModalSectionTitle}>Conditions</h4>
+            <div className={s.grid2}>
+              <ConditionsField
+                visibleConditions={visibleConditions}
+                conditions={draftConds}
+                conditionValues={draftCondVals}
+                fallbackValue={draftCondVal}
+                conditionPolicy="force_trail"
+                onChange={next => {
+                  if (next.conditions !== undefined) setDraftConds(next.conditions);
+                  if (next.conditionValues !== undefined) setDraftCondVals(next.conditionValues);
+                  if (next.condition !== undefined) setDraftCond(next.condition);
+                  if (next.conditionValue !== undefined) setDraftCondVal(next.conditionValue);
+                }}
+              />
+            </div>
+          </div>
+        )}
+      </RulesDialogShell>
     </div>
   );
 }
@@ -3620,78 +3777,35 @@ function SystemActionsEditor({
   );
 }
 
-function ReminderCard({
-  index,
-  depth,
-  stagePrefix = "s0",
-  stageId = 0,
-  accordion,
-  reminder,
+function computeReminderMeta({
+  rem,
   stageTriggers,
-  stageTriggersLabel,
-  folders,
   byKey,
-  scope = "",
-  catalogConditions = [],
-  catalogActions = [],
-  triggerBadges,
-  existingTrails,
-  currentTrailId,
-  currentStages,
-  onCreateTimeoutStage,
-  onChange,
-  onRemove,
+  scope,
+  catalogConditions,
+  catalogActions,
 }: {
-  index: number;
-  depth: number;
-  stagePrefix?: string;
-  stageId?: number;
-  accordion?: AccordionCtrl;
-  reminder: Reminder;
+  rem: Reminder;
   stageTriggers: string[];
-  stageTriggersLabel: string;
-  folders: WorkFolder[];
   byKey: Map<string, WorkItem>;
-  scope?: PackageScopeMode | "";
-  catalogConditions?: ConditionCatalogItem[];
-  catalogActions?: SystemActionCatalogItem[];
-  triggerBadges?: Map<string, TriggerBadgeInfo>;
-  existingTrails?: TrailForm[];
-  currentTrailId?: string;
-  currentStages?: TrailStage[];
-  onCreateTimeoutStage?: (parentStageId: number, parentTriggers: string[], parentStopOn: string[]) => number;
-  onChange: (reminder: Reminder) => void;
-  onRemove: () => void;
+  scope: PackageScopeMode | "";
+  catalogConditions: ConditionCatalogItem[];
+  catalogActions: SystemActionCatalogItem[];
 }) {
-  const set = (patch: Partial<Reminder>) => onChange({ ...reminder, ...patch });
-
-  const effectiveTriggers = reminder.startTrigger !== "__main__" ? [reminder.startTrigger] : stageTriggers;
+  const effectiveTriggers = rem.startTrigger !== "__main__" ? [rem.startTrigger] : stageTriggers;
   const effectiveWorks = effectiveTriggers.map(k => byKey.get(k));
-  const liveReminderConds = useMemo(
-    () => getApplicableConditions(effectiveWorks, catalogConditions, "reminder"),
-    [effectiveWorks, catalogConditions],
-  );
-  const liveEscalationActions = useMemo(
-    () => getApplicableSystemActions(effectiveWorks, catalogActions, "escalation", scope),
-    [effectiveWorks, catalogActions, scope],
-  );
+  const liveReminderConds = getApplicableConditions(effectiveWorks, catalogConditions, "reminder");
+  const liveEscalationActions = getApplicableSystemActions(effectiveWorks, catalogActions, "escalation", scope);
   const allowedConds = liveReminderConds.map(c => c.key);
   const visibleConditions = liveReminderConds.map(c => ({ id: c.key, label: c.label, group: c.group || "Conditions", valueConfig: c.valueConfig }));
-  const rawConditions = normalizeConditionsList(reminder.conditions, reminder.condition);
-  const safeConditions = (() => {
-    const valid = rawConditions.filter(k => allowedConds.includes(k));
-    return valid.length ? valid : ["any"];
-  })();
-  const conditionValues = normalizeConditionValues(reminder.conditionValues, reminder.condition, reminder.conditionValue);
-
-  const visibleBaseDates = useMemo(
-    () => getApplicableBaseDates(effectiveWorks, scope),
-    [effectiveWorks, scope],
-  );
-  const safeBaseDate: BaseDate = visibleBaseDates.some(d => d.id === reminder.countDaysFrom)
-    ? reminder.countDaysFrom
+  const rawConditions = normalizeConditionsList(rem.conditions, rem.condition);
+  const validConds = rawConditions.filter(k => allowedConds.includes(k));
+  const safeConditions = validConds.length ? validConds : ["any"];
+  const conditionValues = normalizeConditionValues(rem.conditionValues, rem.condition, rem.conditionValue);
+  const visibleBaseDates = getApplicableBaseDates(effectiveWorks, scope);
+  const safeBaseDate: BaseDate = visibleBaseDates.some(d => d.id === rem.countDaysFrom)
+    ? rem.countDaysFrom
     : (visibleBaseDates[0]?.id || "trigger_date");
-  const supportsPkgRules = effectiveWorks.some(w => Boolean(w?.supportsPackageRules));
   const resolvedPkgTimingKind: PackageTimingKind | null = (() => {
     for (const w of effectiveWorks) {
       const k = w?.packageTimingKind || null;
@@ -3701,7 +3815,7 @@ function ReminderCard({
     return null;
   })();
   const canPackageTiming = resolvedPkgTimingKind !== null;
-  const effectiveTimingMode: TimingMode = canPackageTiming && reminder.timingMode === "package" ? "package" : "manual";
+  const effectiveTimingMode: TimingMode = canPackageTiming && rem.timingMode === "package" ? "package" : "manual";
   const packageStageOptions: { id: PackageStage; label: string }[] = resolvedPkgTimingKind === "onetime_inactivity"
     ? [
         { id: "pre_deactivation", label: "Pre-Deactivation Countdown (Package countdown days)" },
@@ -3724,27 +3838,125 @@ function ReminderCard({
         : safeBaseDate === "deactivation_date"
           ? "auto-deactivation date"
           : "due date";
-  const timeoutCfg: TimeoutConfig = reminder.onTimeout || defaultTimeoutConfig(0);
-  const setTimeoutCfg = (patch: Partial<TimeoutConfig>) => set({ onTimeout: { ...timeoutCfg, ...patch } });
+  const timeoutCfg: TimeoutConfig = rem.onTimeout || defaultTimeoutConfig(0);
   const hasStageContinueAction = timeoutCfg.actions.some(a => a.key === "stage.continue");
-  const timeoutStages = (currentStages || []).filter(st => st.source === "previous_timeout" && st.id !== stageId);
+  const isHourly = isHourlyReminder({ ...rem, timingMode: effectiveTimingMode });
+  const everyHoursVal = Math.min(24, Math.max(1, Math.round(rem.repeatEveryHours || 1)));
+  const isDeactivationReminder = safeBaseDate === "deactivation_date"
+    || (effectiveTimingMode === "package" && resolvedPkgTimingKind === "onetime_inactivity");
 
+  return {
+    effectiveTriggers,
+    liveEscalationActions,
+    visibleConditions,
+    safeConditions,
+    conditionValues,
+    visibleBaseDates,
+    safeBaseDate,
+    resolvedPkgTimingKind,
+    canPackageTiming,
+    effectiveTimingMode,
+    packageStageOptions,
+    isDueAnchored,
+    dueTargetLabel,
+    timeoutCfg,
+    hasStageContinueAction,
+    isHourly,
+    everyHoursVal,
+    isDeactivationReminder,
+  };
+}
+
+function ReminderCard({
+  index,
+  depth,
+  stagePrefix = "s0",
+  stageId = 0,
+  accordion,
+  reminder,
+  stageTriggers,
+  stageTriggersLabel,
+  folders,
+  byKey,
+  scope = "",
+  catalogConditions = [],
+  catalogActions = [],
+  triggerBadges,
+  existingTrails,
+  currentTrailId,
+  currentStages,
+  onCreateTimeoutStage,
+  onDiscardTimeoutStage,
+  onChange,
+  onRemove,
+}: {
+  index: number;
+  depth: number;
+  stagePrefix?: string;
+  stageId?: number;
+  accordion?: AccordionCtrl;
+  reminder: Reminder;
+  stageTriggers: string[];
+  stageTriggersLabel: string;
+  folders: WorkFolder[];
+  byKey: Map<string, WorkItem>;
+  scope?: PackageScopeMode | "";
+  catalogConditions?: ConditionCatalogItem[];
+  catalogActions?: SystemActionCatalogItem[];
+  triggerBadges?: Map<string, TriggerBadgeInfo>;
+  existingTrails?: TrailForm[];
+  currentTrailId?: string;
+  currentStages?: TrailStage[];
+  onCreateTimeoutStage?: (parentStageId: number, parentTriggers: string[], parentStopOn: string[]) => number;
+  onDiscardTimeoutStage?: (stageId: number) => void;
+  onChange: (reminder: Reminder) => void;
+  onRemove: () => void;
+}) {
+  const set = (patch: Partial<Reminder>) => onChange({ ...reminder, ...patch });
+
+  const viewMeta = useMemo(
+    () => computeReminderMeta({ rem: reminder, stageTriggers, byKey, scope, catalogConditions, catalogActions }),
+    [reminder, stageTriggers, byKey, scope, catalogConditions, catalogActions],
+  );
+
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [draft, setDraft] = useState<Reminder>(reminder);
+  const createdStageIdsRef = useRef<number[]>([]);
+
+  const draftMeta = useMemo(
+    () => computeReminderMeta({ rem: draft, stageTriggers, byKey, scope, catalogConditions, catalogActions }),
+    [draft, stageTriggers, byKey, scope, catalogConditions, catalogActions],
+  );
+
+  function openRulesModal() {
+    createdStageIdsRef.current = [];
+    setDraft(reminder);
+    setRulesOpen(true);
+  }
+
+  function closeRulesModal() {
+    if (onDiscardTimeoutStage && createdStageIdsRef.current.length > 0) {
+      for (const sid of createdStageIdsRef.current) onDiscardTimeoutStage(sid);
+    }
+    createdStageIdsRef.current = [];
+    setRulesOpen(false);
+  }
+
+  function applyRulesModal() {
+    createdStageIdsRef.current = [];
+    onChange(draft);
+    setRulesOpen(false);
+  }
+
+  const setDraftFields = (patch: Partial<Reminder>) => setDraft(curr => ({ ...curr, ...patch }));
+  const setDraftTimeout = (patch: Partial<TimeoutConfig>) => setDraft(curr => ({
+    ...curr,
+    onTimeout: { ...(curr.onTimeout || defaultTimeoutConfig(0)), ...patch },
+  }));
+
+  const timeoutStages = (currentStages || []).filter(st => st.source === "previous_timeout" && st.id !== stageId);
   const showClient = reminder.audience === "client" || reminder.audience === "both";
   const showAdmin = reminder.audience === "admin" || reminder.audience === "both";
-  const isHourly = isHourlyReminder({ ...reminder, timingMode: effectiveTimingMode });
-  const everyHoursVal = Math.min(24, Math.max(1, Math.round(reminder.repeatEveryHours || 1)));
-
-  const msgCount = (showClient ? reminder.clientSteps.length : 0) + (showAdmin ? reminder.adminSteps.length : 0);
-  const repeatSummary = reminder.repeatMode === "permanent"
-    ? "Repeat: Permanent"
-    : reminder.repeatMode === "until_due"
-      ? `Repeat: Until ${dueTargetLabel}`
-      : reminder.repeatMode === "limited"
-        ? `Repeat: ${reminder.repeatForDays}d`
-        : "No repeat";
-  const stopSummary = reminder.stopOn.length > 0
-    ? `Stops on: ${triggersLabel(reminder.stopOn, byKey)}`
-    : "No stop trigger";
 
   function copyClientDays() {
     set({
@@ -3753,62 +3965,89 @@ function ReminderCard({
     });
   }
 
-  function handleStartTriggerChange(nextStart: string) {
+  function handleDraftStartTriggerChange(nextStart: string) {
     const targetKeys = nextStart === "__main__" ? stageTriggers : [nextStart];
     const targetWorks = targetKeys.map(k => byKey.get(k));
     const liveNext = getApplicableConditions(targetWorks, catalogConditions, "reminder");
     const nextAllowed = liveNext.map(c => c.key);
     const nextBaseDates = getApplicableBaseDates(targetWorks, scope);
     const preferredBase = nextBaseDates[0]?.id || "trigger_date";
-    const nextBase: BaseDate = !nextBaseDates.some(d => d.id === reminder.countDaysFrom)
+    const nextBase: BaseDate = !nextBaseDates.some(d => d.id === draft.countDaysFrom)
       ? preferredBase
-      : (reminder.countDaysFrom === "trigger_date" && preferredBase !== "trigger_date" ? preferredBase : reminder.countDaysFrom);
-    const nextConds = normalizeConditionsList(reminder.conditions, reminder.condition).filter(k => nextAllowed.includes(k));
+      : (draft.countDaysFrom === "trigger_date" && preferredBase !== "trigger_date" ? preferredBase : draft.countDaysFrom);
+    const nextConds = normalizeConditionsList(draft.conditions, draft.condition).filter(k => nextAllowed.includes(k));
     const safeNextConds = nextConds.length ? nextConds : ["any"];
     const nextCanPkg = targetWorks.some(w => {
       const k = w?.packageTimingKind || null;
       return (k === "monthly_billing" && scope !== "onetime") || (k === "onetime_inactivity" && scope !== "monthly");
     });
-    set({
+    setDraftFields({
       startTrigger: nextStart,
-      timingMode: nextCanPkg ? (reminder.timingMode || "manual") : "manual",
+      timingMode: nextCanPkg ? (draft.timingMode || "manual") : "manual",
       countDaysFrom: nextBase,
-      repeatMode: nextBase === "trigger_date" && reminder.repeatMode === "until_due" ? "off" : reminder.repeatMode,
+      repeatMode: nextBase === "trigger_date" && draft.repeatMode === "until_due" ? "off" : draft.repeatMode,
       condition: safeNextConds[0] || "any",
       conditions: safeNextConds,
-      stopOn: reminder.stopOn.filter(k => !targetKeys.includes(k)),
+      stopOn: draft.stopOn.filter(k => !targetKeys.includes(k)),
     });
   }
 
-  function handleBaseDateChange(nextBase: BaseDate) {
+  function handleDraftBaseDateChange(nextBase: BaseDate) {
     if (nextBase === "trigger_date") {
-      set({
+      setDraftFields({
         countDaysFrom: nextBase,
-        repeatMode: reminder.repeatMode === "until_due" ? "off" : reminder.repeatMode,
+        repeatMode: draft.repeatMode === "until_due" ? "off" : draft.repeatMode,
       });
       return;
     }
     if (nextBase === "deactivation_date") {
-      const onlyDefaultPaidStop = reminder.stopOn.length === 0 || (reminder.stopOn.length === 1 && reminder.stopOn[0] === "payment.received");
+      const onlyDefaultPaidStop = draft.stopOn.length === 0 || (draft.stopOn.length === 1 && draft.stopOn[0] === "payment.received");
       const inactivityStops = ["project.completed", "project.deactivated"].filter(k => byKey.has(k));
-      set({
+      setDraftFields({
         countDaysFrom: nextBase,
         ...(onlyDefaultPaidStop && inactivityStops.length ? { stopOn: inactivityStops } : {}),
       });
       return;
     }
-    set({ countDaysFrom: nextBase });
+    setDraftFields({ countDaysFrom: nextBase });
   }
 
   return <div className={s.remSection} data-depth={Math.min(depth, 3)}>
     <header className={s.remHeaderBar}>
-      <div className={s.remHeaderInfo}>
-        <strong>{index === 0 ? "Follow-up Reminder" : `Follow-up Reminder ${index + 1}`}</strong>
-        <span className={s.summaryMeta}>
-          {audienceShort(reminder.audience)} · {msgCount} msg{msgCount === 1 ? "" : "s"} · {repeatSummary} · {stopSummary}
-        </span>
+      <div className={s.remHeaderInfo} data-outline-section={`${stagePrefix}-condition`}>
+        <strong data-outline-section={`${stagePrefix}-stop`}>
+          {index === 0 ? "Follow-up Reminder" : `Follow-up Reminder ${index + 1}`}
+        </strong>
       </div>
       <div className={s.remHeaderActions}>
+        <CapsuleSelect
+          className={s.compactSelect}
+          ariaLabel="Reminder audience"
+          value={reminder.audience}
+          onChange={value => {
+            const nextAud = value as ReminderAudience;
+            set({ audience: nextAud });
+            if (accordion) {
+              if (nextAud === "admin") {
+                accordion.openOnly(`${stagePrefix}-r${reminder.id}-admin-${reminder.adminMode === "universal" ? "u" : "0"}`);
+              } else if (nextAud === "client") {
+                accordion.openOnly(`${stagePrefix}-r${reminder.id}-client-${reminder.clientMode === "universal" ? "u" : "0"}`);
+              } else if (nextAud === "both" && reminder.audience === "client") {
+                accordion.openOnly(`${stagePrefix}-r${reminder.id}-admin-${reminder.adminMode === "universal" ? "u" : "0"}`);
+              } else if (nextAud === "both" && reminder.audience === "admin") {
+                accordion.openOnly(`${stagePrefix}-r${reminder.id}-client-${reminder.clientMode === "universal" ? "u" : "0"}`);
+              }
+            }
+          }}
+          options={[
+            { value: "client", label: "Client only" },
+            { value: "admin", label: "Admin / Team only" },
+            { value: "both", label: "Both (Client & Admin)" },
+          ]}
+        />
+        <button type="button" className={s.rulesTriggerBtn} onClick={openRulesModal}>
+          ⚙ Settings
+        </button>
         <button
           type="button"
           className={s.miniDangerBtn}
@@ -3821,95 +4060,7 @@ function ReminderCard({
     </header>
 
     <div className={s.remBodyFlat}>
-      {/* 1. Start trigger (full-width) + Send to & Count days from (2 equal columns below) */}
-      <div className={s.grid2}>
-        <div className={`${s.field} ${s.fieldFull}`}>
-          <label className={s.labelRow}><span>Start when</span></label>
-          <MultiTriggerSelect
-            single
-            ariaLabel="Start reminder trigger"
-            emptyPlaceholder="Search & select trigger…"
-            addPlaceholder="Change trigger…"
-            values={[reminder.startTrigger || "__main__"]}
-            folders={folders}
-            byKey={byKey}
-            defaultOption={{ key: "__main__", label: `Same as stage trigger (${stageTriggersLabel || "selected trigger"})` }}
-            onChange={next => handleStartTriggerChange(next[0] || "__main__")}
-          />
-        </div>
-
-        <div className={s.field}>
-          <label className={s.labelRow}><span>Send to</span></label>
-          <CapsuleSelect
-            className={s.select}
-            ariaLabel="Reminder audience"
-            value={reminder.audience}
-            onChange={value => {
-              const nextAud = value as ReminderAudience;
-              set({ audience: nextAud });
-              if (accordion) {
-                if (nextAud === "admin") {
-                  accordion.openOnly(`${stagePrefix}-r${reminder.id}-admin-${reminder.adminMode === "universal" ? "u" : "0"}`);
-                } else if (nextAud === "client") {
-                  accordion.openOnly(`${stagePrefix}-r${reminder.id}-client-${reminder.clientMode === "universal" ? "u" : "0"}`);
-                } else if (nextAud === "both" && reminder.audience === "client") {
-                  accordion.openOnly(`${stagePrefix}-r${reminder.id}-admin-${reminder.adminMode === "universal" ? "u" : "0"}`);
-                } else if (nextAud === "both" && reminder.audience === "admin") {
-                  accordion.openOnly(`${stagePrefix}-r${reminder.id}-client-${reminder.clientMode === "universal" ? "u" : "0"}`);
-                }
-              }
-            }}
-            options={[
-              { value: "client", label: "Client only" },
-              { value: "admin", label: "Admin / Team only" },
-              { value: "both", label: "Both (Client & Admin)" },
-            ]}
-          />
-        </div>
-
-        {canPackageTiming && (
-          <div className={s.field}>
-            <label className={s.labelRow}>
-              <span>
-                Timing mode
-                <InfoTip text="Follow Package Timing reads reminder days from each package automatically; Custom Timing lets you enter exact days manually." />
-              </span>
-            </label>
-            <CapsuleSelect
-              className={s.select}
-              ariaLabel="Timing mode"
-              value={effectiveTimingMode}
-              showSelectedTick
-              onChange={value => set({ timingMode: value === "package" ? "package" : "manual" })}
-              options={[
-                { value: "package", label: "Follow Package Timing (Auto)" },
-                { value: "manual", label: "Custom Timing (Manual)" },
-              ]}
-            />
-          </div>
-        )}
-
-        {effectiveTimingMode !== "package" && (
-          <div className={s.field}>
-            <label className={s.labelRow}>
-              <span>
-                Count days from
-                <InfoTip text="Sets Day 0 for counting follow-up days (e.g. Trigger date, Due date, or Auto-Deactivation Date). Disabled if this trigger only has one date option." />
-              </span>
-            </label>
-            <CapsuleSelect
-              className={s.select}
-              ariaLabel="Count days from"
-              disabled={visibleBaseDates.length <= 1}
-              value={safeBaseDate}
-              onChange={value => handleBaseDateChange(value as BaseDate)}
-              options={visibleBaseDates.map(item => ({ value: item.id, label: item.label }))}
-            />
-          </div>
-        )}
-      </div>
-
-      {/* 2. Client messages first, then Admin / Team messages */}
+      {/* Client messages first, then Admin / Team messages */}
       {showClient && (
         <div data-outline-section={`${stagePrefix}-rem-client`}>
           <AudienceBlock
@@ -3917,9 +4068,9 @@ function ReminderCard({
             title="Client messages"
             mode={reminder.clientMode}
             steps={reminder.clientSteps}
-            timingMode={effectiveTimingMode}
-            packageStageOptions={packageStageOptions}
-            baseDate={safeBaseDate}
+            timingMode={viewMeta.effectiveTimingMode}
+            packageStageOptions={viewMeta.packageStageOptions}
+            baseDate={viewMeta.safeBaseDate}
             boxPrefix={`${stagePrefix}-r${reminder.id}-client`}
             accordion={accordion}
             onModeChange={clientMode => {
@@ -3940,9 +4091,9 @@ function ReminderCard({
             title="Admin / Team messages"
             mode={reminder.adminMode}
             steps={reminder.adminSteps}
-            timingMode={effectiveTimingMode}
-            packageStageOptions={packageStageOptions}
-            baseDate={safeBaseDate}
+            timingMode={viewMeta.effectiveTimingMode}
+            packageStageOptions={viewMeta.packageStageOptions}
+            baseDate={viewMeta.safeBaseDate}
             canCopyClient={showClient}
             boxPrefix={`${stagePrefix}-r${reminder.id}-admin`}
             accordion={accordion}
@@ -3957,242 +4108,316 @@ function ReminderCard({
           />
         </div>
       )}
+    </div>
 
-      {/* 3. Send only if (live SSOT trigger-specific conditions — multi-select chips, auto-hidden when only Always) + Repeat + Stop + Escalation */}
-      <div className={s.grid2}>
-        <div className={s.fieldFull} data-outline-section={`${stagePrefix}-condition`}>
-          {(() => {
-            const isDeactivationReminder = safeBaseDate === "deactivation_date"
-              || (effectiveTimingMode === "package" && resolvedPkgTimingKind === "onetime_inactivity");
-            return (
-              <ConditionsField
-                visibleConditions={visibleConditions}
-                conditions={safeConditions}
-                conditionValues={conditionValues}
-                fallbackValue={reminder.conditionValue}
-                conditionPolicy={isDeactivationReminder ? (reminder.conditionPolicy === "force_trail" ? "force_trail" : "package_default") : "force_trail"}
-                onChangePolicy={isDeactivationReminder ? (conditionPolicy => set({ conditionPolicy })) : undefined}
-                onChange={next => set(next)}
-              />
-            );
-          })()}
-        </div>
+    <RulesDialogShell
+      open={rulesOpen}
+      title="Follow-up Reminder — Settings"
+      subtitle="Configure start trigger, timing, conditions, repeat schedule, stop triggers, and timeout actions."
+      onClose={closeRulesModal}
+      onApply={applyRulesModal}
+    >
+      {/* Section 1: Start & Timing */}
+      <div className={s.rulesModalSection}>
+        <h4 className={s.rulesModalSectionTitle}>Start &amp; Timing</h4>
+        <div className={s.grid2}>
+          <div className={`${s.field} ${s.fieldFull}`}>
+            <label className={s.labelRow}><span>Start when</span></label>
+            <MultiTriggerSelect
+              single
+              ariaLabel="Start reminder trigger"
+              emptyPlaceholder="Search & select trigger…"
+              addPlaceholder="Change trigger…"
+              values={[draft.startTrigger || "__main__"]}
+              folders={folders}
+              byKey={byKey}
+              defaultOption={{ key: "__main__", label: `Same as stage trigger (${stageTriggersLabel || "selected trigger"})` }}
+              onChange={next => handleDraftStartTriggerChange(next[0] || "__main__")}
+            />
+          </div>
 
-        <div className={`${s.stackField} ${s.fieldFull}`}>
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
-            <div className={s.stackField} style={{ flex: "1 1 200px", minWidth: 0 }}>
-              <label className={s.stackLabel}>
-                Repeat mode
-                <InfoTip text="Repeats your LAST follow-up message after all scheduled steps above finish." />
+          {draftMeta.canPackageTiming && (
+            <div className={s.field}>
+              <label className={s.labelRow}>
+                <span>
+                  Timing mode
+                  <InfoTip text="Follow Package Timing reads reminder days from each package automatically; Custom Timing lets you enter exact days manually." />
+                </span>
               </label>
               <CapsuleSelect
                 className={s.select}
-                ariaLabel="Repeat mode"
-                value={reminder.repeatMode}
+                ariaLabel="Timing mode"
+                value={draftMeta.effectiveTimingMode}
                 showSelectedTick
-                onChange={value => {
-                  const nextMode = value as RepeatMode;
-                  set({
-                    repeatMode: nextMode,
-                    ...(nextMode !== "off" && isHourly && !reminder.repeatWindowStart && !reminder.repeatWindowEnd
-                      ? { repeatWindowStart: "10:00", repeatWindowEnd: "20:00" }
-                      : {}),
-                    ...(nextMode === "permanent" && timeoutCfg.enabled ? { onTimeout: { ...timeoutCfg, enabled: false } } : {}),
-                  });
-                }}
+                onChange={value => setDraftFields({ timingMode: value === "package" ? "package" : "manual" })}
                 options={[
-                  { value: "off", label: "Off — Send scheduled steps once (no repeat)" },
-                  ...(isDueAnchored ? [{ value: "until_due", label: `Repeat until ${dueTargetLabel}` }] : []),
-                  { value: "permanent", label: isHourly ? "Repeat hourly until stopped" : "Repeat daily until stopped" },
-                  { value: "limited", label: "Repeat for fixed number of days" },
+                  { value: "package", label: "Follow Package Timing (Auto)" },
+                  { value: "manual", label: "Custom Timing (Manual)" },
                 ]}
               />
             </div>
-            {reminder.repeatMode === "limited" && (
-              <div className={s.stackField} style={{ flex: "0 0 auto" }}>
-                <label className={s.stackLabel}>For (days)</label>
-                <NumberInput
-                  className={s.numInput}
-                  min={1}
-                  max={180}
-                  aria-label="Repeat for days"
-                  value={reminder.repeatForDays}
-                  emptyOnBlur="revert"
-                  onValueChange={n => set({ repeatForDays: Math.max(1, n) })}
-                />
-              </div>
-            )}
-            {reminder.repeatMode !== "off" && (isHourly ? (
-              <div className={s.stackField} style={{ flex: "0 0 auto" }}>
-                <label className={s.stackLabel}>Every (hours)</label>
-                <NumberInput
-                  className={s.numInput}
-                  min={1}
-                  max={24}
-                  aria-label="Repeat every hours"
-                  value={everyHoursVal}
-                  emptyOnBlur="revert"
-                  onValueChange={n => set({ repeatEveryHours: Math.min(24, Math.max(1, Math.round(n))) })}
-                />
-              </div>
-            ) : (
-              <>
-                <div className={s.stackField} style={{ flex: "0 0 auto" }}>
-                  <label className={s.stackLabel}>Every (days)</label>
-                  <NumberInput
-                    className={s.numInput}
-                    min={1}
-                    max={90}
-                    aria-label="Repeat every days"
-                    value={reminder.repeatEveryDays}
-                    emptyOnBlur="revert"
-                    onValueChange={n => set({ repeatEveryDays: Math.max(1, n) })}
-                  />
-                </div>
-                <div className={s.stackField} style={{ flex: "0 0 130px" }}>
-                  <label className={s.stackLabel}>Per day</label>
-                  <CapsuleSelect
-                    className={s.select}
-                    ariaLabel="Per day frequency"
-                    value={String(reminder.repeatPerDay)}
-                    showSelectedTick
-                    onChange={value => {
-                      const nextPerDay = Number(value || 1);
-                      set({
-                        repeatPerDay: nextPerDay,
-                        ...(nextPerDay > 1 && !reminder.repeatWindowStart && !reminder.repeatWindowEnd
-                          ? { repeatWindowStart: "10:00", repeatWindowEnd: "20:00" }
-                          : {}),
-                      });
-                    }}
-                    options={[
-                      { value: "1", label: "1x / day" },
-                      { value: "2", label: "2x / day" },
-                      { value: "3", label: "3x / day" },
-                      { value: "4", label: "4x / day" },
-                    ]}
-                  />
-                </div>
-              </>
-            ))}
+          )}
+
+          {draftMeta.effectiveTimingMode !== "package" && (
+            <div className={s.field}>
+              <label className={s.labelRow}>
+                <span>
+                  Count days from
+                  <InfoTip text="Sets Day 0 for counting follow-up days (e.g. Trigger date, Due date, or Auto-Deactivation Date). Disabled if this trigger only has one date option." />
+                </span>
+              </label>
+              <CapsuleSelect
+                className={s.select}
+                ariaLabel="Count days from"
+                disabled={draftMeta.visibleBaseDates.length <= 1}
+                value={draftMeta.safeBaseDate}
+                onChange={value => handleDraftBaseDateChange(value as BaseDate)}
+                options={draftMeta.visibleBaseDates.map(item => ({ value: item.id, label: item.label }))}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Section 2: Conditions & Plan Policy */}
+      {(draftMeta.visibleConditions.length > 1 || draftMeta.isDeactivationReminder) && (
+        <div className={s.rulesModalSection}>
+          <h4 className={s.rulesModalSectionTitle}>Conditions</h4>
+          <div className={s.grid2}>
+            <div className={s.fieldFull}>
+              <ConditionsField
+                visibleConditions={draftMeta.visibleConditions}
+                conditions={draftMeta.safeConditions}
+                conditionValues={draftMeta.conditionValues}
+                fallbackValue={draft.conditionValue}
+                conditionPolicy={draftMeta.isDeactivationReminder ? (draft.conditionPolicy === "force_trail" ? "force_trail" : "package_default") : "force_trail"}
+                onChangePolicy={draftMeta.isDeactivationReminder ? (conditionPolicy => setDraftFields({ conditionPolicy })) : undefined}
+                onChange={next => setDraftFields(next)}
+              />
+            </div>
           </div>
-          {reminder.repeatMode !== "off" && (() => {
-            const showEndTime = isHourly || reminder.repeatPerDay > 1;
-            const win = describeRepeatWindowSlots(reminder.repeatWindowStart, reminder.repeatWindowEnd, reminder.repeatPerDay, isHourly);
-            const tzLabel = reminder.repeatTimezone === "client_local" && reminder.audience !== "admin"
-              ? (reminder.audience === "both" ? "Client: local time · Admin: India IST" : "Client's local time")
-              : "India (IST)";
-            return (
-              <div className={s.stackField} style={{ marginTop: 8 }}>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: showEndTime ? "repeat(3, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))",
-                    gap: 12,
-                    alignItems: "end",
+        </div>
+      )}
+
+      {/* Section 3: Repeat Schedule */}
+      <div className={s.rulesModalSection}>
+        <h4 className={s.rulesModalSectionTitle}>Repeat Schedule</h4>
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start" }}>
+          <div className={s.stackField} style={{ flex: "1 1 200px", minWidth: 0 }}>
+            <label className={s.stackLabel}>
+              Repeat mode
+              <InfoTip text="Repeats your LAST follow-up message after all scheduled steps above finish." />
+            </label>
+            <CapsuleSelect
+              className={s.select}
+              ariaLabel="Repeat mode"
+              value={draft.repeatMode}
+              showSelectedTick
+              onChange={value => {
+                const nextMode = value as RepeatMode;
+                setDraftFields({
+                  repeatMode: nextMode,
+                  ...(nextMode !== "off" && draftMeta.isHourly && !draft.repeatWindowStart && !draft.repeatWindowEnd
+                    ? { repeatWindowStart: "10:00", repeatWindowEnd: "20:00" }
+                    : {}),
+                  ...(nextMode === "permanent" && draftMeta.timeoutCfg.enabled ? { onTimeout: { ...draftMeta.timeoutCfg, enabled: false } } : {}),
+                });
+              }}
+              options={[
+                { value: "off", label: "Off — Send scheduled steps once (no repeat)" },
+                ...(draftMeta.isDueAnchored ? [{ value: "until_due", label: `Repeat until ${draftMeta.dueTargetLabel}` }] : []),
+                { value: "permanent", label: draftMeta.isHourly ? "Repeat hourly until stopped" : "Repeat daily until stopped" },
+                { value: "limited", label: "Repeat for fixed number of days" },
+              ]}
+            />
+          </div>
+          {draft.repeatMode === "limited" && (
+            <div className={s.stackField} style={{ flex: "0 0 auto" }}>
+              <label className={s.stackLabel}>For (days)</label>
+              <NumberInput
+                className={s.numInput}
+                min={1}
+                max={180}
+                aria-label="Repeat for days"
+                value={draft.repeatForDays}
+                emptyOnBlur="revert"
+                onValueChange={n => setDraftFields({ repeatForDays: Math.max(1, n) })}
+              />
+            </div>
+          )}
+          {draft.repeatMode !== "off" && (draftMeta.isHourly ? (
+            <div className={s.stackField} style={{ flex: "0 0 auto" }}>
+              <label className={s.stackLabel}>Every (hours)</label>
+              <NumberInput
+                className={s.numInput}
+                min={1}
+                max={24}
+                aria-label="Repeat every hours"
+                value={draftMeta.everyHoursVal}
+                emptyOnBlur="revert"
+                onValueChange={n => setDraftFields({ repeatEveryHours: Math.min(24, Math.max(1, Math.round(n))) })}
+              />
+            </div>
+          ) : (
+            <>
+              <div className={s.stackField} style={{ flex: "0 0 auto" }}>
+                <label className={s.stackLabel}>Every (days)</label>
+                <NumberInput
+                  className={s.numInput}
+                  min={1}
+                  max={90}
+                  aria-label="Repeat every days"
+                  value={draft.repeatEveryDays}
+                  emptyOnBlur="revert"
+                  onValueChange={n => setDraftFields({ repeatEveryDays: Math.max(1, n) })}
+                />
+              </div>
+              <div className={s.stackField} style={{ flex: "0 0 130px" }}>
+                <label className={s.stackLabel}>Per day</label>
+                <CapsuleSelect
+                  className={s.select}
+                  ariaLabel="Per day frequency"
+                  value={String(draft.repeatPerDay)}
+                  showSelectedTick
+                  onChange={value => {
+                    const nextPerDay = Number(value || 1);
+                    setDraftFields({
+                      repeatPerDay: nextPerDay,
+                      ...(nextPerDay > 1 && !draft.repeatWindowStart && !draft.repeatWindowEnd
+                        ? { repeatWindowStart: "10:00", repeatWindowEnd: "20:00" }
+                        : {}),
+                    });
                   }}
-                >
+                  options={[
+                    { value: "1", label: "1x / day" },
+                    { value: "2", label: "2x / day" },
+                    { value: "3", label: "3x / day" },
+                    { value: "4", label: "4x / day" },
+                  ]}
+                />
+              </div>
+            </>
+          ))}
+        </div>
+        {draft.repeatMode !== "off" && (() => {
+          const showEndTime = draftMeta.isHourly || draft.repeatPerDay > 1;
+          const win = describeRepeatWindowSlots(draft.repeatWindowStart, draft.repeatWindowEnd, draft.repeatPerDay, draftMeta.isHourly);
+          const tzLabel = draft.repeatTimezone === "client_local" && draft.audience !== "admin"
+            ? (draft.audience === "both" ? "Client: local time · Admin: India IST" : "Client's local time")
+            : "India (IST)";
+          return (
+            <div className={s.stackField} style={{ marginTop: 4 }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: showEndTime ? "repeat(3, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))",
+                  gap: 12,
+                  alignItems: "end",
+                }}
+              >
                 <div className={s.stackField} style={{ minWidth: 0 }}>
-                    <label className={s.stackLabel} title="Worker checks every ~1 minute. Set at least 5+ minutes ahead of current time if you want today's first slot to send today.">
-                      Start time <span aria-hidden="true" style={{ opacity: 0.7, cursor: "help" }}>ⓘ</span>
+                  <label className={s.stackLabel} title="Worker checks every ~1 minute. Set at least 5+ minutes ahead of current time if you want today's first slot to send today.">
+                    Start time <span aria-hidden="true" style={{ opacity: 0.7, cursor: "help" }}>ⓘ</span>
+                  </label>
+                  <input
+                    type="time"
+                    className={s.numInput}
+                    style={{ width: "100%", textAlign: "left" }}
+                    aria-label="Reminder window start time"
+                    value={draft.repeatWindowStart || ""}
+                    onChange={e => setDraftFields({ repeatWindowStart: e.target.value })}
+                  />
+                </div>
+                {showEndTime && (
+                  <div className={s.stackField} style={{ minWidth: 0 }}>
+                    <label className={s.stackLabel}>
+                      End time
+                      <InfoTip text={draftMeta.isHourly ? "Hourly repeats only send between Start time and End time (skips nighttime)." : "1x/day sends at Start time; 2x/day sends at both Start time and End time."} />
                     </label>
                     <input
                       type="time"
                       className={s.numInput}
                       style={{ width: "100%", textAlign: "left" }}
-                      aria-label="Reminder window start time"
-                      value={reminder.repeatWindowStart || ""}
-                      onChange={e => set({ repeatWindowStart: e.target.value })}
+                      aria-label="Reminder window end time"
+                      value={draft.repeatWindowEnd || ""}
+                      onChange={e => setDraftFields({ repeatWindowEnd: e.target.value })}
                     />
                   </div>
-                  {showEndTime && (
-                    <div className={s.stackField} style={{ minWidth: 0 }}>
-                      <label className={s.stackLabel}>
-                        End time
-                        <InfoTip text={isHourly ? "Hourly repeats only send between Start time and End time (skips nighttime)." : "1x/day sends at Start time; 2x/day sends at both Start time and End time."} />
-                      </label>
-                      <input
-                        type="time"
-                        className={s.numInput}
-                        style={{ width: "100%", textAlign: "left" }}
-                        aria-label="Reminder window end time"
-                        value={reminder.repeatWindowEnd || ""}
-                        onChange={e => set({ repeatWindowEnd: e.target.value })}
-                      />
-                    </div>
-                  )}
-                  <div className={s.stackField} style={{ minWidth: 0 }}>
-                    <label className={s.stackLabel}>Timezone</label>
-                    <CapsuleSelect
-                      className={s.select}
-                      ariaLabel="Reminder window timezone"
-                      value={reminder.audience === "admin" ? "ist" : (reminder.repeatTimezone || "ist")}
-                      onChange={value => set({ repeatTimezone: value as RepeatTimezoneMode })}
-                      options={reminder.audience === "admin"
-                        ? [{ value: "ist", label: "India (IST)" }]
-                        : [
-                            { value: "ist", label: "India (IST) — Default" },
-                            { value: "client_local", label: "Client's local time (by phone)" },
-                          ]}
-                    />
-                  </div>
+                )}
+                <div className={s.stackField} style={{ minWidth: 0 }}>
+                  <label className={s.stackLabel}>Timezone</label>
+                  <CapsuleSelect
+                    className={s.select}
+                    ariaLabel="Reminder window timezone"
+                    value={draft.audience === "admin" ? "ist" : (draft.repeatTimezone || "ist")}
+                    onChange={value => setDraftFields({ repeatTimezone: value as RepeatTimezoneMode })}
+                    options={draft.audience === "admin"
+                      ? [{ value: "ist", label: "India (IST)" }]
+                      : [
+                          { value: "ist", label: "India (IST) — Default" },
+                          { value: "client_local", label: "Client's local time (by phone)" },
+                        ]}
+                  />
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
-                  {win.error ? (
-                    <p className={s.whenHint} style={{ color: "var(--pn-err, #b91c1c)", fontWeight: 600, margin: 0 }}>{win.error}</p>
-                  ) : isHourly ? (
-                    win.slots.length === 2 ? (
-                      <p className={s.whenHint} style={{ margin: 0 }}>
-                        Repeats every <strong>{everyHoursVal}h</strong> between <strong>{win.slots[0]} – {win.slots[1]}</strong> ({tzLabel})
-                      </p>
-                    ) : (
-                      <p className={s.whenHint} style={{ margin: 0 }}>
-                        Repeats every <strong>{everyHoursVal}h</strong> (24/7 — set Start &amp; End time to skip nighttime).
-                      </p>
-                    )
-                  ) : win.slots.length > 0 ? (
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+                {win.error ? (
+                  <p className={s.whenHint} style={{ color: "var(--pn-err, #b91c1c)", fontWeight: 600, margin: 0 }}>{win.error}</p>
+                ) : draftMeta.isHourly ? (
+                  win.slots.length === 2 ? (
                     <p className={s.whenHint} style={{ margin: 0 }}>
-                      Will send at: <strong>{win.slots.join(", ")}</strong> ({tzLabel})
+                      Repeats every <strong>{draftMeta.everyHoursVal}h</strong> between <strong>{win.slots[0]} – {win.slots[1]}</strong> ({tzLabel})
                     </p>
                   ) : (
                     <p className={s.whenHint} style={{ margin: 0 }}>
-                      Optional: set a Start{reminder.repeatPerDay > 1 ? " & End" : ""} time (Default: {tzLabel}) so reminders never send at night.
+                      Repeats every <strong>{draftMeta.everyHoursVal}h</strong> (24/7 — set Start &amp; End time to skip nighttime).
                     </p>
-                  )}
-                  {(reminder.repeatWindowStart || reminder.repeatWindowEnd) && (
-                    <button
-                      type="button"
-                      className={s.miniBtn}
-                      onClick={() => set({ repeatWindowStart: "", repeatWindowEnd: "" })}
-                    >
-                      Clear time
-                    </button>
-                  )}
-                </div>
-                {(() => {
-                  const m = /^(\d{2}):(\d{2})$/.exec((reminder.repeatWindowStart || "").trim());
-                  if (!m || win.error) return null;
-                  const startMin = Number(m[1]) * 60 + Number(m[2]);
-                  const istNow = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
-                  const [nh, nm] = istNow.split(":").map(Number);
-                  const nowMin = (nh === 24 ? 0 : nh) * 60 + nm;
-                  const diff = startMin - nowMin;
-                  if (diff > 5) return null;
-                  return (
-                    <p className={s.whenHint} style={{ color: "var(--pn-warn, #b45309)", fontWeight: 600, margin: "4px 0 0" }}>
-                      {diff <= 0
-                        ? "Note: This time has already passed today (IST) — today's slot will be skipped and the first reminder will schedule for the next cycle. Set 5+ minutes ahead to send today."
-                        : "Note: This time is within 5 minutes of now (IST) — today's slot may be missed because the worker runs every ~1 minute. Set 5+ minutes ahead to send today."}
-                    </p>
-                  );
-                })()}
+                  )
+                ) : win.slots.length > 0 ? (
+                  <p className={s.whenHint} style={{ margin: 0 }}>
+                    Will send at: <strong>{win.slots.join(", ")}</strong> ({tzLabel})
+                  </p>
+                ) : (
+                  <p className={s.whenHint} style={{ margin: 0 }}>
+                    Optional: set a Start{draft.repeatPerDay > 1 ? " & End" : ""} time (Default: {tzLabel}) so reminders never send at night.
+                  </p>
+                )}
+                {(draft.repeatWindowStart || draft.repeatWindowEnd) && (
+                  <button
+                    type="button"
+                    className={s.miniBtn}
+                    onClick={() => setDraftFields({ repeatWindowStart: "", repeatWindowEnd: "" })}
+                  >
+                    Clear time
+                  </button>
+                )}
               </div>
-            );
-          })()}
-        </div>
+              {(() => {
+                const m = /^(\d{2}):(\d{2})$/.exec((draft.repeatWindowStart || "").trim());
+                if (!m || win.error) return null;
+                const startMin = Number(m[1]) * 60 + Number(m[2]);
+                const istNow = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+                const [nh, nm] = istNow.split(":").map(Number);
+                const nowMin = (nh === 24 ? 0 : nh) * 60 + nm;
+                const diff = startMin - nowMin;
+                if (diff > 5) return null;
+                return (
+                  <p className={s.whenHint} style={{ color: "var(--pn-warn, #b45309)", fontWeight: 600, margin: "4px 0 0" }}>
+                    {diff <= 0
+                      ? "Note: This time has already passed today (IST) — today's slot will be skipped and the first reminder will schedule for the next cycle. Set 5+ minutes ahead to send today."
+                      : "Note: This time is within 5 minutes of now (IST) — today's slot may be missed because the worker runs every ~1 minute. Set 5+ minutes ahead to send today."}
+                  </p>
+                );
+              })()}
+            </div>
+          );
+        })()}
+      </div>
 
-        {/* 4. Stop triggers (searchable multi-select SSOT) */}
-        <div className={`${s.stackField} ${s.fieldFull}`} data-outline-section={`${stagePrefix}-stop`}>
+      {/* Section 4: Stop Triggers & After Wait / Timeout */}
+      <div className={s.rulesModalSection}>
+        <h4 className={s.rulesModalSectionTitle}>Stop &amp; Timeout Escalation</h4>
+        <div className={s.stackField}>
           <label className={s.stackLabel}>
             Stop when
             <InfoTip text="As soon as any selected event happens, all future repeat/pending reminders and scheduled next-stage actions stop immediately." />
@@ -4202,17 +4427,17 @@ function ReminderCard({
             ariaLabel="Add stop trigger"
             emptyPlaceholder="Search & select stop triggers…"
             addPlaceholder="Add another stop trigger…"
-            values={reminder.stopOn}
-            exclude={effectiveTriggers}
+            values={draft.stopOn}
+            exclude={draftMeta.effectiveTriggers}
             folders={folders}
             byKey={byKey}
             triggerBadges={triggerBadges}
-            onChange={stopOn => set({ stopOn })}
+            onChange={stopOn => setDraftFields({ stopOn })}
           />
           <span className={s.stackHint}>Reminders stop immediately when any selected work happens</span>
           {(() => {
             const cov = describeTriggerCoverage(
-              reminder.stopOn,
+              draft.stopOn,
               existingTrails || [],
               currentTrailId,
               currentStages || [],
@@ -4251,154 +4476,150 @@ function ReminderCard({
           })()}
         </div>
 
-        {/* 5. After Wait / Timeout: Condition (Left) -> System Action (Right) — hidden on Permanent repeat */}
-        {reminder.repeatMode !== "permanent" && (
-        <div className={`${s.timeoutBox} ${s.fieldFull}`} data-outline-section={`${stagePrefix}-timeout`} data-enabled={timeoutCfg.enabled}>
-          <div className={s.timeoutHead}>
-            <label className={s.timeoutToggle}>
-              <input
-                type="checkbox"
-                checked={timeoutCfg.enabled}
-                onChange={e => setTimeoutCfg({ enabled: e.target.checked })}
-              />
-              <span>
-                {isDueAnchored
-                  ? `On ${dueTargetLabel} (if none of the "Stop when" events happen) — run this next`
-                  : 'After your last follow-up message (if none of the "Stop when" events happen) — run this next'}
-                <InfoTip text="Targets your last scheduled follow-up message above (not the repeat end date). Runs only if none of your 'Stop when' events happen." />
-              </span>
-            </label>
-          </div>
-          {timeoutCfg.enabled && (
-            <>
-              <div className={s.timeoutWaitGrid}>
-                <CapsuleSelect
-                  className={s.select}
-                  ariaLabel="When to run next action"
-                  value={timeoutCfg.afterDays === 0 ? "0" : timeoutCfg.afterDays === 1 ? "1" : "custom"}
-                  showSelectedTick
-                  onChange={v => {
-                    if (v === "0") setTimeoutCfg({ afterDays: 0 });
-                    else if (v === "1") setTimeoutCfg({ afterDays: 1 });
-                    else setTimeoutCfg({ afterDays: Math.max(2, timeoutCfg.afterDays || 2) });
-                  }}
-                  options={[
-                    { value: "0", label: isDueAnchored ? `On ${dueTargetLabel} (Immediately)` : "Immediately" },
-                    { value: "1", label: isDueAnchored ? `1 day after ${dueTargetLabel}` : "Next day (1 day)" },
-                    { value: "custom", label: "After custom days…" },
-                  ]}
+        {draft.repeatMode !== "permanent" && (
+          <div className={s.timeoutBox} data-enabled={draftMeta.timeoutCfg.enabled}>
+            <div className={s.timeoutHead}>
+              <label className={s.timeoutToggle}>
+                <input
+                  type="checkbox"
+                  checked={draftMeta.timeoutCfg.enabled}
+                  onChange={e => setDraftTimeout({ enabled: e.target.checked })}
                 />
-                <div className={s.timeoutWaitRow}>
-                  {timeoutCfg.afterDays > 1 && (
-                    <>
-                      <span>{isDueAnchored ? "+" : "After"}</span>
-                      <NumberInput
-                        className={s.numInput}
-                        min={1}
-                        max={365}
-                        aria-label="Wait days before system action"
-                        value={timeoutCfg.afterDays}
-                        emptyOnBlur="revert"
-                        onValueChange={n => setTimeoutCfg({ afterDays: Math.max(1, Math.min(365, n)) })}
-                      />
-                      <span>days</span>
-                    </>
-                  )}
-                  <InfoTip
-                    text={
-                      isDueAnchored
-                        ? `Counted from ${dueTargetLabel}. 'Immediately' runs on ${dueTargetLabel}; 'After 5 days' runs 5 days later.`
-                        : "Counted from your LAST follow-up message above (does not auto-add repeat days). Example: if your last message is Day 46 + 14-day repeat, choose 'After 14 days' to run on Day 60."
-                    }
+                <span>
+                  {draftMeta.isDueAnchored
+                    ? `On ${draftMeta.dueTargetLabel} (if none of the "Stop when" events happen) — run this next`
+                    : 'After your last follow-up message (if none of the "Stop when" events happen) — run this next'}
+                  <InfoTip text="Targets your last scheduled follow-up message above (not the repeat end date). Runs only if none of your 'Stop when' events happen." />
+                </span>
+              </label>
+            </div>
+            {draftMeta.timeoutCfg.enabled && (
+              <>
+                <div className={s.timeoutWaitGrid}>
+                  <CapsuleSelect
+                    className={s.select}
+                    ariaLabel="When to run next action"
+                    value={draftMeta.timeoutCfg.afterDays === 0 ? "0" : draftMeta.timeoutCfg.afterDays === 1 ? "1" : "custom"}
+                    showSelectedTick
+                    onChange={v => {
+                      if (v === "0") setDraftTimeout({ afterDays: 0 });
+                      else if (v === "1") setDraftTimeout({ afterDays: 1 });
+                      else setDraftTimeout({ afterDays: Math.max(2, draftMeta.timeoutCfg.afterDays || 2) });
+                    }}
+                    options={[
+                      { value: "0", label: draftMeta.isDueAnchored ? `On ${draftMeta.dueTargetLabel} (Immediately)` : "Immediately" },
+                      { value: "1", label: draftMeta.isDueAnchored ? `1 day after ${draftMeta.dueTargetLabel}` : "Next day (1 day)" },
+                      { value: "custom", label: "After custom days…" },
+                    ]}
                   />
-                </div>
-              </div>
-              <span className={s.stackHint}>
-                {isDueAnchored
-                  ? `Targets ${dueTargetLabel}.`
-                  : reminder.repeatMode === "limited"
-                    ? `Targets your last follow-up message above (does not auto-add your ${reminder.repeatForDays}-day repeat — set "After ${reminder.repeatForDays} days" to run after repeat finishes).`
-                    : "Targets your last follow-up message above."}
-              </span>
-            </>
-          )}
-
-          {timeoutCfg.enabled && (
-            <div className={s.stackField}>
-              <PlanPolicyControl
-                mode="selector"
-                actions={timeoutCfg.actions}
-                availableActions={liveEscalationActions}
-                policy={timeoutCfg.conditionPolicy}
-                onChange={conditionPolicy => setTimeoutCfg({ conditionPolicy })}
-                scopeLabel="trail"
-                ariaLabel="Timeout condition policy"
-              />
-              {/* System Action (SSOT from backend, trigger-filtered) */}
-              <div className={`${s.stackField} ${s.actionSectionBlock}`}>
-                <label className={s.stackLabel}>Action to run next</label>
-                <SystemActionsEditor
-                  actions={timeoutCfg.actions}
-                  availableActions={liveEscalationActions}
-                  onChange={nextActions => {
-                    const stillHasContinue = nextActions.some(a => a.key === "stage.continue");
-                    setTimeoutCfg({
-                      actions: nextActions,
-                      ...(!stillHasContinue ? { nextStageId: null } : {}),
-                    });
-                  }}
-                />
-                {hasStageContinueAction && (
-                  <div className={s.stageLinkRow}>
-                    <span>Target stage:</span>
-                    <CapsuleSelect
-                      className={s.select}
-                      ariaLabel="Target timeout stage"
-                      value={timeoutCfg.nextStageId !== null && timeoutCfg.nextStageId !== undefined ? String(timeoutCfg.nextStageId) : ""}
-                      placeholder="Select One"
-                      showSelectedTick
-                      onChange={value => setTimeoutCfg({ nextStageId: value ? Number(value) : null })}
-                      options={(() => {
-                        const { labelById } = buildStageHierarchy(currentStages || []);
-                        return [
-                          { value: "", label: "Select One" },
-                          ...timeoutStages.map(st => ({
-                            value: String(st.id),
-                            label: `${labelById.get(st.id) || `Sub-stage ${st.id}`} (After timeout)`,
-                          })),
-                        ];
-                      })()}
+                  <div className={s.timeoutWaitRow}>
+                    {draftMeta.timeoutCfg.afterDays > 1 && (
+                      <>
+                        <span>{draftMeta.isDueAnchored ? "+" : "After"}</span>
+                        <NumberInput
+                          className={s.numInput}
+                          min={1}
+                          max={365}
+                          aria-label="Wait days before system action"
+                          value={draftMeta.timeoutCfg.afterDays}
+                          emptyOnBlur="revert"
+                          onValueChange={n => setDraftTimeout({ afterDays: Math.max(1, Math.min(365, n)) })}
+                        />
+                        <span>days</span>
+                      </>
+                    )}
+                    <InfoTip
+                      text={
+                        draftMeta.isDueAnchored
+                          ? `Counted from ${draftMeta.dueTargetLabel}. 'Immediately' runs on ${draftMeta.dueTargetLabel}; 'After 5 days' runs 5 days later.`
+                          : "Counted from your LAST follow-up message above (does not auto-add repeat days). Example: if your last message is Day 46 + 14-day repeat, choose 'After 14 days' to run on Day 60."
+                      }
                     />
-                    {onCreateTimeoutStage && (currentStages?.length || 0) < MAX_CHAIN_DEPTH && (
-                      <button
-                        type="button"
-                        className={s.miniBtn}
-                        onClick={() => {
-                          const newId = onCreateTimeoutStage(stageId, effectiveTriggers, reminder.stopOn);
-                          setTimeoutCfg({ nextStageId: newId });
-                        }}
-                      >
-                        + Create &amp; link Stage {(currentStages?.length || 0) + 2}
-                      </button>
+                  </div>
+                </div>
+                <span className={s.stackHint}>
+                  {draftMeta.isDueAnchored
+                    ? `Targets ${draftMeta.dueTargetLabel}.`
+                    : draft.repeatMode === "limited"
+                      ? `Targets your last follow-up message above (does not auto-add your ${draft.repeatForDays}-day repeat — set "After ${draft.repeatForDays} days" to run after repeat finishes).`
+                      : "Targets your last follow-up message above."}
+                </span>
+                <div className={s.stackField}>
+                  <PlanPolicyControl
+                    mode="selector"
+                    actions={draftMeta.timeoutCfg.actions}
+                    availableActions={draftMeta.liveEscalationActions}
+                    policy={draftMeta.timeoutCfg.conditionPolicy}
+                    onChange={conditionPolicy => setDraftTimeout({ conditionPolicy })}
+                    scopeLabel="trail"
+                    ariaLabel="Timeout condition policy"
+                  />
+                  <div className={`${s.stackField} ${s.actionSectionBlock}`}>
+                    <label className={s.stackLabel}>Action to run next</label>
+                    <SystemActionsEditor
+                      actions={draftMeta.timeoutCfg.actions}
+                      availableActions={draftMeta.liveEscalationActions}
+                      onChange={nextActions => {
+                        const stillHasContinue = nextActions.some(a => a.key === "stage.continue");
+                        setDraftTimeout({
+                          actions: nextActions,
+                          ...(!stillHasContinue ? { nextStageId: null } : {}),
+                        });
+                      }}
+                    />
+                    {draftMeta.hasStageContinueAction && (
+                      <div className={s.stageLinkRow}>
+                        <span>Target stage:</span>
+                        <CapsuleSelect
+                          className={s.select}
+                          ariaLabel="Target timeout stage"
+                          value={draftMeta.timeoutCfg.nextStageId !== null && draftMeta.timeoutCfg.nextStageId !== undefined ? String(draftMeta.timeoutCfg.nextStageId) : ""}
+                          placeholder="Select One"
+                          showSelectedTick
+                          onChange={value => setDraftTimeout({ nextStageId: value ? Number(value) : null })}
+                          options={(() => {
+                            const { labelById } = buildStageHierarchy(currentStages || []);
+                            return [
+                              { value: "", label: "Select One" },
+                              ...timeoutStages.map(st => ({
+                                value: String(st.id),
+                                label: `${labelById.get(st.id) || `Sub-stage ${st.id}`} (After timeout)`,
+                              })),
+                            ];
+                          })()}
+                        />
+                        {onCreateTimeoutStage && (currentStages?.length || 0) < MAX_CHAIN_DEPTH && (
+                          <button
+                            type="button"
+                            className={s.miniBtn}
+                            onClick={() => {
+                              const newId = onCreateTimeoutStage(stageId, draftMeta.effectiveTriggers, draft.stopOn);
+                              createdStageIdsRef.current.push(newId);
+                              setDraftTimeout({ nextStageId: newId });
+                            }}
+                          >
+                            + Create &amp; link Stage {(currentStages?.length || 0) + 2}
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
-                )}
-              </div>
-              <PlanPolicyControl
-                mode="warning"
-                actions={timeoutCfg.actions}
-                availableActions={liveEscalationActions}
-                policy={timeoutCfg.conditionPolicy}
-                onChange={conditionPolicy => setTimeoutCfg({ conditionPolicy })}
-                scopeLabel="trail"
-                ariaLabel="Timeout condition policy"
-              />
-            </div>
-          )}
-        </div>
+                  <PlanPolicyControl
+                    mode="warning"
+                    actions={draftMeta.timeoutCfg.actions}
+                    availableActions={draftMeta.liveEscalationActions}
+                    policy={draftMeta.timeoutCfg.conditionPolicy}
+                    onChange={conditionPolicy => setDraftTimeout({ conditionPolicy })}
+                    scopeLabel="trail"
+                    ariaLabel="Timeout condition policy"
+                  />
+                </div>
+              </>
+            )}
+          </div>
         )}
       </div>
-    </div>
+    </RulesDialogShell>
   </div>;
 }
 
@@ -4436,6 +4657,7 @@ function TrailStageBlock({
   duplicateWarningItems,
   triggerExtras,
   onCreateTimeoutStage,
+  onDiscardTimeoutStage,
   onChangeTriggers,
   onChangeInstant,
   onChangeReminders,
@@ -4473,6 +4695,7 @@ function TrailStageBlock({
   duplicateWarningItems?: TriggerCoverageInfo[];
   triggerExtras?: React.ReactNode;
   onCreateTimeoutStage?: (parentStageId: number, parentTriggers: string[], parentStopOn: string[]) => number;
+  onDiscardTimeoutStage?: (stageId: number) => void;
   onChangeTriggers?: (next: string[]) => void;
   onChangeInstant: (next: InstantBlockState) => void;
   onChangeReminders: (next: Reminder[]) => void;
@@ -4507,7 +4730,6 @@ function TrailStageBlock({
             folders={folders}
             byKey={byKey}
             triggerBadges={triggerBadges}
-            showHint={true}
             onChange={onChangeTriggers}
           />
           {stageLegacyData && onApplyStageLegacy && (
@@ -4628,6 +4850,7 @@ function TrailStageBlock({
               currentTrailId={currentTrailId}
               currentStages={currentStages}
               onCreateTimeoutStage={onCreateTimeoutStage}
+              onDiscardTimeoutStage={onDiscardTimeoutStage}
               onChange={next => onChangeReminders(reminders.map(item => item.id === rem.id ? next : item))}
               onRemove={() => onChangeReminders(reminders.filter(item => item.id !== rem.id))}
             />
@@ -5973,6 +6196,7 @@ function FormDialog({
                     currentTrailId={form._id}
                     currentStages={form.stages}
                     onCreateTimeoutStage={createTimeoutStage}
+                    onDiscardTimeoutStage={removeStage}
                     onChangeTriggers={next => changeStageTriggers(st, next)}
                     onChangeInstant={instant => updateStage(st.id, { instant })}
                     onChangeReminders={rems => updateStage(st.id, { reminders: rems, reminder: rems[0] || null })}
@@ -6037,36 +6261,6 @@ function FormDialog({
                     onChange={selectedPackages => set({ selectedPackages })}
                   />
                 )}
-
-                {(form.scope === "monthly" || form.scope === "onetime" || form.scope === "include") && (() => {
-                  const prioOf = (sc: PackageScopeMode | "") => (sc === "include" ? 3 : (sc === "monthly" || sc === "onetime") ? 2 : 1);
-                  const curPrio = prioOf(form.scope);
-                  const curTrigs = new Set(allTrailTriggerKeys(form));
-                  const broader = existingTrails.filter(t => {
-                    if (t._id && form._id && t._id === form._id) return false;
-                    if (t.enabled === false) return false;
-                    if (prioOf(t.scope) >= curPrio) return false;
-                    const tTrigs = allTrailTriggerKeys(t);
-                    return tTrigs.some(k => curTrigs.has(k) && byKey.get(k)?.supportsScope);
-                  });
-                  const broaderNames = broader.slice(0, 3).map(t => {
-                    const lbl = t.triggers.map(k => workLabel(k, byKey)).join(" + ");
-                    const sc = PACKAGE_SCOPES.find(p => p.id === t.scope)?.label || t.scope;
-                    return `${lbl} (${sc})`;
-                  });
-                  const moreCount = Math.max(0, broader.length - broaderNames.length);
-                  return (
-                    <span className={s.stackHint}>
-                      {broader.length > 0
-                        ? (form.overrideUniversal !== false
-                          ? `Replaces ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""} for these packages.`
-                          : `Will run alongside ${broaderNames.join(", ")}${moreCount ? ` +${moreCount} more` : ""}.`)
-                        : (form.overrideUniversal !== false
-                          ? "Broader/universal trails on these packages will be skipped."
-                          : "Runs together with broader/universal trails.")}
-                    </span>
-                  );
-                })()}
               </div>
             );
           };
@@ -6080,9 +6274,8 @@ function FormDialog({
                     <span className={s.stepNum}>1</span>
                     <h3>Stage 1 — Messages &amp; reminder</h3>
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                    <span className={s.cardSub}>{rootTrigLabel ? `On: ${rootTrigLabel}` : "Waiting for trigger…"}</span>
-                    {triggerStages.length > 0 && (
+                  {triggerStages.length > 0 && (
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0, marginLeft: "auto" }}>
                       <button
                         type="button"
                         className={s.ghostBtn}
@@ -6091,8 +6284,8 @@ function FormDialog({
                       >
                         ↓ Move down
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
 
                 <TrailStageBlock
@@ -6232,6 +6425,7 @@ function FormDialog({
                     </>
                   )}
                   onCreateTimeoutStage={createTimeoutStage}
+                  onDiscardTimeoutStage={removeStage}
                   onChangeTriggers={changeRootTriggers}
                   onChangeInstant={instant => set({ instant })}
                   onChangeReminders={updateRootReminders}
@@ -6262,11 +6456,9 @@ function FormDialog({
                       <div className={s.cardHead}>
                         <div className={s.cardTitle}>
                           <span className={s.stepNum}>{stageNum}</span>
-                          <h3>
-                            Stage {idx + 2}{stageLabel ? ` — On “${stageLabel}”` : ""}
-                          </h3>
+                          <h3>Stage {idx + 2}</h3>
                         </div>
-                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0, marginLeft: "auto" }}>
                           <button
                             type="button"
                             className={s.ghostBtn}
@@ -6324,6 +6516,7 @@ function FormDialog({
                         currentStages={form.stages}
                         duplicateWarningItems={stageDupWarn}
                         onCreateTimeoutStage={createTimeoutStage}
+                        onDiscardTimeoutStage={removeStage}
                         onChangeTriggers={next => changeStageTriggers(stage, next)}
                         onChangeInstant={instant => updateStage(stage.id, { instant })}
                         onChangeReminders={rems => updateStage(stage.id, { reminders: rems, reminder: rems[0] || null })}
