@@ -15,9 +15,9 @@ import s from "./communication.module.css";
 import { AutoReplyPanel } from "./auto-reply-panel";
 import { FinalMessagePanel } from "./final-message-panel";
 import { ReservationPanel } from "./reservation-panel";
-import { BroadcastPanel } from "./broadcast-panel";
 import { ReminderHistory } from "./reminder-history";
 import { AutomatedMessagesPanel } from "./automated-message-panel";
+import { OfferCampaignsPanel, type OfferPreviewItem } from "./offer-campaigns-panel";
 
 /**
  * Communication: navigation boxes, then what needs attention and the recent emails and
@@ -30,13 +30,13 @@ import { AutomatedMessagesPanel } from "./automated-message-panel";
  * whenever a panel closes). Activity is Communication's own: emails and WhatsApp messages only.
  */
 export type HubState = { panel: string | null; tab: string | null; app: string | null; show?: string | null; event?: string | null };
-type PanelId = "whatsapp-connection" | "whatsapp-queue" | "broadcast" | "auto-reply" | "final-message" | "reservation" | "reminder-history" | "email-review" | "automated-messages";
+type PanelId = "whatsapp-connection" | "whatsapp-queue" | "offer-campaigns" | "auto-reply" | "final-message" | "reservation" | "reminder-history" | "email-review" | "automated-messages";
 type Tab = { id: string; label: string };
 type Panel = { group: "WhatsApp" | "Email"; title: string; description: string; tabs: Tab[]; whatsapp: boolean };
 const APPS: Tab[] = [{ id: "website", label: "Website" }, { id: "portal", label: "Portal" }];
 const PANELS: Record<PanelId, Panel> = {
   "automated-messages": { group: "Email", title: "Automated message system", whatsapp: false, tabs: [], description: "One form for each work: the instant message, the reminders after it and where they stop." },
-  "broadcast": { group: "WhatsApp", title: "Broadcast", whatsapp: true, tabs: [], description: "Choose leads or clients, compose text and media, and send via WhatsApp, Email or Both." },
+  "offer-campaigns": { group: "Email", title: "Campaigns", whatsapp: false, tabs: [], description: "Send offer and announcement campaigns to Leads and Clients via WhatsApp or Email." },
   "auto-reply": { group: "WhatsApp", title: "Auto Reply", whatsapp: true, tabs: [], description: "Recognise the ad message, reply through the queue and add the number to Leads." },
   "final-message": { group: "WhatsApp", title: "Final Message", whatsapp: true, tabs: [], description: "The time limit for a Negative lead's last message, and the replies that came back." },
   "reservation": { group: "WhatsApp", title: "Reservation", whatsapp: true, tabs: [], description: "Offer reservations running now with their time left, and the expiry messages sent." },
@@ -98,7 +98,7 @@ function when(at: string) {
   return formatIndiaDate(at, { year: undefined, hour: "numeric", minute: "2-digit", hour12: true });
 }
 
-export function CommunicationHub({ portalAdmin, initial, portalUrl = "" }: { portalAdmin: boolean; initial: HubState; portalUrl?: string }) {
+export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initialOffers = [] }: { portalAdmin: boolean; initial: HubState; portalUrl?: string; initialOffers?: OfferPreviewItem[] }) {
   const [view, setView] = useState(() => normalize(initial, portalAdmin));
   const [mounted, setMounted] = useState(() => new Set(view.panel ? [partOf(view)] : []));
   const [historyShow, setHistoryShow] = useState<HistoryGroup>(view.show ?? "sent");
@@ -208,7 +208,6 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "" }: { por
 
   function body() {
     const whatsappParts: [string, React.ReactNode][] = [
-      ["broadcast", <BroadcastPanel key="b" active={part("broadcast").shown} />],
       ["auto-reply", <AutoReplyPanel key="a" active={part("auto-reply").shown} onOpenActions={() => go({ panel: "automated-messages", tab: null, app: null })} />],
       ["final-message", <FinalMessagePanel key="f" active={part("final-message").shown} />],
       ["reservation", <ReservationPanel key="v" active={part("reservation").shown} portalUrl={portalUrl} openAction={() => go({ panel: "automated-messages", tab: null, app: null })} />],
@@ -226,7 +225,7 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "" }: { por
     ]];
     return <>
       {open?.whatsapp && !portalAdmin && <div className={s.locked}><span>Portal admin only</span><p>WhatsApp can be managed only by an admin who is also a portal admin.</p></div>}
-      {[...(portalAdmin ? [...whatsappParts, ...emailParts] : emailParts), ["automated-messages", <AutomatedMessagesPanel key="automated-messages" active={part("automated-messages").shown} />] as [string, React.ReactNode]].map(([key, node]) => part(key).mount && <div key={key} hidden={!part(key).shown}>{node}</div>)}
+      {[...(portalAdmin ? [...whatsappParts, ...emailParts] : emailParts), ["automated-messages", <AutomatedMessagesPanel key="automated-messages" active={part("automated-messages").shown} />] as [string, React.ReactNode], ["offer-campaigns", <OfferCampaignsPanel key="offer-campaigns" active={part("offer-campaigns").shown} portalAdmin={portalAdmin} offers={initialOffers} />] as [string, React.ReactNode]].map(([key, node]) => part(key).mount && <div key={key} hidden={!part(key).shown}>{node}</div>)}
     </>;
   }
 

@@ -37,7 +37,16 @@ async function handle(request: Request, context: Context) {
     }
     const params = new URL(request.url).searchParams;
     const page = params.get("page");
-    const query = path.endsWith("/recipients") && page ? `?${new URLSearchParams({ page })}` : path === "audiences" && params.has("channel") ? `?${new URLSearchParams({ channel: params.get("channel")! })}` : "";
+    let query = "";
+    if (path.endsWith("/recipients") && page) query = `?${new URLSearchParams({ page })}`;
+    else if (path === "audiences" && (params.has("channel") || params.has("selected"))) {
+      const q = new URLSearchParams();
+      if (params.has("channel")) q.set("channel", params.get("channel")!);
+      if (params.get("selected")) q.set("selected", params.get("selected")!);
+      query = `?${q}`;
+    } else if ((path === "templates" || path.startsWith("templates/")) && params.get("purpose")) {
+      query = `?${new URLSearchParams({ purpose: params.get("purpose")! })}`;
+    }
     const data = await portalApiRequest("Broadcast", `/api/broadcast/${path}${query}`, request.method, { Cookie: `token=${token}` }, body);
     return NextResponse.json({ data }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

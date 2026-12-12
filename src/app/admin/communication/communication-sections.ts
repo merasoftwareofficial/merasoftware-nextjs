@@ -5,7 +5,7 @@
  */
 export const COMMUNICATION_SECTIONS = [
   { id: "automated-messages", label: "Automated message system", panel: "automated-messages" },
-  { id: "broadcast", label: "Broadcast", panel: "broadcast" },
+  { id: "offer-campaigns", label: "Campaigns", panel: "offer-campaigns" },
   { id: "review", label: "Review & delivery", panel: "email-review" },
   { id: "whatsapp-queue", label: "Message queue & history", panel: "whatsapp-queue" },
   { id: "auto-reply", label: "Auto Reply", panel: "auto-reply" },
@@ -19,7 +19,7 @@ export type CommunicationSectionId = (typeof COMMUNICATION_SECTIONS)[number]["id
 /** Which section a panel belongs to; null for the overview (no panel) and unknown panels. */
 export function communicationSectionOf(panel: string | null, tab: string | null): CommunicationSectionId | null {
   if (panel === "automated-messages") return "automated-messages";
-  if (panel === "broadcast") return "broadcast";
+  if (panel === "offer-campaigns") return "offer-campaigns";
   if (panel === "email-review" || panel === "reminder-history") return "review";
   if (panel === "whatsapp-queue") return tab === "rules" ? "settings" : "whatsapp-queue";
   if (panel === "auto-reply") return "auto-reply";

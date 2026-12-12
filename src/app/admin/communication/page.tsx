@@ -1,6 +1,8 @@
 import { CommunicationLiveProvider } from '@/lib/communication-live';
 import { redirect } from "next/navigation";
 import { getSession, requireStaffPage } from "@/lib/auth";
+import { resolvedOffers } from "@/lib/offers";
+import { settingsRepo } from "@/lib/repo";
 import { CommunicationHub, type HubState } from "./communication-hub";
 
 // One control panel for every message the site sends: four boxes (WhatsApp Connection, WhatsApp Queue,
@@ -16,6 +18,7 @@ const OLD_LINKS: Record<string, string> = {
   "view:website-history": "panel=email-review", "view:portal-history": "panel=email-review&app=portal",
   "panel:queue": "panel=whatsapp-queue", "panel:whatsapp": "panel=whatsapp-connection",
   "panel:whatsapp-history": "panel=whatsapp-queue&tab=history&show=not-sent", "panel:review": "panel=email-review",
+  "panel:broadcast": "panel=offer-campaigns",
 };
 
 export const metadata = { title: "Communication — Admin" };
@@ -36,7 +39,20 @@ export default async function CommunicationPage({ searchParams }: { searchParams
       if (base.protocol === 'https:' || base.protocol === 'http:') feedUrl = `${base.origin}/api/portal-updates`;
     } catch { /* current proxy error UI/fallback remains authoritative */ }
   }
+  let initialOffers: Array<{ slug: string; title: string; status: string; mainPrice: number; offerPrice: number; badge?: string; endsAt?: string }> = [];
+  try {
+    const settings = await settingsRepo.get();
+    initialOffers = resolvedOffers(settings.offers).map(offer => ({
+      slug: offer.slug,
+      title: offer.title,
+      status: offer.status,
+      mainPrice: offer.mainPrice,
+      offerPrice: offer.offerPrice,
+      badge: offer.badge,
+      endsAt: offer.endsAt,
+    }));
+  } catch { /* fallback sample offers in preview panel */ }
   return <main className="admin-main">
-    <CommunicationLiveProvider url={feedUrl}><CommunicationHub portalAdmin={portalAdmin} initial={initial} portalUrl={(process.env.PORTAL_URL || "").replace(/\/$/, "")} /></CommunicationLiveProvider>
+    <CommunicationLiveProvider url={feedUrl}><CommunicationHub portalAdmin={portalAdmin} initial={initial} portalUrl={(process.env.PORTAL_URL || "").replace(/\/$/, "")} initialOffers={initialOffers} /></CommunicationLiveProvider>
   </main>;
 }
