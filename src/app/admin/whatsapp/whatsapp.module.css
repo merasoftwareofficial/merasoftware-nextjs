@@ -22,24 +22,9 @@
 .tabs button[aria-pressed="true"] { background:var(--ink, #204638); color:var(--surface, #fff); }
 .left { white-space:nowrap; font-variant-numeric:tabular-nums; }
 
-/* Isolated queue cards (no table layout shift on expand/collapse) */
-.queueList { display:grid; gap:10px; }
-.queueSelectAll { display:flex; align-items:center; gap:8px; font-size: var(--fs-ui); color:var(--muted, #5f6b70); cursor:pointer; }
-.queueCard { display:grid; gap:10px; padding:14px 16px; border:1px solid var(--line, #cbd0d4); border-radius:10px; background:var(--surface, #fff); min-width:0; transition:border-color .15s ease, box-shadow .15s ease; }
-.queueCardOpen { border-color:var(--brand-link, #006b80); box-shadow:0 0 0 1px var(--brand-link, #006b80); }
-.queueTop { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; }
-.queueIdentity { display:flex; align-items:flex-start; gap:10px; min-width:0; flex:1 1 240px; }
-.queueIdentity input[type="checkbox"] { margin-top:3px; flex:none; }
-.queueMeta { display:grid; gap:2px; min-width:0; }
-.queueWho { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size: var(--fs-ui); }
-.queueBadge { display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px; border:1px solid var(--line, #cbd0d4); font-size:12px; font-weight:600; }
-.queueSub { color:var(--muted, #5f6b70); font-size:12.5px; overflow-wrap:anywhere; }
-.queueTiming { display:flex; align-items:center; gap:14px; flex-wrap:wrap; font-size:12.5px; color:var(--muted, #5f6b70); }
-.queueTiming span strong { color:inherit; font-weight:600; }
-.queueControls { display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex:none; }
-.queueBody { min-width:0; padding:10px 12px; border-radius:8px; background:rgba(127, 127, 127, 0.06); }
-.queuePreview { margin:0; font-size: var(--fs-ui); line-height:1.5; white-space:pre-line; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-.queueToggleRow { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:6px; }
-.queueToggle { border:0; padding:0; background:transparent; color:var(--brand-link, #006b80); font:inherit; font-size:12.5px; font-weight:600; cursor:pointer; }
-.queueToggle:hover { text-decoration:underline; }
-.queueError { color:#b91c1c; font-size:12.5px; margin:2px 0 0; overflow-wrap:anywhere; }
+/* Fixed-layout queue table: expanding one message never shifts columns or other rows */
+.queueTable { table-layout:fixed; width:100%; min-width:980px; }
+.queueTable td, .queueTable th { overflow-wrap:anywhere; }
+.queueRowOpen { background:rgba(0, 107, 128, 0.05); }
+.queueDetails summary { cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.queueDetails[open] summary { white-space:normal; font-weight:600; margin-bottom:6px; }

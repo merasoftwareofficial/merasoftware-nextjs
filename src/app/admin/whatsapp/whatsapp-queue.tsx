@@ -32,29 +32,6 @@ export function timeLeft(ms: number) {
   return `${seconds} s`;
 }
 
-/** First 2–3 non-empty lines for compact collapsed preview without stretching neighboring cards. */
-function buildPreview(row: WhatsappUpcomingRow): { preview: string; hasMore: boolean } {
-  const isEmail = row.channel === "email";
-  const prefix = isEmail && row.subject
-    ? row.subject
-    : row.media
-      ? `${row.media.kind === "video" ? "Video" : "Image"}${row.text ? ": " : ""}`
-      : "";
-  const lines = (row.text || "")
-    .split("\n")
-    .map(line => line.replace(/\*/g, "").trim())
-    .filter(Boolean);
-  if (prefix && (!lines.length || lines[0] !== prefix)) {
-    if (isEmail && row.subject) lines.unshift(row.subject);
-    else if (lines.length) lines[0] = `${prefix}${lines[0]}`;
-    else lines.push(prefix.trim());
-  }
-  const previewLines = lines.slice(0, 3);
-  const preview = previewLines.join("\n") || "Message";
-  const hasMore = lines.length > 3 || Boolean(row.media) || preview.length > 180;
-  return { preview, hasMore };
-}
-
 /** `active` = the Queue tab is on screen; while hidden it stops refreshing (Communication keeps it ready). */
 export function WhatsappQueueView({ active = true }: { active?: boolean }) {
   const [data, setData] = useState<{ reply: WhatsappUpcoming; offset: number } | null>(null);
@@ -171,108 +148,102 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
         </div>
       </div>
       <p className={styles.muted}>WhatsApp &amp; Email messages waiting to leave. Paused messages stay on hold while the rest continue in order. Stopping a message deletes it permanently.</p>
-      {!reply ? !error && <Loader label="Loading the queue…" /> : !rows.length ? <p>The queue is empty. A new message leaves within about 10 seconds.</p> : <div className={own.queueList}>
-        <label className={own.queueSelectAll}>
-          <input
-            type="checkbox"
-            aria-label="Select all waiting messages"
-            checked={allSelected}
-            disabled={busy}
-            onChange={e => {
-              const next: Record<string, boolean> = {};
-              if (e.target.checked) for (const r of rows) next[r._id] = true;
-              setSelectedIds(next);
-            }}
-          />
-          <span>Select all ({rows.length})</span>
-        </label>
-        {rows.map(row => {
+      {!reply ? !error && <Loader label="Loading the queue…" /> : !rows.length ? <p>The queue is empty. A new message leaves within about 10 seconds.</p> : <div className={styles.tableWrap}><table className={`${styles.table} ${own.queueTable}`}>
+        <colgroup>
+          <col style={{ width: 36 }} />
+          <col style={{ width: 44 }} />
+          <col style={{ width: 88 }} />
+          <col style={{ width: 170 }} />
+          <col />
+          <col style={{ width: 110 }} />
+          <col style={{ width: 145 }} />
+          <col style={{ width: 145 }} />
+          <col style={{ width: 96 }} />
+          <col style={{ width: 132 }} />
+        </colgroup>
+        <thead><tr>
+          <th style={{ textAlign: "center" }}>
+            <input
+              type="checkbox"
+              aria-label="Select all waiting messages"
+              checked={allSelected}
+              disabled={busy}
+              onChange={e => {
+                const next: Record<string, boolean> = {};
+                if (e.target.checked) for (const r of rows) next[r._id] = true;
+                setSelectedIds(next);
+              }}
+            />
+          </th>
+          <th>#</th><th>Channel</th><th>To</th><th>Message</th><th>Status</th><th>Initiated (IST)</th><th>Leaves (IST)</th><th>Time left</th><th>Control</th>
+        </tr></thead>
+        <tbody>{rows.map(row => {
           const isEmail = row.channel === "email";
           const isRowPaused = row.status === "paused";
           const isExpanded = Boolean(expandedIds[row._id]);
-          const { preview, hasMore } = buildPreview(row);
-          const statusLabel = row.status === "sending"
-            ? "Sending now"
-            : isRowPaused
-              ? "Paused"
-              : row.attempts
-                ? `Trying again (try ${row.attempts + 1})`
-                : "Waiting";
-          const recipient = isEmail ? (row.email || "Email") : phoneLabel(row.to);
-          const subLabel = row.event === "auto-reply" ? "Auto reply" : (isEmail ? "" : (row.email || ""));
-          return (
-            <article key={row._id} className={`${own.queueCard} ${isExpanded ? own.queueCardOpen : ""}`}>
-              <div className={own.queueTop}>
-                <div className={own.queueIdentity}>
-                  <input
-                    type="checkbox"
-                    aria-label={`Select message ${row.position}`}
-                    checked={Boolean(selectedIds[row._id])}
-                    disabled={busy}
-                    onChange={e => {
-                      const checked = e.target.checked;
-                      setSelectedIds(curr => ({ ...curr, [row._id]: checked }));
-                    }}
-                  />
-                  <div className={own.queueMeta}>
-                    <div className={own.queueWho}>
-                      <span className={own.queueBadge}>#{row.position} · {isEmail ? "Email" : "WhatsApp"}</span>
-                      <strong>{recipient}</strong>
-                      <span className={own.queueBadge}>{statusLabel}</span>
-                    </div>
-                    {subLabel && <span className={own.queueSub}>{subLabel}</span>}
-                    <div className={own.queueTiming}>
-                      <span>Initiated: <strong>{row.createdAt ? formatIndiaDateTime(row.createdAt, { second: "2-digit" }) : "—"}</strong></span>
-                      <span>Leaves: <strong>{row.eta && row.status === "pending" ? formatIndiaDateTime(row.eta, { second: "2-digit" }) : "—"}</strong></span>
-                      <span className={own.left}>Time left: <strong>{left(row)}</strong></span>
-                    </div>
-                    {row.lastError && <p className={own.queueError}>{row.lastError}</p>}
-                  </div>
-                </div>
-                <div className={own.queueControls}>
-                  {row.status !== "sending" && (
-                    <button
-                      type="button"
-                      className="admin-action"
-                      disabled={busy}
-                      onClick={() => void runQueueAction(isRowPaused ? "queue/resume-item" : "queue/pause-item", { id: row._id })}
-                    >
-                      {isRowPaused ? "Resume" : "Pause"}
-                    </button>
-                  )}
+          const titleLine = (isEmail && row.subject ? row.subject : (row.media ? `${row.media.kind === "video" ? "Video" : "Image"}${row.text ? ": " : ""}` : "") + row.text.split("\n")[0].replace(/\*/g, "")) || "Message";
+          return <tr key={row._id} className={isExpanded ? own.queueRowOpen : undefined}>
+            <td style={{ textAlign: "center" }}>
+              <input
+                type="checkbox"
+                aria-label={`Select message ${row.position}`}
+                checked={Boolean(selectedIds[row._id])}
+                disabled={busy}
+                onChange={e => {
+                  const checked = e.target.checked;
+                  setSelectedIds(curr => ({ ...curr, [row._id]: checked }));
+                }}
+              />
+            </td>
+            <td>{row.position}</td>
+            <td><strong>{isEmail ? "Email" : "WhatsApp"}</strong></td>
+            <td><strong>{isEmail ? (row.email || "Email") : phoneLabel(row.to)}</strong><small>{row.event === "auto-reply" ? "Auto reply" : row.email || "—"}</small></td>
+            <td>
+              <details
+                className={own.queueDetails}
+                open={isExpanded}
+                onToggle={e => {
+                  const open = e.currentTarget.open;
+                  setExpandedIds(curr => (Boolean(curr[row._id]) === open ? curr : { ...curr, [row._id]: open }));
+                }}
+              >
+                <summary>{titleLine}</summary>
+                <WhatsappText text={row.text} media={row.media} />
+              </details>
+            </td>
+            <td><strong>{row.status === "sending" ? "Sending now" : isRowPaused ? "Paused" : row.attempts ? `Trying again (try ${row.attempts + 1})` : "Waiting"}</strong>{row.lastError && <small>{row.lastError}</small>}</td>
+            <td>{row.createdAt ? formatIndiaDateTime(row.createdAt, { second: "2-digit" }) : "—"}</td>
+            <td>{row.eta && row.status === "pending" ? formatIndiaDateTime(row.eta, { second: "2-digit" }) : "—"}</td>
+            <td className={own.left}>{left(row)}</td>
+            <td>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {row.status !== "sending" && (
                   <button
                     type="button"
                     className="admin-action"
                     disabled={busy}
-                    onClick={() => void runQueueAction("queue/cancel", { id: row._id }, {
-                      title: "Stop this message?",
-                      message: "Stop and delete this message from the queue? It will not be sent.",
-                      confirmLabel: "Stop message",
-                    })}
+                    onClick={() => void runQueueAction(isRowPaused ? "queue/resume-item" : "queue/pause-item", { id: row._id })}
                   >
-                    Stop
+                    {isRowPaused ? "Resume" : "Pause"}
                   </button>
-                </div>
-              </div>
-              <div className={own.queueBody}>
-                {isExpanded ? <WhatsappText text={row.text} media={row.media} /> : <p className={own.queuePreview}>{preview}</p>}
-                {hasMore && (
-                  <div className={own.queueToggleRow}>
-                    <button
-                      type="button"
-                      className={own.queueToggle}
-                      aria-expanded={isExpanded}
-                      onClick={() => setExpandedIds(curr => ({ ...curr, [row._id]: !isExpanded }))}
-                    >
-                      {isExpanded ? "Collapse message" : "Expand message"}
-                    </button>
-                  </div>
                 )}
+                <button
+                  type="button"
+                  className="admin-action"
+                  disabled={busy}
+                  onClick={() => void runQueueAction("queue/cancel", { id: row._id }, {
+                    title: "Stop this message?",
+                    message: "Stop and delete this message from the queue? It will not be sent.",
+                    confirmLabel: "Stop message",
+                  })}
+                >
+                  Stop
+                </button>
               </div>
-            </article>
-          );
-        })}
-      </div>}
+            </td>
+          </tr>;
+        })}</tbody>
+      </table></div>}
       {reply && reply.total > reply.rows.length && <p className={styles.muted}>Showing the first {reply.rows.length.toLocaleString("en-IN")} of {reply.total.toLocaleString("en-IN")} waiting messages.</p>}
     </section>
   </>;
