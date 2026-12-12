@@ -343,6 +343,16 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   const [editCategory, setEditCategory] = useState(false);
   const [addOnDialog, setAddOnDialog] = useState<{ edit?: AddOn } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [syncModal, setSyncModal] = useState<{
+    packageId: string;
+    packageName: string;
+    packageGraceDays: number;
+    changes: string[];
+    orders: Array<{ orderId: string; clientName: string; clientEmail: string; orderTitle: string; status: string; servicePlanStatus: string | null; isMonthly: boolean; currentGraceDays: number }>;
+    selectedIds: string[];
+    busy: boolean;
+    error: string;
+  } | null>(null);
   const now = useServerTime();
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const snapshot = (next: Item | null, form: OfferForm | null) => JSON.stringify({ next, form });
@@ -692,9 +702,60 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
     } catch (cause) { setError(cause instanceof Error ? cause.message : "The draft was not saved. Please try again."); return false; }
     finally { setBusy(false); }
   }
+  const syncableChanges = (prevPkg: SalesPackage | undefined, nextPkg: SalesPackage): string[] => {
+    if (!prevPkg) return [];
+    const changes: string[] = [];
+    if (Number(prevPkg.paymentDueDays ?? 0) !== Number(nextPkg.paymentDueDays ?? 0)) {
+      changes.push(`Renewal grace days: ${prevPkg.paymentDueDays ?? 0} → ${nextPkg.paymentDueDays ?? 0}`);
+    }
+    if ((prevPkg.graceEndAction || "keep_open") !== (nextPkg.graceEndAction || "keep_open")) {
+      changes.push("Grace end action updated");
+    }
+    if (Number(prevPkg.inactivityDeactivateDays ?? 0) !== Number(nextPkg.inactivityDeactivateDays ?? 0)) {
+      changes.push(`Inactivity deactivation days: ${prevPkg.inactivityDeactivateDays ?? 0} → ${nextPkg.inactivityDeactivateDays ?? 0}`);
+    }
+    if ((prevPkg.inactivityCondition || "upload_pending") !== (nextPkg.inactivityCondition || "upload_pending")) {
+      changes.push("Inactivity condition updated");
+    }
+    if (Number(prevPkg.inactivityCountdownDays ?? 3) !== Number(nextPkg.inactivityCountdownDays ?? 3)) {
+      changes.push(`Inactivity countdown days: ${prevPkg.inactivityCountdownDays ?? 3} → ${nextPkg.inactivityCountdownDays ?? 3}`);
+    }
+    if (prevPkg.monthly?.graceUploadRule !== nextPkg.monthly?.graceUploadRule || (prevPkg.monthly?.graceUploadLimit ?? null) !== (nextPkg.monthly?.graceUploadLimit ?? null)) {
+      changes.push("Uploads during grace period updated");
+    }
+    if ((prevPkg.monthly?.preDueReminderDays ?? null) !== (nextPkg.monthly?.preDueReminderDays ?? null)
+      || (prevPkg.monthly?.graceReminderDays ?? null) !== (nextPkg.monthly?.graceReminderDays ?? null)) {
+      changes.push("Monthly reminder timing updated");
+    }
+    if (JSON.stringify(prevPkg.terms || []) !== JSON.stringify(nextPkg.terms || [])) changes.push("Terms updated");
+    if ((prevPkg.name || "") !== (nextPkg.name || "") || (prevPkg.description || "") !== (nextPkg.description || "")
+      || JSON.stringify(prevPkg.inclusions || []) !== JSON.stringify(nextPkg.inclusions || [])) {
+      changes.push("Package details updated");
+    }
+    return changes;
+  };
+  async function applySyncToOrders() {
+    if (!syncModal || !syncModal.selectedIds.length) return;
+    setSyncModal(curr => (curr ? { ...curr, busy: true, error: "" } : null));
+    try {
+      const response = await fetch("/api/packages/sync-orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ packageId: syncModal.packageId, orderIds: syncModal.selectedIds }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not sync active orders.");
+      const count = Number(result.updatedCount ?? syncModal.selectedIds.length);
+      setMessage(`Package published and policy synced to ${count} active order${count === 1 ? "" : "s"}.`);
+      setSyncModal(null);
+    } catch (cause) {
+      setSyncModal(curr => (curr ? { ...curr, busy: false, error: cause instanceof Error ? cause.message : "Could not sync active orders." } : null));
+    }
+  }
   // Publish: everything is checked, then the package (portal) and its offer (website) are written, and the
   // working copy is removed. An offer still marked draft is not published; it stays in the copy.
   async function send(next: Item, form: OfferForm | null, isNew: boolean, done: string, draft?: { version: number; keepOffer?: OfferForm }, reopen = false) {
+    const previousLivePkg = !isNew ? catalogue.packages.find(row => row.id === next.id) : undefined;
     setBusy(true); setError(""); setMessage("");
     try {
       const config = { ...next, inclusions: lines(next.inclusions), terms: lines(next.terms),
@@ -731,6 +792,26 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
       const fresh = await reloadCatalogue();
       // Ending an offer leaves the rest of the working copy as it was: open it again as it is now.
       if (reopen && fresh) { open(saved.id, fresh.drafts ?? [], fresh.packages, offerList); setMessage(done.replace("{link}", `/package/${saved.id}`)); }
+      if (!isNew && !result.offerError) {
+        const policyChanges = syncableChanges(previousLivePkg, result.package as SalesPackage);
+        if (policyChanges.length > 0) {
+          const previewRes = await fetch(`/api/packages/sync-orders?packageId=${encodeURIComponent(saved.id)}`, { cache: "no-store" });
+          const previewData = previewRes.ok ? await previewRes.json() : null;
+          const activeOrders = Array.isArray(previewData?.orders) ? previewData.orders : [];
+          if (activeOrders.length > 0) {
+            setSyncModal({
+              packageId: saved.id,
+              packageName: saved.name,
+              packageGraceDays: Number(previewData.packageGraceDays ?? saved.paymentDueDays ?? 0),
+              changes: policyChanges,
+              orders: activeOrders,
+              selectedIds: activeOrders.map((o: { orderId: string }) => o.orderId),
+              busy: false,
+              error: "",
+            });
+          }
+        }
+      }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Nothing was published. Please try again."); }
     finally { setBusy(false); }
   }
@@ -1275,6 +1356,58 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
         <PublicInteraction offer={view} terms={showOffer ? resolvedTerms(view, universalTerms) : packageTerms} preview previewReservation={showOffer ? previewState : "normal"}
           pkg={{ id, name: item.name || "Package name", live: showOffer, back: { href: "#", label: "Packages" }, packageTerms, customize: item.billing ? "#" : undefined }} />
       </div>
+    </AdminModal>
+    <AdminModal open={!!syncModal} title="Sync policy updates to active orders?" size="md" onClose={() => { if (!syncModal?.busy) setSyncModal(null); }}>
+      {syncModal && (
+        <div className={s.stack}>
+          <p className={s.note}>
+            <strong>{syncModal.packageName}</strong> has {syncModal.orders.length} active order{syncModal.orders.length === 1 ? "" : "s"}. Select which ones should receive these updates:
+          </p>
+          <ul className={s.note} style={{ margin: 0, paddingLeft: 18 }}>
+            {syncModal.changes.map(c => <li key={c}>{c}</li>)}
+          </ul>
+          <p className={s.note}>
+            Locked price, offer, discount, billing cycle, and purchased limits are never changed.
+          </p>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <span className={s.note}>{syncModal.selectedIds.length} of {syncModal.orders.length} selected</span>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="admin-action" disabled={syncModal.busy} onClick={() => setSyncModal(curr => curr ? { ...curr, selectedIds: curr.orders.map(o => o.orderId) } : null)}>Select all</button>
+              <button type="button" className="admin-action" disabled={syncModal.busy} onClick={() => setSyncModal(curr => curr ? { ...curr, selectedIds: [] } : null)}>Clear all</button>
+            </div>
+          </div>
+          <div style={{ maxHeight: 260, overflowY: "auto", border: "1px solid var(--admin-border, #e2e8f0)", borderRadius: 8, padding: 8, display: "grid", gap: 6 }}>
+            {syncModal.orders.map(order => {
+              const checked = syncModal.selectedIds.includes(order.orderId);
+              return (
+                <label key={order.orderId} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 8px", borderRadius: 6, cursor: "pointer", background: checked ? "rgba(15, 23, 42, 0.04)" : "transparent" }}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={syncModal.busy}
+                    onChange={() => setSyncModal(curr => {
+                      if (!curr) return null;
+                      const nextIds = checked ? curr.selectedIds.filter(id => id !== order.orderId) : [...curr.selectedIds, order.orderId];
+                      return { ...curr, selectedIds: nextIds };
+                    })}
+                  />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 13 }}>{order.clientName} <span style={{ fontWeight: 400, opacity: 0.7 }}>({order.isMonthly ? "Monthly" : "One-time"})</span></div>
+                    <div style={{ fontSize: 12, opacity: 0.8 }}>{order.orderTitle} · Current grace: {order.currentGraceDays}d · Status: {order.servicePlanStatus || order.status}</div>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+          {syncModal.error && <p className="form-error" role="alert">{syncModal.error}</p>}
+          <div className={s.row} style={{ justifyContent: "flex-end" }}>
+            <button type="button" className="admin-action" disabled={syncModal.busy} onClick={() => setSyncModal(null)}>Only new orders</button>
+            <button type="button" className="admin-button" disabled={syncModal.busy || !syncModal.selectedIds.length} onClick={() => void applySyncToOrders()}>
+              {syncModal.busy ? "Syncing…" : `Apply to selected (${syncModal.selectedIds.length})`}
+            </button>
+          </div>
+        </div>
+      )}
     </AdminModal>
     {unsavedDialog}
     {confirmDialog}
