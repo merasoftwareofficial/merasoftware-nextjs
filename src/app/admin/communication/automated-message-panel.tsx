@@ -2267,9 +2267,15 @@ function TemplateEditorBlock({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncSnapSeq]);
 
+  const libItem = lib.items.find(i => i.id === activeTpl.id && i.kind === "template");
   const snap = savedSnap[activeTpl.id] || { channel: activeTpl.channel, subject: activeTpl.subject, text: activeTpl.text };
+  const isLibDrifted = Boolean(libItem) && (
+    activeTpl.channel !== libItem!.channel
+    || (activeTpl.subject || "").trim() !== (libItem!.subject || "").trim()
+    || (activeTpl.text || "").trim() !== (libItem!.text || "").trim()
+  );
   const isDirty = activeTpl.channel !== snap.channel || activeTpl.subject !== snap.subject || activeTpl.text !== snap.text;
-  const canSave = isDirty || Boolean(hasUnsavedLegacy);
+  const canSave = isDirty || isLibDrifted || Boolean(hasUnsavedLegacy);
   const busy = Boolean(saving) || quickBusy;
 
   function flashSaved(labelText = "Saved ✓") {
