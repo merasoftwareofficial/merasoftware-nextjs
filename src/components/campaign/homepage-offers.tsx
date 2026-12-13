@@ -1,11 +1,10 @@
 "use client";
-import { useState } from "react";
 import Link from "@/components/link";
 import { useServerTime } from "@/components/use-server-time";
 import type { OfferCard } from "@/lib/offers-page";
 import type { PhoneCountry } from "@/components/phone-field";
 import { OfferCardView } from "./offer-card";
-import { OfferSubscribeModal } from "./offer-subscribe-modal";
+import { OfferSubscribeModal, useOfferSubscribe } from "./offer-subscribe-modal";
 import { packageOfferRunning } from "./package-card";
 import s from "./campaign.module.css";
 
@@ -30,7 +29,7 @@ export function HomepageOffers({
   countries?: PhoneCountry[];
 }) {
   const now = useServerTime();
-  const [modalOpen, setModalOpen] = useState(false);
+  const { modalOpen, autoSubscribed, checking, triggerSubscribe, closeModal } = useOfferSubscribe();
 
   if (!showOnHomepage) return null;
 
@@ -68,9 +67,10 @@ export function HomepageOffers({
             <button
               type="button"
               className="button button-dark home-offers-sub-btn"
-              onClick={() => setModalOpen(true)}
+              disabled={checking}
+              onClick={() => void triggerSubscribe()}
             >
-              Subscribe for Offers <span>→</span>
+              {checking ? "Subscribing…" : <>Subscribe for Offers <span>→</span></>}
             </button>
             <Link className="text-link" href="/offers">
               Past offers <span>→</span>
@@ -79,7 +79,7 @@ export function HomepageOffers({
         </div>
       </div>
 
-      <OfferSubscribeModal open={modalOpen} onClose={() => setModalOpen(false)} countries={countries} />
+      <OfferSubscribeModal open={modalOpen} onClose={closeModal} countries={countries} initialSubmitted={autoSubscribed} />
     </section>
   );
 }

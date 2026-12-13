@@ -14,6 +14,47 @@ const DEFAULT_COUNTRIES: PhoneCountry[] = [
   { code: "+977", label: "Nepal", digits: 10 },
 ];
 
+export function useOfferSubscribe() {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [autoSubscribed, setAutoSubscribed] = useState(false);
+  const [checking, setChecking] = useState(false);
+
+  async function triggerSubscribe() {
+    if (checking) return;
+    setChecking(true);
+    try {
+      const authRes = await fetch("/api/auth", { cache: "no-store" });
+      const authData = authRes.ok ? await authRes.json().catch(() => null) : null;
+      if (authData?.user) {
+        const subRes = await fetch("/api/offer-subscribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "account" }),
+        });
+        const subData = await subRes.json().catch(() => null);
+        if (subRes.ok && subData?.subscribed) {
+          setAutoSubscribed(true);
+          setModalOpen(true);
+          return;
+        }
+      }
+    } catch {
+      // Fallback to guest modal below
+    } finally {
+      setChecking(false);
+    }
+    setAutoSubscribed(false);
+    setModalOpen(true);
+  }
+
+  function closeModal() {
+    setModalOpen(false);
+    setAutoSubscribed(false);
+  }
+
+  return { modalOpen, autoSubscribed, checking, triggerSubscribe, closeModal };
+}
+
 /**
  * Fast WhatsApp-First Offer Subscribe Popup.
  * Country + WhatsApp Number (mandatory) + Email (optional).
@@ -22,10 +63,12 @@ export function OfferSubscribeModal({
   open,
   onClose,
   countries = DEFAULT_COUNTRIES,
+  initialSubmitted = false,
 }: {
   open: boolean;
   onClose: () => void;
   countries?: PhoneCountry[];
+  initialSubmitted?: boolean;
 }) {
   const countryList = countries.length ? countries : DEFAULT_COUNTRIES;
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -34,7 +77,11 @@ export function OfferSubscribeModal({
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const [submitted, setSubmitted] = useState(initialSubmitted);
+
+  useEffect(() => {
+    setSubmitted(initialSubmitted);
+  }, [initialSubmitted, open]);
 
   useEffect(() => {
     const el = dialogRef.current;
