@@ -301,7 +301,7 @@ export const PLACEHOLDERS: { token: string; label: string; description: string; 
   { token: "{{elapsedDays}}", label: "Elapsed days", description: "Inserts days passed (with 'day'/'days' unit) since due date if overdue, otherwise since current cycle start, approval, or creation.", example: "2 days" },
   { token: "{{invoiceLink}}", label: "Invoice link", description: "Inserts a direct portal link to the invoice details page (falls back to plan/project details link if no invoice).", example: "https://.../invoice-detail/..." },
   { token: "{{portalLink}}", label: "Portal link", description: "Inserts the direct link to the main client portal home page.", example: "https://.../portal" },
-  { token: "{{planLink}}", label: "Plan link", description: "Inserts a direct portal link to the client's monthly plan (/plan-details/...) or project (/project-details/...) details page.", example: "https://.../plan-details/..." },
+  { token: "{{projectLink}}", label: "Project link", description: "Inserts a direct portal link to the client's project (/project-details/...) or monthly plan (/plan-details/...) details page.", example: "https://.../project-details/..." },
   { token: "{{checkoutLink}}", label: "Resume checkout link", description: "Inserts a direct link back to the user's exact selected Package or Service Plan so they can complete their unfinished payment.", example: "https://.../package/starter/customize?pay=full" },
   { token: "{{clientCredentials}}", label: "Client Credentials", description: "Inserts the client's formatted Mera Software Website login (if available) plus all saved credentials (platform, username, password, URL, note).", example: "1. Website — Username: ... Password: ..." },
 ];
