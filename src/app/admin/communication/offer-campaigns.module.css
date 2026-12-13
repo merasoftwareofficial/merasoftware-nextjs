@@ -431,3 +431,121 @@
   color: #64748b;
   font-size: 0.85rem;
 }
+
+.gridTemplateChannel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .gridTemplateChannel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.stackField {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.stackHint {
+  font-size: 0.76rem;
+  color: #64748b;
+}
+
+.tplEditorBody {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+}
+
+.tplBar {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.tplActions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tplPromptRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed #cbd5e1;
+}
+
+.tplPromptInput {
+  flex: 1;
+  min-width: 170px;
+  padding: 6px 10px;
+  border: 1px solid #0f172a;
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: 0.85rem;
+}
+
+.miniPrimaryBtn {
+  padding: 5px 12px;
+  border: 1px solid #0f172a;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.miniPrimaryBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.miniDangerBtn {
+  padding: 5px 12px;
+  border: 1px solid #dc2626;
+  border-radius: 6px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.miniDangerBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tplSavedTag {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #15803d;
+}
+
+.tplErrText {
+  font-size: 0.8rem;
+  color: #b91c1c;
+}
+
+.stopFooterBox {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: grid;
+  gap: 8px;
+}

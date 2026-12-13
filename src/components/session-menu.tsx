@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "@/components/link";
-import { onLeaveClick, useNavigate, useTask } from "@/components/loading/navigation";
+import { useNavigate, useTask } from "@/components/loading/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Role } from "@/lib/repo/types";
 
@@ -197,7 +197,12 @@ export function SessionMenu({
             <>
               <p className="session-group">Portal</p>
               {/* A full page load: the portal is another app on the same shared cookie. */}
-              <a href={portal.href} onClick={onLeaveClick}>
+              <a
+                href={portal.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setOpen(false)}
+              >
                 {portal.label}
               </a>
               <p className="session-group">Website</p>

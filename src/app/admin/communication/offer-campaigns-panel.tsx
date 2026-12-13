@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JSONContent } from "@tiptap/core";
 import { EmailPreview, emptyDoc } from "@/app/admin/email-control/email-editor";
+import { CapsuleSelect, type CapsuleOption } from "@/components/capsule-select";
 import { useConfirmDialog } from "@/components/admin-confirm-dialog";
 import { ImageChooser } from "@/components/image-chooser";
 import { VisualTextEditor, type VisualTextEditorHandle } from "@/components/visual-text-editor";
@@ -180,6 +181,11 @@ export function OfferCampaignsPanel({
   const [templateId, setTemplateId] = useState("");
   const [templateName, setTemplateName] = useState("");
   const [isUniversalDefault, setIsUniversalDefault] = useState(false);
+  const [savedSnap, setSavedSnap] = useState<{ subject: string; messageText: string; mediaId: string } | null>(null);
+  const [promptMode, setPromptMode] = useState<"" | "new" | "save_as" | "rename">("");
+  const [nameInput, setNameInput] = useState("");
+  const [promptError, setPromptError] = useState("");
+  const [tplSavedNotice, setTplSavedNotice] = useState("");
 
   // Auto-publish on offer publish settings
   const [autoPublish, setAutoPublish] = useState<AutoPublishSettings>({
@@ -437,6 +443,15 @@ export function OfferCampaignsPanel({
   const usesOfferTokenWithoutOffer =
     !selectedOffer && /\{\{\s*offer_(?:title|price|url)\s*\}\}/.test(messageText);
   const hasContent = Boolean(messageText.trim()) || Boolean(media);
+  const isDirty = templateId
+    ? Boolean(
+        !savedSnap ||
+          subject !== savedSnap.subject ||
+          messageText !== savedSnap.messageText ||
+          (media?.id || "") !== savedSnap.mediaId
+      )
+    : hasContent;
+  const canSaveTemplate = templateId ? isDirty : hasContent;
   const canSend =
     !busy &&
     !captionTooLong &&
@@ -482,16 +497,18 @@ export function OfferCampaignsPanel({
       setTemplateId("");
       setTemplateName("");
       setIsUniversalDefault(false);
+      setSavedSnap(null);
       return;
     }
+    const nextSubject = saved.subject || "";
+    const nextText = (saved.media ? broadcastDocToMarkup(saved.caption) : "") || broadcastDocToMarkup(saved.doc);
     setTemplateId(saved._id);
     setTemplateName(saved.name);
     setIsUniversalDefault(Boolean(saved.isUniversalDefault));
-    setSubject(saved.subject || "");
-    setMessageText(
-      (saved.media ? broadcastDocToMarkup(saved.caption) : "") || broadcastDocToMarkup(saved.doc)
-    );
+    setSubject(nextSubject);
+    setMessageText(nextText);
     setMedia(saved.media || null);
+    setSavedSnap({ subject: nextSubject, messageText: nextText, mediaId: saved.media?.id || "" });
     setPreview(null);
     setError("");
     setNotice("");
@@ -512,6 +529,7 @@ export function OfferCampaignsPanel({
       setTemplateId("");
       setTemplateName("");
       setIsUniversalDefault(false);
+      setSavedSnap(null);
       setMedia(null);
       setSubject(`Special Offer: ${offer.title}`);
       setMessageText(offerStarterText(offer));
@@ -548,23 +566,73 @@ export function OfferCampaignsPanel({
     setPreview(null);
   }
 
-  async function saveTemplate() {
+  async function saveTemplateWith(
+    opts: { mode: "update" | "create" | "rename"; name?: string; universal?: boolean }
+  ) {
     const comp = buildComposition({ resolveOffers: false });
+    const targetId = opts.mode === "create" ? "" : templateId;
     const saved = await broadcastApi<{ _id: string; name: string }>(
-      templateId ? `templates/${templateId}` : "templates",
-      templateId ? "PUT" : "POST",
+      targetId ? `templates/${targetId}` : "templates",
+      targetId ? "PUT" : "POST",
       {
         ...comp,
         purpose: "offer_campaign",
         offerSlug: selectedOfferSlug || "",
-        isUniversalDefault,
-        ...(templateName.trim() ? { name: templateName.trim() } : {}),
+        isUniversalDefault: opts.universal ?? isUniversalDefault,
+        ...(opts.name?.trim() ? { name: opts.name.trim() } : templateName.trim() ? { name: templateName.trim() } : {}),
       }
     );
     setTemplateId(saved._id);
     setTemplateName(saved.name);
-    setNotice("Offer template saved.");
+    if (opts.universal !== undefined) setIsUniversalDefault(opts.universal);
+    setSavedSnap({ subject, messageText, mediaId: media?.id || "" });
+    setPromptMode("");
+    setPromptError("");
+    setTplSavedNotice("Saved ✓");
+    setTimeout(() => setTplSavedNotice(""), 2500);
     await loadSaved();
+  }
+
+  function openTemplatePrompt(mode: "new" | "save_as" | "rename") {
+    setPromptMode(mode);
+    setPromptError("");
+    if (mode === "rename") setNameInput(templateName || "");
+    else if (mode === "save_as") setNameInput(templateId && templateName ? `${templateName} copy` : "");
+    else setNameInput("");
+  }
+
+  async function confirmTemplatePrompt() {
+    const trimmed = nameInput.trim();
+    if (!trimmed) {
+      setPromptError("Enter a template name.");
+      return;
+    }
+    const duplicate = templates.some(
+      t => (promptMode === "rename" ? t._id !== templateId : true) && t.name.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (duplicate) {
+      setPromptError("A saved template with this name already exists.");
+      return;
+    }
+    if (promptMode === "new") {
+      setTemplateId("");
+      setTemplateName(trimmed);
+      setIsUniversalDefault(false);
+      setSavedSnap(null);
+      setSubject("");
+      setMessageText("");
+      setMedia(null);
+      setPreview(null);
+      setPromptMode("");
+      setPromptError("");
+      return;
+    }
+    await runAction(async () => {
+      await saveTemplateWith({
+        mode: promptMode === "rename" && templateId ? "rename" : "create",
+        name: trimmed,
+      });
+    });
   }
 
   async function saveAutoPublish(next: AutoPublishSettings) {
@@ -813,31 +881,33 @@ export function OfferCampaignsPanel({
               </label>
             </div>
             <div className={s.controls} style={{ gap: 12, flexWrap: "wrap" }}>
-              <label className={s.field} style={{ flex: "1 1 260px", margin: 0 }}>
+              <div className={s.field} style={{ flex: "1 1 260px", margin: 0 }}>
                 <span className={s.fieldLabel}>Template Rule</span>
-                <select
-                  className={s.select}
+                <CapsuleSelect
+                  ariaLabel="Auto-publish template rule"
                   value={autoPublish.rule}
                   disabled={autoPublishBusy || !autoPublish.enabled}
-                  onChange={e => void saveAutoPublish({ ...autoPublish, rule: e.target.value as AutoPublishSettings["rule"] })}
-                >
-                  <option value="offer_or_universal">Offer&apos;s recent template (fallback: Universal Default)</option>
-                  <option value="force_universal">Force Universal Default for all offers</option>
-                </select>
-              </label>
-              <label className={s.field} style={{ flex: "0 1 220px", margin: 0 }}>
+                  onChange={value => void saveAutoPublish({ ...autoPublish, rule: value as AutoPublishSettings["rule"] })}
+                  options={[
+                    { value: "offer_or_universal", label: "Offer's recent template (fallback: Universal Default)" },
+                    { value: "force_universal", label: "Force Universal Default for all offers" },
+                  ]}
+                />
+              </div>
+              <div className={s.field} style={{ flex: "0 1 220px", margin: 0 }}>
                 <span className={s.fieldLabel}>Delivery Channel</span>
-                <select
-                  className={s.select}
+                <CapsuleSelect
+                  ariaLabel="Auto-publish delivery channel"
                   value={autoPublish.channel}
                   disabled={autoPublishBusy || !autoPublish.enabled}
-                  onChange={e => void saveAutoPublish({ ...autoPublish, channel: e.target.value as AutoPublishSettings["channel"] })}
-                >
-                  <option value="both">Both (Email + WhatsApp)</option>
-                  <option value="whatsapp">WhatsApp only</option>
-                  <option value="email">Email only</option>
-                </select>
-              </label>
+                  onChange={value => void saveAutoPublish({ ...autoPublish, channel: value as AutoPublishSettings["channel"] })}
+                  options={[
+                    { value: "both", label: "Both (Email + WhatsApp)" },
+                    { value: "whatsapp", label: "WhatsApp only" },
+                    { value: "email", label: "Email only" },
+                  ]}
+                />
+              </div>
             </div>
           </div>
           <div className={s.card} style={{ marginTop: 14 }}>
@@ -1008,15 +1078,16 @@ export function OfferCampaignsPanel({
                 value={groupQuery}
                 onChange={e => setGroupQuery(e.target.value)}
               />
-              <select
-                className={s.select}
+              <CapsuleSelect
+                ariaLabel="Filter audience kind"
                 value={groupFilter}
-                onChange={e => setGroupFilter(e.target.value as "all" | "leads" | "clients")}
-              >
-                <option value="all">All Kinds</option>
-                <option value="leads">Leads</option>
-                <option value="clients">Clients</option>
-              </select>
+                onChange={value => setGroupFilter(value as "all" | "leads" | "clients")}
+                options={[
+                  { value: "all", label: "All Kinds" },
+                  { value: "leads", label: "Leads" },
+                  { value: "clients", label: "Clients" },
+                ]}
+              />
             </div>
           </div>
 
@@ -1065,20 +1136,19 @@ export function OfferCampaignsPanel({
               <p className={s.muted}>View individual people in any audience group.</p>
             </div>
             <div className={s.controls}>
-              <select
-                className={s.select}
+              <CapsuleSelect
+                ariaLabel="Select subscriber group"
                 value={subGroup}
-                onChange={e => {
-                  const nextGroup = e.target.value;
+                onChange={nextGroup => {
                   setSubGroup(nextGroup);
                   setSubPage(1);
                   void loadSubscribers(nextGroup, subSearch, 1);
                 }}
-              >
-                {(catalog?.groups || [{ id: "leads:OfferSubscription", label: "Offer Subscription" }]).map(g => (
-                  <option key={g.id} value={g.id}>{g.label}</option>
-                ))}
-              </select>
+                options={(catalog?.groups || [{ id: "leads:OfferSubscription", label: "Offer Subscription" }]).map(g => ({
+                  value: g.id,
+                  label: g.label,
+                }))}
+              />
               <input
                 type="search"
                 className={s.input}
@@ -1190,118 +1260,58 @@ export function OfferCampaignsPanel({
           <div className={s.card}>
             <h3 className={s.cardTitle}>Compose Offer Campaign</h3>
 
-            <label className={s.field}>
-              <span className={s.fieldLabel}>1. Select Offer (optional — prioritizes linked templates)</span>
-              <select className={s.select} value={selectedOfferSlug} disabled={busy} onChange={e => handleSelectOffer(e.target.value)}>
-                <option value="">No specific offer (show all offer templates)</option>
-                {offers.map(offer => (
-                  <option key={offer.slug} value={offer.slug}>
-                    {offer.title} — ₹{offer.offerPrice.toLocaleString("en-IN")} ({offer.status})
-                  </option>
-                ))}
-              </select>
-            </label>
-
             <div className={s.field}>
-              <span className={s.fieldLabel}>2. Offer Templates</span>
-              <div className={s.controls}>
-                <select
-                  className={s.select}
-                  value={templateId}
-                  disabled={busy || !catalog}
-                  onChange={e => {
-                    const id = e.target.value;
-                    if (!id) loadTemplateIntoEditor(undefined);
-                    else loadTemplateIntoEditor(templates.find(t => t._id === id));
-                  }}
-                >
-                  <option value="">New message (not saved as template)</option>
-                  {selectedOfferSlug ? (
-                    <>
-                      <optgroup label="For this offer">
-                        {priorityTemplates.length === 0 ? (
-                          <option value="" disabled>No templates linked to this offer yet</option>
-                        ) : (
-                          priorityTemplates.map(t => (
-                            <option key={t._id} value={t._id}>
-                              {t.name}{t.isUniversalDefault ? " ★ Universal" : ""}
-                            </option>
-                          ))
-                        )}
-                      </optgroup>
-                      {otherTemplates.length > 0 && (
-                        <optgroup label="────────────── Other Offer Templates">
-                          {otherTemplates.map(t => (
-                            <option key={t._id} value={t._id}>
-                              {t.name}{t.offerSlug ? ` (${t.offerSlug})` : ""}{t.isUniversalDefault ? " ★ Universal" : ""}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                    </>
-                  ) : (
-                    otherTemplates.map(t => (
-                      <option key={t._id} value={t._id}>
-                        {t.name}{t.offerSlug ? ` (${t.offerSlug})` : ""}{t.isUniversalDefault ? " ★ Universal" : ""}
-                      </option>
-                    ))
-                  )}
-                </select>
-                {templateId && (
-                  <button
-                    type="button"
-                    className={`${s.btnSecondary} ${s.btnDanger}`}
-                    disabled={busy}
-                    onClick={() => {
-                      const row = templates.find(t => t._id === templateId);
-                      if (row) void deleteTemplate(row);
-                    }}
-                  >
-                    Delete
-                  </button>
-                )}
-              </div>
-              <input
-                type="text"
-                className={s.input}
-                maxLength={100}
-                placeholder="Template name (optional when saving)"
-                value={templateName}
+              <span className={s.fieldLabel}>1. Select Offer (optional — prioritizes linked templates)</span>
+              <CapsuleSelect
+                ariaLabel="Select Offer"
+                value={selectedOfferSlug}
                 disabled={busy}
-                onChange={e => setTemplateName(e.target.value)}
+                onChange={value => handleSelectOffer(value)}
+                options={[
+                  { value: "", label: "No specific offer (show all offer templates)" },
+                  ...offers.map(offer => ({
+                    value: offer.slug,
+                    label: `${offer.title} — ₹${offer.offerPrice.toLocaleString("en-IN")} (${offer.status})`,
+                  })),
+                ]}
               />
             </div>
 
             <div className={s.field}>
-              <span className={s.fieldLabel}>3. Target Audience (Multi-select)</span>
-              <select
-                className={s.select}
+              <span className={s.fieldLabel}>2. Target Audience (Multi-select)</span>
+              <CapsuleSelect
+                ariaLabel="Target Audience"
                 value=""
                 disabled={busy || !catalog}
-                onChange={e => addGroup(e.target.value)}
-              >
-                <option value="">
-                  {!catalog ? "Loading groups…" : groups.length ? "Add another Lead or Client group…" : "Choose Target Audience…"}
-                </option>
-                {leadGroups.length > 0 && (
-                  <optgroup label="Leads">
-                    {leadGroups.map(row => (
-                      <option key={row.id} value={row.id} disabled={row.blocked || groups.includes(row.id)}>
-                        {row.label} ({row.total}){row.blocked ? " · blocked" : groups.includes(row.id) ? " · selected" : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {clientGroups.length > 0 && (
-                  <optgroup label="Clients">
-                    {clientGroups.map(row => (
-                      <option key={row.id} value={row.id} disabled={row.blocked || groups.includes(row.id)}>
-                        {row.label} ({row.total}){row.blocked ? " · blocked" : groups.includes(row.id) ? " · selected" : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
+                onChange={val => addGroup(val)}
+                options={((): CapsuleOption<string>[] => {
+                  const opts: CapsuleOption<string>[] = [{
+                    value: "",
+                    label: !catalog ? "Loading groups…" : groups.length ? "Add another Lead or Client group…" : "Choose Target Audience…",
+                  }];
+                  if (leadGroups.length > 0) {
+                    opts.push({ value: "__hdr_leads", label: "── Leads ──", disabled: true });
+                    for (const row of leadGroups) {
+                      opts.push({
+                        value: row.id,
+                        label: `${row.label} (${row.total})${row.blocked ? " · blocked" : groups.includes(row.id) ? " · selected" : ""}`,
+                        disabled: row.blocked || groups.includes(row.id),
+                      });
+                    }
+                  }
+                  if (clientGroups.length > 0) {
+                    opts.push({ value: "__hdr_clients", label: "── Clients ──", disabled: true });
+                    for (const row of clientGroups) {
+                      opts.push({
+                        value: row.id,
+                        label: `${row.label} (${row.total})${row.blocked ? " · blocked" : groups.includes(row.id) ? " · selected" : ""}`,
+                        disabled: row.blocked || groups.includes(row.id),
+                      });
+                    }
+                  }
+                  return opts;
+                })()}
+              />
               {groups.length > 0 && (
                 <div className={s.chips}>
                   {groups.map(id => {
@@ -1331,34 +1341,172 @@ export function OfferCampaignsPanel({
               )}
             </div>
 
-            <div className={s.field}>
-              <span className={s.fieldLabel}>4. Delivery Channel</span>
-              <div className={s.checkRow}>
-                {([
-                  ["whatsapp", "WhatsApp only"],
-                  ["email", "Email only"],
-                  ["both", "Both (WhatsApp + Email)"],
-                ] as const).map(([val, label]) => (
-                  <label key={val} className={s.checkItem}>
-                    <input
-                      type="radio"
-                      name="offer-campaign-channel"
-                      checked={channel === val}
-                      disabled={busy}
-                      onChange={() => {
-                        channelChosen.current = true;
-                        setChannel(val);
-                        setPreview(null);
-                      }}
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
+            <div className={s.tplEditorBody}>
+            <div className={s.tplBar}>
+              <div className={s.gridTemplateChannel}>
+                <div className={s.stackField}>
+                  <span className={s.fieldLabel}>3. Saved template</span>
+                  <CapsuleSelect
+                    ariaLabel="Offer Templates"
+                    value={templateId}
+                    disabled={busy || !catalog}
+                    onChange={id => {
+                      setPromptMode("");
+                      setPromptError("");
+                      if (!id) loadTemplateIntoEditor(undefined);
+                      else loadTemplateIntoEditor(templates.find(t => t._id === id));
+                    }}
+                    options={((): CapsuleOption<string>[] => {
+                      const base: CapsuleOption<string>[] = [{
+                        value: "",
+                        label: templateName && !templateId ? `New: ${templateName} (unsaved)` : "New message (not saved as template)",
+                      }];
+                      if (selectedOfferSlug) {
+                        base.push({ value: "__hdr_offer", label: "── For this offer ──", disabled: true });
+                        if (priorityTemplates.length === 0) {
+                          base.push({ value: "__none_offer", label: "No templates linked to this offer yet", disabled: true });
+                        } else {
+                          for (const t of priorityTemplates) {
+                            base.push({ value: t._id, label: `${t.name}${t.isUniversalDefault ? " ★ Default" : ""}` });
+                          }
+                        }
+                        if (otherTemplates.length > 0) {
+                          base.push({ value: "__hdr_other", label: "── Other Offer Templates ──", disabled: true });
+                          for (const t of otherTemplates) {
+                            base.push({
+                              value: t._id,
+                              label: `${t.name}${t.offerSlug ? ` (${t.offerSlug})` : ""}${t.isUniversalDefault ? " ★ Default" : ""}`,
+                            });
+                          }
+                        }
+                        return base;
+                      }
+                      for (const t of otherTemplates) {
+                        base.push({
+                          value: t._id,
+                          label: `${t.name}${t.offerSlug ? ` (${t.offerSlug})` : ""}${t.isUniversalDefault ? " ★ Default" : ""}`,
+                        });
+                      }
+                      return base;
+                    })()}
+                  />
+                  <span className={s.stackHint}>Auto-publish uses ★ Default</span>
+                </div>
+
+                <div className={s.stackField}>
+                  <span className={s.fieldLabel}>Channel</span>
+                  <CapsuleSelect
+                    ariaLabel="Delivery Channel"
+                    value={channel}
+                    disabled={busy}
+                    onChange={val => {
+                      channelChosen.current = true;
+                      setChannel(val as ChannelOption);
+                      setPreview(null);
+                    }}
+                    options={[
+                      { value: "whatsapp", label: "WhatsApp only" },
+                      { value: "email", label: "Email only" },
+                      { value: "both", label: "Both (WhatsApp + Email)" },
+                    ]}
+                  />
+                </div>
               </div>
+
+              <div className={s.tplActions}>
+                <button
+                  type="button"
+                  className={canSaveTemplate ? s.miniPrimaryBtn : s.miniBtn}
+                  disabled={busy || !canSaveTemplate}
+                  onClick={() => {
+                    if (templateId) void runAction(() => saveTemplateWith({ mode: "update" }));
+                    else if (templateName.trim()) void runAction(() => saveTemplateWith({ mode: "create", name: templateName.trim() }));
+                    else openTemplatePrompt("save_as");
+                  }}
+                >
+                  {busy ? "Saving…" : "Save"}
+                </button>
+                <button
+                  type="button"
+                  className={s.miniBtn}
+                  disabled={busy || !hasContent}
+                  onClick={() => openTemplatePrompt("save_as")}
+                >
+                  Save as new
+                </button>
+                <button
+                  type="button"
+                  className={s.miniBtn}
+                  disabled={busy}
+                  onClick={() => openTemplatePrompt("new")}
+                >
+                  + New
+                </button>
+                {templateId && !isUniversalDefault && (
+                  <button
+                    type="button"
+                    className={s.miniBtn}
+                    disabled={busy}
+                    onClick={() => void runAction(() => saveTemplateWith({ mode: "update", universal: true }))}
+                  >
+                    Set Default
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={s.miniBtn}
+                  disabled={busy || !templateId}
+                  onClick={() => openTemplatePrompt("rename")}
+                >
+                  Rename
+                </button>
+                {templateId && (
+                  <button
+                    type="button"
+                    className={s.miniDangerBtn}
+                    disabled={busy}
+                    onClick={() => {
+                      const row = templates.find(t => t._id === templateId);
+                      if (row) void deleteTemplate(row);
+                    }}
+                  >
+                    Delete
+                  </button>
+                )}
+                {isUniversalDefault && <span className={s.badge + " " + s.badgeOk}>★ Default</span>}
+                {tplSavedNotice && <span className={s.tplSavedTag}>{tplSavedNotice}</span>}
+              </div>
+
+              {promptMode && (
+                <div className={s.tplPromptRow}>
+                  <span className={s.muted} style={{ fontWeight: 600 }}>
+                    {promptMode === "new" ? "New template name:" : promptMode === "save_as" ? "Save copy as:" : "Rename to:"}
+                  </span>
+                  <input
+                    type="text"
+                    className={s.tplPromptInput}
+                    maxLength={100}
+                    autoFocus
+                    value={nameInput}
+                    onChange={e => { setNameInput(e.target.value); if (promptError) setPromptError(""); }}
+                    onKeyDown={e => {
+                      if (e.key === "Enter") { e.preventDefault(); void confirmTemplatePrompt(); }
+                      if (e.key === "Escape") { e.preventDefault(); setPromptMode(""); setPromptError(""); }
+                    }}
+                  />
+                  <button type="button" className={s.miniPrimaryBtn} disabled={!nameInput.trim() || busy} onClick={() => void confirmTemplatePrompt()}>
+                    Save
+                  </button>
+                  <button type="button" className={s.miniBtn} onClick={() => { setPromptMode(""); setPromptError(""); }}>
+                    Cancel
+                  </button>
+                </div>
+              )}
+              {promptError && <span className={s.tplErrText}>{promptError}</span>}
             </div>
 
             <div className={s.field}>
-              <span className={s.fieldLabel}>5. Email subject</span>
+              <span className={s.fieldLabel}>4. Email subject</span>
               <input
                 type="text"
                 className={s.input}
@@ -1381,7 +1529,7 @@ export function OfferCampaignsPanel({
             </div>
 
             <div className={s.field}>
-              <span className={s.fieldLabel}>6. Message text</span>
+              <span className={s.fieldLabel}>5. Message text</span>
               <VisualTextEditor
                 ariaLabel="Offer campaign message text"
                 mode="message"
@@ -1453,6 +1601,7 @@ export function OfferCampaignsPanel({
                   <div className={s.varHoverTipEx}>Example: {hoveredVar.ph.example}</div>
                 </div>
               )}
+            </div>
             </div>
 
             <div className={s.field}>
@@ -1530,6 +1679,83 @@ export function OfferCampaignsPanel({
               )}
             </div>
 
+            <div className={s.stopFooterBox}>
+              <div className={s.cardHead}>
+                <div>
+                  <span className={s.fieldLabel}>Opt-Out (STOP) Footer</span>
+                  <p className={s.muted} style={{ margin: 0 }}>
+                    Appended automatically: &ldquo;{optOut.whatsappText.split("{{trigger}}").join(optOut.trigger)}&rdquo;
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className={s.miniBtn}
+                  onClick={() => setOptOutEditing(v => !v)}
+                >
+                  {optOutEditing ? "Close" : "Edit STOP footer"}
+                </button>
+              </div>
+              {optOutEditing && (
+                <div style={{ display: "grid", gap: 10 }}>
+                  <div className={s.controls} style={{ gap: 10, flexWrap: "wrap" }}>
+                    <label className={s.field} style={{ flex: "0 1 160px", margin: 0 }}>
+                      <span className={s.fieldLabel}>Stop Trigger</span>
+                      <input
+                        className={s.input}
+                        value={optOut.trigger}
+                        disabled={optOutBusy}
+                        maxLength={40}
+                        placeholder="STOP"
+                        onChange={e => setOptOut(prev => ({ ...prev, trigger: e.target.value }))}
+                      />
+                    </label>
+                    <label className={s.field} style={{ flex: "1 1 260px", margin: 0 }}>
+                      <span className={s.fieldLabel}>WhatsApp Footer (use {"{{trigger}}"})</span>
+                      <input
+                        className={s.input}
+                        value={optOut.whatsappText}
+                        disabled={optOutBusy}
+                        maxLength={300}
+                        onChange={e => setOptOut(prev => ({ ...prev, whatsappText: e.target.value }))}
+                      />
+                    </label>
+                  </div>
+                  <div className={s.controls} style={{ gap: 10, flexWrap: "wrap" }}>
+                    <label className={s.field} style={{ flex: "1 1 220px", margin: 0 }}>
+                      <span className={s.fieldLabel}>WhatsApp Confirmation Reply</span>
+                      <input
+                        className={s.input}
+                        value={optOut.confirmText}
+                        disabled={optOutBusy}
+                        maxLength={300}
+                        onChange={e => setOptOut(prev => ({ ...prev, confirmText: e.target.value }))}
+                      />
+                    </label>
+                    <label className={s.field} style={{ flex: "1 1 220px", margin: 0 }}>
+                      <span className={s.fieldLabel}>Email Footer Text</span>
+                      <input
+                        className={s.input}
+                        value={optOut.emailText}
+                        disabled={optOutBusy}
+                        maxLength={300}
+                        onChange={e => setOptOut(prev => ({ ...prev, emailText: e.target.value }))}
+                      />
+                    </label>
+                  </div>
+                  <div className={s.btnRow}>
+                    <button
+                      type="button"
+                      className={s.miniPrimaryBtn}
+                      disabled={optOutBusy}
+                      onClick={() => void saveOptOut()}
+                    >
+                      {optOutBusy ? "Saving…" : "Save STOP Footer"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className={s.btnRow}>
               <button
                 type="button"
@@ -1539,23 +1765,6 @@ export function OfferCampaignsPanel({
               >
                 {busy ? "Working…" : scheduleEnabled ? "Schedule Campaign" : "Send Now"}
               </button>
-              <button
-                type="button"
-                className={s.btnSecondary}
-                disabled={busy || !hasContent}
-                onClick={() => void runAction(saveTemplate)}
-              >
-                {templateId ? "Update Offer Template" : "Save as Offer Template"}
-              </button>
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-                <input
-                  type="checkbox"
-                  checked={isUniversalDefault}
-                  disabled={busy}
-                  onChange={e => setIsUniversalDefault(e.target.checked)}
-                />
-                Universal Default
-              </label>
             </div>
 
             <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid #e2e8f0" }}>
