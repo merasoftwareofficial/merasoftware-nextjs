@@ -62,7 +62,7 @@ const blank: SalesPackage = { id: "", name: "", description: "", status: "draft"
   services: [], pricing: undefined };
 // A package switched to monthly starts billed every month, for up to a year, at one fixed monthly price, with
 // unlimited updates when it has portal uploads (src/docs/monthlypackage.md; no price per file).
-const blankMonthly: PackageMonthly = { billingOptions: [{ billingCycle: "monthly", discountPercent: 0 }], maxTenureMonths: 12, uploadsPerMonth: null, graceUploadRule: "same", graceUploadLimit: 1, preDueReminderDays: 5, graceReminderDays: 1 };
+const blankMonthly: PackageMonthly = { billingOptions: [{ billingCycle: "monthly", discountPercent: 0 }], maxTenureMonths: 12, uploadsPerMonth: null, graceUploadRule: "same", graceUploadLimit: 1, preDueReminderDays: 5, graceReminderDays: 1, graceEndAction: "pause_and_expire" };
 // Only today's monthly settings: a copy saved with the old price-per-file fields loses them (the portal refuses them).
 const cleanMonthly = (raw: Partial<PackageMonthly> & Record<string, unknown>): PackageMonthly => ({
   billingOptions: Array.isArray(raw.billingOptions) ? raw.billingOptions : blankMonthly.billingOptions,
@@ -71,7 +71,8 @@ const cleanMonthly = (raw: Partial<PackageMonthly> & Record<string, unknown>): P
   graceUploadRule: raw.graceUploadRule === "limited" || raw.graceUploadRule === "blocked" ? raw.graceUploadRule : "same",
   graceUploadLimit: Number.isInteger(raw.graceUploadLimit) && Number(raw.graceUploadLimit) >= 1 ? Number(raw.graceUploadLimit) : 1,
   preDueReminderDays: Number.isInteger(raw.preDueReminderDays) && Number(raw.preDueReminderDays) >= 0 ? Number(raw.preDueReminderDays) : 5,
-  graceReminderDays: Number.isInteger(raw.graceReminderDays) && Number(raw.graceReminderDays) >= 0 ? Number(raw.graceReminderDays) : 1 });
+  graceReminderDays: Number.isInteger(raw.graceReminderDays) && Number(raw.graceReminderDays) >= 0 ? Number(raw.graceReminderDays) : 1,
+  graceEndAction: raw.graceEndAction === "keep_active" ? "keep_active" : "pause_and_expire" });
 const CYCLES = Object.keys(CYCLE_MONTHS) as PackageCycle[];
 const KEYS = Object.keys(blank) as (keyof SalesPackage)[];
 const rupee = (value: number) => `₹${Number(value || 0).toLocaleString("en-IN")}`;
@@ -1067,6 +1068,9 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
         </>}
         {rule.mode === "limited_uploads" && <label className={`admin-field ${bad("uploadAllowance") ?? ""}`}><span>Uploads allowed before payment *</span><NumberInput aria-label="Pre-payment upload allowance" min={1} max={10000} value={rule.uploadAllowance ?? 1} onValueChange={n => setPaymentRule({ uploadAllowance: n })} onEmpty={() => setPaymentRule({ uploadAllowance: undefined })} />{err("uploadAllowance")}</label>}
         <label className={`admin-field ${bad("dueDays") ?? ""}`}><span>{rule.mode === "advance" ? (!isMonthly && (rule.balanceDueBasis ?? "days") === "progress" ? "Due after reaching progress (days) *" : "Balance due after (days) *") : "Payment due after (days) *"}</span><NumberInput aria-label="Payment due days" min={0} max={365} value={rule.dueDays ?? 7} onValueChange={n => setPaymentRule({ dueDays: n })} onEmpty={() => setPaymentRule({ dueDays: undefined })} /><small>{rule.mode === "advance" && !isMonthly && (rule.balanceDueBasis ?? "days") === "progress" ? "Days after reaching the progress % above (0 = due immediately)." : isMonthly ? "Days from 1st cycle start to pay the remaining 1st cycle bill." : "From project creation."}</small>{err("dueDays")}</label>
+        {!isMonthly && rule.mode === "advance" && (
+          <label className="admin-field"><span>Auto-deactivate if balance stays unpaid (days after due date)</span><NumberInput aria-label="Advance balance overdue deactivate days" min={0} max={365} value={rule.overdueDeactivateDays ?? 0} onValueChange={n => setPaymentRule({ overdueDeactivateDays: n })} onEmpty={() => setPaymentRule({ overdueDeactivateDays: 0 })} /><small>0 = off (uploads stay locked &amp; progress capped only). Days after balance due date to auto-deactivate and fire Project Deactivated.</small></label>
+        )}
       </div>
       <p className={s.note}>Payment reminders run automatically from the Automated Message System based on this due date.</p>
     </div>}
@@ -1119,7 +1123,10 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
                 {err("monthlyCycles")}</div>
               <label className={`admin-field ${bad("monthlyLength") ?? ""}`}><span>Longest length (months) *</span><NumberInput aria-label="Longest length in months" min={1} max={12} value={monthly.maxTenureMonths} onValueChange={n => setMonthly({ maxTenureMonths: n })} onEmpty={() => setMonthly({ maxTenureMonths: Number.NaN })} /><small>The client buys 1 to 12 months; to continue after that, they buy it again.</small>{err("monthlyLength")}</label>
               {paymentRuleFields}
-              <label className={`admin-field ${bad("paymentDueDays") ?? ""}`}><span>Renewal grace days</span><NumberInput aria-label="Renewal grace days" min={0} max={365} value={item.paymentDueDays ?? 0} onValueChange={n => update("paymentDueDays", n)} onEmpty={() => update("paymentDueDays", 0)} /><small>Due date = billing cycle date. Plan stays active for this many grace days, then auto-pauses (0 = pause immediately).</small>{err("paymentDueDays")}</label>
+              <div className={s.twoFields}>
+                <label className={`admin-field ${bad("paymentDueDays") ?? ""}`}><span>Renewal grace days</span><NumberInput aria-label="Renewal grace days" min={0} max={365} value={item.paymentDueDays ?? 0} onValueChange={n => update("paymentDueDays", n)} onEmpty={() => update("paymentDueDays", 0)} /><small>Due date = billing cycle date. Plan stays active for this many grace days (0 = ends immediately on due date).</small>{err("paymentDueDays")}</label>
+                <div className="admin-field"><span>After grace period ends</span><CapsuleSelect ariaLabel="After grace period ends" value={monthly.graceEndAction ?? "pause_and_expire"} onChange={value => setMonthly({ graceEndAction: value as "pause_and_expire" | "keep_active" })} options={[{ value: "pause_and_expire", label: "Pause plan & trigger Expired" }, { value: "keep_active", label: "Keep active (reminders only)" }]} /><small>Controls whether overdue plan auto-pauses and fires Monthly Plan / Package Expired.</small></div>
+              </div>
               {item.portalUploads && (item.paymentDueDays ?? 0) > 0 && <div className={s.twoFields}>
                 <div className="admin-field"><span>Uploads during grace period</span><CapsuleSelect ariaLabel="Uploads during grace period" value={monthly.graceUploadRule ?? "same"} onChange={value => setMonthly({ graceUploadRule: value as GraceUploadRule })} options={[{ value: "same", label: "Same as monthly limit" }, { value: "limited", label: "Limited uploads during grace" }, { value: "blocked", label: "Pause uploads during grace (view only)" }]} /><small>Controls client uploads while renewal is in grace.</small></div>
                 {monthly.graceUploadRule === "limited" && <label className={`admin-field ${bad("graceUploadLimit") ?? ""}`}><span>Max uploads in grace period *</span><NumberInput aria-label="Max uploads in grace period" min={1} max={100} value={monthly.graceUploadLimit ?? 1} onValueChange={n => setMonthly({ graceUploadLimit: n })} onEmpty={() => setMonthly({ graceUploadLimit: Number.NaN })} />{err("graceUploadLimit")}</label>}
