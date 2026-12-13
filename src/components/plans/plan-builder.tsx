@@ -244,6 +244,12 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = n
       const fresh = await readPayInfo("/api/plan-purchase");
       setInfo(fresh);
       if (packagePaymentSplit(quote.firstPayment, fresh.walletBalance).upi > 0) {
+        // Non-blocking abandoned-checkout capture (5-min server rule; never blocks opening UPI).
+        void fetch("/api/package-starts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ itemType: "plan", planId: plan._id, choice: JSON.parse(request), kind: "buy" }),
+        }).catch(() => {});
         setReference("");
         setStep("upi");
         setBusy(false);

@@ -280,28 +280,41 @@ export const CONDITIONS = [
 
 export const PLACEHOLDERS: { token: string; label: string; description: string; example: string }[] = [
   { token: "{{name}}", label: "Client name", description: "Inserts the client's name (falls back to 'Customer' if missing).", example: "Rahul Sharma" },
-  { token: "{{package}}", label: "Package / Plan / Project", description: "Inserts the name of the client's package, monthly plan, or project.", example: "Monthly Growth Plan" },
-  { token: "{{invoiceAmount}}", label: "Invoice amount", description: "Inserts the current invoice or installment amount (due balance when unpaid, full amount when paid).", example: "₹4,999" },
-  { token: "{{packageTotal}}", label: "Package total", description: "Inserts the full total price of the package or project order.", example: "₹14,999" },
-  { token: "{{paidAmount}}", label: "Paid amount", description: "Inserts how much the client has paid so far on this order or invoice.", example: "₹5,000" },
-  { token: "{{remainingAmount}}", label: "Remaining amount", description: "Inserts the remaining unpaid balance still due from the client.", example: "₹9,999" },
-  { token: "{{paymentType}}", label: "Payment type", description: "Explains which payment this is (advance, installment number, plan renewal, or full payment).", example: "Advance (1st Installment)" },
-  { token: "{{dueDate}}", label: "Due date", description: "Inserts the due date for the open installment, invoice, or next billing cycle.", example: "15 Dec 2026" },
-  { token: "{{graceEndDate}}", label: "Grace end date", description: "Inserts the last date of the grace period before overdue action or deactivation.", example: "20 Dec 2026" },
-  { token: "{{graceDays}}", label: "Grace days", description: "Inserts the total number of grace period days allowed.", example: "5" },
-  { token: "{{progress}}", label: "Progress %", description: "Inserts the current project completion percentage.", example: "65%" },
-  { token: "{{remainingLimit}}", label: "Upload limit left", description: "Inserts how many monthly update/upload credits are left in the current cycle.", example: "3" },
-  { token: "{{workStatus}}", label: "Work status (Progress / Limit)", description: "Inserts a readable summary of project progress % and remaining monthly updates.", example: "65% completed with 3 updates remaining" },
-  { token: "{{rejectionReason}}", label: "Rejection reason", description: "Inserts the reason entered when a payment or request was rejected.", example: "Invalid UTR / Screenshot unclear" },
-  { token: "{{deactivationDays}}", label: "Deactivation days left", description: "Inserts the number of days left before auto-deactivation or countdown ends.", example: "3" },
-  { token: "{{deactivationDate}}", label: "Deactivation date", description: "Inserts the exact date when auto-deactivation will happen.", example: "18 Dec 2026" },
-  { token: "{{remainingDays}}", label: "Remaining days", description: "Inserts remaining days (with 'days' unit) until deactivation, due date, or grace cutoff.", example: "3 days" },
-  { token: "{{elapsedDays}}", label: "Elapsed days", description: "Inserts how many days have passed since the due date or since the plan/project started.", example: "2 days" },
-  { token: "{{invoiceLink}}", label: "Invoice link", description: "Inserts a direct link to the invoice details page in the client portal.", example: "https://.../invoice-detail/..." },
-  { token: "{{portalLink}}", label: "Portal link", description: "Inserts the main client portal home link.", example: "https://.../portal" },
-  { token: "{{planLink}}", label: "Plan link", description: "Inserts a direct link to the client's specific plan or project details page.", example: "https://.../plan-details/..." },
-  { token: "{{clientCredentials}}", label: "Client Credentials", description: "Inserts the client's formatted saved logins (service name, username, password, URL, note).", example: "1. Website — Username: ... Password: ..." },
+  { token: "{{package}}", label: "Package / Plan / Project", description: "Inserts the name of the client's package, monthly plan, or project (falls back to 'Package' if missing).", example: "Monthly Growth Plan" },
+  { token: "{{invoiceAmount}}", label: "Invoice amount", description: "Inserts the current invoice or installment amount in ₹ (unpaid due balance before payment; full invoice amount when payment is received).", example: "₹4,999" },
+  { token: "{{packageTotal}}", label: "Package total", description: "Inserts the full total price of the package or project order in ₹ (falls back to invoice amount if no order total).", example: "₹14,999" },
+  { token: "{{paidAmount}}", label: "Paid amount", description: "Inserts the total amount the client has paid so far on this order or invoice in ₹.", example: "₹5,000" },
+  { token: "{{remainingAmount}}", label: "Remaining amount", description: "Inserts remaining unpaid balance in ₹ (while unpaid: balance left after paying this invoice; once paid: total minus paid amount).", example: "₹9,999" },
+  { token: "{{paymentType}}", label: "Payment type", description: "Labels which payment this is (Advance 1st Installment, 2nd/3rd Installment, Plan Payment, Cycle Renewal, or Full Payment).", example: "Advance (1st Installment)" },
+  { token: "{{dueDate}}", label: "Due date", description: "Inserts the due date (IST) for the open installment, open invoice, or monthly plan's next billing cycle.", example: "15 Dec 2026" },
+  { token: "{{graceEndDate}}", label: "Grace end date", description: "Inserts the last date (IST) of the grace period (due date + package grace days) before overdue action or deactivation.", example: "20 Dec 2026" },
+  { token: "{{graceDays}}", label: "Grace days", description: "Inserts the total number of grace period days configured for the package/order (number only).", example: "5" },
+  { token: "{{progress}}", label: "Progress %", description: "Inserts the current project completion percentage with '%'.", example: "65%" },
+  { token: "{{remainingLimit}}", label: "Upload limit left", description: "Inserts how many monthly update/upload credits are remaining in the current cycle.", example: "3" },
+  { token: "{{workStatus}}", label: "Work status (Progress / Limit)", description: "Inserts a readable summary of project progress % and remaining monthly updates (or active/paused/expired plan status).", example: "65% completed with 3 updates remaining" },
+  { token: "{{rejectionReason}}", label: "Rejection reason", description: "Inserts the reason entered by admin when a payment, UPI submission, or request was rejected.", example: "Invalid UTR / Screenshot unclear" },
+  { token: "{{deactivationDays}}", label: "Deactivation days left", description: "Inserts the number of days left (number only) before active deactivation countdown or inactivity auto-deactivation ends.", example: "3" },
+  { token: "{{deactivationDate}}", label: "Deactivation date", description: "Inserts the exact date (IST) when auto-deactivation or deactivation countdown will end.", example: "18 Dec 2026" },
+  { token: "{{remainingDays}}", label: "Remaining days", description: "Inserts remaining days (with 'day'/'days' unit) until deactivation end, open due date (or grace cutoff if overdue), or plan end date.", example: "3 days" },
+  { token: "{{elapsedDays}}", label: "Elapsed days", description: "Inserts days passed (with 'day'/'days' unit) since due date if overdue, otherwise since current cycle start, approval, or creation.", example: "2 days" },
+  { token: "{{invoiceLink}}", label: "Invoice link", description: "Inserts a direct portal link to the invoice details page (falls back to plan/project details link if no invoice).", example: "https://.../invoice-detail/..." },
+  { token: "{{portalLink}}", label: "Portal link", description: "Inserts the direct link to the main client portal home page.", example: "https://.../portal" },
+  { token: "{{planLink}}", label: "Plan link", description: "Inserts a direct portal link to the client's monthly plan (/plan-details/...) or project (/project-details/...) details page.", example: "https://.../plan-details/..." },
+  { token: "{{checkoutLink}}", label: "Resume checkout link", description: "Inserts a direct link back to the user's exact selected Package or Service Plan so they can complete their unfinished payment.", example: "https://.../package/starter/customize?pay=full" },
+  { token: "{{clientCredentials}}", label: "Client Credentials", description: "Inserts the client's formatted Mera Software Website login (if available) plus all saved credentials (platform, username, password, URL, note).", example: "1. Website — Username: ... Password: ..." },
 ];
+
+export function formatPlaceholdersReference(): string {
+  const header = [
+    `Automated Message System — Available Variables (${PLACEHOLDERS.length})`,
+    "Use exact {{variableName}} syntax in Email Subject or Message Text. Empty values are omitted cleanly.",
+  ].join("\n");
+  const rows = PLACEHOLDERS.map(
+    (ph, idx) =>
+      `${idx + 1}. ${ph.token} — ${ph.label}\n   Working: ${ph.description}\n   Example: ${ph.example}`,
+  );
+  return `${header}\n\n${rows.join("\n\n")}`;
+}
 
 const DUE_DATE_TRIGGERS = new Set(["invoice.created"]);
 const FAST_REVIEW_TRIGGERS = new Set([

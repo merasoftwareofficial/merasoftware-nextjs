@@ -1479,6 +1479,28 @@
   border-color: var(--pn-accent);
   color: var(--pn-accent);
 }
+.varCopyBtn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--pn-line);
+  border-radius: 6px;
+  background: var(--pn-card);
+  color: var(--pn-muted);
+  cursor: pointer;
+}
+.varCopyBtn:hover {
+  border-color: var(--pn-accent);
+  color: var(--pn-accent);
+}
+.varCopyBtn[data-copied="true"] {
+  border-color: var(--pn-ok);
+  color: var(--pn-ok);
+}
 .varHoverTip {
   position: fixed;
   z-index: 220;

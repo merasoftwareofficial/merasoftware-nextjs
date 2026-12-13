@@ -19,8 +19,16 @@ async function handle(request: Request, method: "GET" | "POST") {
     // The customize page's choice (src/docs/package.md §3) goes as it is; the backend checks and prices it.
     // `kind` says what the person asked for (buy: the customize page's Proceed to pay; callback: contact me).
     // `confirmRepeat`: the customer said yes to a second purchase of a package they already bought.
-    const body = input ? { packageId: input.packageId, choice: input.choice, kind: input.kind, countryCode: input.countryCode, phone: input.phone,
-      confirmRepeat: input.confirmRepeat === true } : undefined;
+    const body = input ? {
+      packageId: input.packageId,
+      planId: input.planId,
+      itemType: input.itemType,
+      choice: input.choice,
+      kind: input.kind,
+      countryCode: input.countryCode,
+      phone: input.phone,
+      confirmRepeat: input.confirmRepeat === true,
+    } : undefined;
     const data = await portalApiRequest("Package start requests", "/api/package-starts", method, { Cookie: `${PORTAL_COOKIE}=${token}` }, body);
     return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

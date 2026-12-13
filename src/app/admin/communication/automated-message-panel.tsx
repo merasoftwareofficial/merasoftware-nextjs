@@ -18,6 +18,7 @@ import type {
 import s from "./automated-message.module.css";
 import {
   buildWorkCatalog, CONDITIONS, defaultReminderTiming,
+  formatPlaceholdersReference,
   getApplicableBaseDates, getApplicableConditions, getApplicableSystemActions,
   MAX_CHAIN_DEPTH, PACKAGE_SCOPES, PLACEHOLDERS,
   timingPositionLabel,
@@ -1952,12 +1953,57 @@ function MessageEditor({
 }) {
   const editorRef = useRef<VisualTextEditorHandle | null>(null);
   const [varsExpanded, setVarsExpanded] = useState(false);
+  const [copiedVars, setCopiedVars] = useState(false);
+  const copyVarsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hoveredVar, setHoveredVar] = useState<{
     ph: (typeof PLACEHOLDERS)[number];
     left: number;
     top: number;
   } | null>(null);
   const effectivePos = step.pos;
+
+  useEffect(() => {
+    return () => {
+      if (copyVarsTimerRef.current) clearTimeout(copyVarsTimerRef.current);
+    };
+  }, []);
+
+  async function copyAllVariables() {
+    const text = formatPlaceholdersReference();
+    let ok = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok && typeof document !== "undefined") {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setCopiedVars(true);
+      if (copyVarsTimerRef.current) clearTimeout(copyVarsTimerRef.current);
+      copyVarsTimerRef.current = setTimeout(() => {
+        setCopiedVars(false);
+        copyVarsTimerRef.current = null;
+      }, 2000);
+    }
+  }
 
   function showVarTip(el: HTMLElement, ph: (typeof PLACEHOLDERS)[number]) {
     const rect = el.getBoundingClientRect();
@@ -2117,6 +2163,26 @@ function MessageEditor({
       <div className={s.varPillRow}>
         <div className={s.varPillList} data-collapsed={!varsExpanded}>
           <span className={s.stackHint}>Insert variable:</span>
+          <button
+            type="button"
+            className={s.varCopyBtn}
+            data-copied={copiedVars ? "true" : undefined}
+            title={copiedVars ? "Copied!" : "Copy all variables with description"}
+            aria-label="Copy all variables with description"
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => { void copyAllVariables(); }}
+          >
+            {copiedVars ? (
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            ) : (
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M10.5 5.5V3.5C10.5 2.95 10.05 2.5 9.5 2.5H3.5C2.95 2.5 2.5 2.95 2.5 3.5V9.5C2.5 10.05 2.95 10.5 3.5 10.5H5.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            )}
+          </button>
           {PLACEHOLDERS.map(ph => (
             <button
               key={ph.token}

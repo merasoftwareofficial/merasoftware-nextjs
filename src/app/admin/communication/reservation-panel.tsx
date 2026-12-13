@@ -104,8 +104,12 @@ function waiting(since: number, now: number) {
 
 const when = (value: string) => formatIndiaDate(value, { year: undefined, hour: "numeric", minute: "2-digit", hour12: true });
 
-function choiceText(choice: PackageChoice) {
+function choiceText(choice: PackageChoice & { purchase?: string; files?: number | null; updates?: number | null }) {
   if (choice.paymentOption) return PAYMENT_OPTION_WORDS[choice.paymentOption].title;
+  if (choice.purchase) {
+    const label = PURCHASE_LABELS[choice.purchase as keyof typeof PURCHASE_LABELS] || choice.purchase;
+    return [label, choice.tenureMonths ? tenureLabel(choice.tenureMonths) : "", choice.files ? `${choice.files} files` : "", choice.updates ? `${choice.updates} updates` : ""].filter(Boolean).join(" · ");
+  }
   return [choice.billingCycle ? PURCHASE_LABELS[choice.billingCycle] : "", choice.tenureMonths ? tenureLabel(choice.tenureMonths) : ""].filter(Boolean).join(" · ");
 }
 
