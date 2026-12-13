@@ -16,6 +16,7 @@ import { SectionVisual } from "@/components/section-visual";
 import { pageMetadata } from "@/lib/page-seo";
 import { packagesHref } from "@/lib/package-pages-server";
 import { readOffersPage } from "@/lib/offers-page-server";
+import { phoneCountries } from "@/lib/phone-countries";
 import { HomepageOffers } from "@/components/campaign/homepage-offers";
 import { notifyOffered } from "@/components/subscribe/notify-strip";
 import { jsonLd, organisationLd } from "@/lib/structured-data";
@@ -31,12 +32,13 @@ export function generateMetadata() {
 }
 
 export default async function Home() {
-  const [posts, settings, portfolio, packagesLink, offersData] = await Promise.all([
+  const [posts, settings, portfolio, packagesLink, offersData, countries] = await Promise.all([
     blogRepo.listCards({ type: "official", status: "published", visibility: "public", limit: 3 }),
     settingsRepo.get(),
     portfolioRepo.list(true),
     packagesHref(),
     readOffersPage(),
+    phoneCountries(),
   ]);
   const content = resolveHomepageContent(settings.homepageContent ?? DEFAULT_HOMEPAGE_CONTENT);
   const visuals = await loadPageVisuals("home", settings);
@@ -90,6 +92,7 @@ export default async function Home() {
           title={offersData.listing.title}
           showOnHomepage={offersData.listing.showOnHomepage ?? true}
           notifyEnabled={notifyOffered()}
+          countries={countries}
         />
       ) : null}
 

@@ -74,11 +74,13 @@ function markupToBroadcastDoc(raw: string, offer?: OfferPreviewItem): JSONConten
   const content: JSONContent[] = [];
 
   const parseInline = (line: string): JSONContent[] => {
-    const parts = line.split(/(\{\{\s*name\s*\}\}|\*[^*\n]+\*|_[^_\n]+_)/g).filter(Boolean);
+    const parts = line.split(/(\{\{\s*name\s*\}\}|https?:\/\/[^\s]+|\*[^*\n]+\*|_[^_\n]+_)/g).filter(Boolean);
     const nodes: JSONContent[] = [];
     for (const part of parts) {
       if (/^\{\{\s*name\s*\}\}$/.test(part)) {
         nodes.push({ type: "emailVariable", attrs: { key: "name" } });
+      } else if (/^https?:\/\//.test(part)) {
+        nodes.push({ type: "text", text: part });
       } else if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
         nodes.push({ type: "text", text: part.slice(1, -1), marks: [{ type: "bold" }] });
       } else if (part.startsWith("_") && part.endsWith("_") && part.length > 2) {
@@ -235,6 +237,7 @@ export function OfferCampaignsPanel({
   const [subPage, setSubPage] = useState(1);
   const [subResult, setSubResult] = useState<SubscribersResult | null>(null);
   const [subLoading, setSubLoading] = useState(false);
+  const subSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Test send state
   const [testPhone, setTestPhone] = useState("");
@@ -445,8 +448,8 @@ export function OfferCampaignsPanel({
     (channel === "whatsapp" || Boolean(subject.trim())) &&
     hasContent;
 
-  function buildComposition() {
-    const contentDoc = markupToBroadcastDoc(messageText, selectedOffer ?? undefined);
+  function buildComposition({ resolveOffers = true }: { resolveOffers?: boolean } = {}) {
+    const contentDoc = markupToBroadcastDoc(messageText, resolveOffers ? (selectedOffer ?? undefined) : undefined);
     // When media is attached, all message text goes into the media's caption (1 combined WhatsApp/Email message).
     return {
       version: 2 as const,
@@ -508,6 +511,8 @@ export function OfferCampaignsPanel({
     } else if (offer) {
       setTemplateId("");
       setTemplateName("");
+      setIsUniversalDefault(false);
+      setMedia(null);
       setSubject(`Special Offer: ${offer.title}`);
       setMessageText(offerStarterText(offer));
     }
@@ -544,7 +549,7 @@ export function OfferCampaignsPanel({
   }
 
   async function saveTemplate() {
-    const comp = buildComposition();
+    const comp = buildComposition({ resolveOffers: false });
     const saved = await broadcastApi<{ _id: string; name: string }>(
       templateId ? `templates/${templateId}` : "templates",
       templateId ? "PUT" : "POST",
@@ -1083,7 +1088,10 @@ export function OfferCampaignsPanel({
                   const val = e.target.value;
                   setSubSearch(val);
                   setSubPage(1);
-                  void loadSubscribers(subGroup, val, 1);
+                  if (subSearchTimer.current) clearTimeout(subSearchTimer.current);
+                  subSearchTimer.current = setTimeout(() => {
+                    void loadSubscribers(subGroup, val, 1);
+                  }, 250);
                 }}
               />
               <button
@@ -1174,155 +1182,6 @@ export function OfferCampaignsPanel({
             </div>
           )}
         </div>
-          <div className={s.card} style={{ marginTop: 14 }}>
-            <div className={s.cardHead}>
-              <div>
-                <h3 className={s.cardTitle}>Opt-Out &amp; Unsubscribe Footer</h3>
-                <p className={s.muted}>
-                  Automatically appended to every Offer Campaign (WhatsApp &amp; Email). Trigger: <strong>{optOut.trigger}</strong>
-                </p>
-              </div>
-              <button
-                type="button"
-                className={s.btnSecondary}
-                onClick={() => setOptOutEditing(v => !v)}
-              >
-                {optOutEditing ? "Close" : "Edit Opt-Out Footer"}
-              </button>
-            </div>
-            {!optOutEditing ? (
-              <p className={s.muted} style={{ margin: 0 }}>
-                WhatsApp footer: &ldquo;{optOut.whatsappText.split("{{trigger}}").join(optOut.trigger)}&rdquo;
-              </p>
-            ) : (
-              <div style={{ display: "grid", gap: 12, marginTop: 8 }}>
-                <div className={s.controls} style={{ gap: 12, flexWrap: "wrap" }}>
-                  <label className={s.field} style={{ flex: "0 1 200px", margin: 0 }}>
-                    <span className={s.fieldLabel}>WhatsApp Stop Trigger</span>
-                    <input
-                      className={s.input}
-                      value={optOut.trigger}
-                      disabled={optOutBusy}
-                      maxLength={40}
-                      placeholder="STOP"
-                      onChange={e => setOptOut(prev => ({ ...prev, trigger: e.target.value }))}
-                    />
-                  </label>
-                  <label className={s.field} style={{ flex: "1 1 300px", margin: 0 }}>
-                    <span className={s.fieldLabel}>WhatsApp Footer (use {"{{trigger}}"})</span>
-                    <input
-                      className={s.input}
-                      value={optOut.whatsappText}
-                      disabled={optOutBusy}
-                      maxLength={300}
-                      onChange={e => setOptOut(prev => ({ ...prev, whatsappText: e.target.value }))}
-                    />
-                  </label>
-                </div>
-                <div className={s.controls} style={{ gap: 12, flexWrap: "wrap" }}>
-                  <label className={s.field} style={{ flex: "1 1 260px", margin: 0 }}>
-                    <span className={s.fieldLabel}>WhatsApp Confirmation Reply</span>
-                    <input
-                      className={s.input}
-                      value={optOut.confirmText}
-                      disabled={optOutBusy}
-                      maxLength={300}
-                      onChange={e => setOptOut(prev => ({ ...prev, confirmText: e.target.value }))}
-                    />
-                  </label>
-                  <label className={s.field} style={{ flex: "1 1 260px", margin: 0 }}>
-                    <span className={s.fieldLabel}>Email Footer Text (before Unsubscribe link)</span>
-                    <input
-                      className={s.input}
-                      value={optOut.emailText}
-                      disabled={optOutBusy}
-                      maxLength={300}
-                      onChange={e => setOptOut(prev => ({ ...prev, emailText: e.target.value }))}
-                    />
-                  </label>
-                </div>
-                <div className={s.btnRow}>
-                  <button
-                    type="button"
-                    className={s.btnPrimary}
-                    disabled={optOutBusy}
-                    onClick={() => void saveOptOut()}
-                  >
-                    {optOutBusy ? "Saving…" : "Save Opt-Out Footer"}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className={s.card} style={{ marginTop: 14 }}>
-            <div className={s.cardHead}>
-              <div>
-                <h3 className={s.cardTitle}>Opt-In &amp; Subscribe Invite</h3>
-                <p className={s.muted}>
-                  WhatsApp keyword reply + 1-tap link invite. Trigger: <strong>{optIn.trigger}</strong>
-                </p>
-              </div>
-              <button
-                type="button"
-                className={s.btnSecondary}
-                onClick={() => setOptInEditing(v => !v)}
-              >
-                {optInEditing ? "Close" : "Edit Subscribe Invite"}
-              </button>
-            </div>
-            {!optInEditing ? (
-              <p className={s.muted} style={{ margin: 0 }}>
-                Invite: &ldquo;{optIn.inviteText.split("{{trigger}}").join(optIn.trigger)}&rdquo;
-              </p>
-            ) : (
-              <div style={{ display: "grid", gap: 12, marginTop: 8 }}>
-                <div className={s.controls} style={{ gap: 12, flexWrap: "wrap" }}>
-                  <label className={s.field} style={{ flex: "0 1 200px", margin: 0 }}>
-                    <span className={s.fieldLabel}>WhatsApp Subscribe Trigger</span>
-                    <input
-                      className={s.input}
-                      value={optIn.trigger}
-                      disabled={optInBusy}
-                      maxLength={40}
-                      placeholder="OFFERS"
-                      onChange={e => setOptIn(prev => ({ ...prev, trigger: e.target.value }))}
-                    />
-                  </label>
-                  <label className={s.field} style={{ flex: "1 1 300px", margin: 0 }}>
-                    <span className={s.fieldLabel}>Invite Text (use {"{{trigger}}"} &amp; {"{{url}}"})</span>
-                    <input
-                      className={s.input}
-                      value={optIn.inviteText}
-                      disabled={optInBusy}
-                      maxLength={400}
-                      onChange={e => setOptIn(prev => ({ ...prev, inviteText: e.target.value }))}
-                    />
-                  </label>
-                </div>
-                <label className={s.field} style={{ margin: 0 }}>
-                  <span className={s.fieldLabel}>WhatsApp Welcome Reply (use {"{{stopTrigger}}"})</span>
-                  <input
-                    className={s.input}
-                    value={optIn.welcomeText}
-                    disabled={optInBusy}
-                    maxLength={400}
-                    onChange={e => setOptIn(prev => ({ ...prev, welcomeText: e.target.value }))}
-                  />
-                </label>
-                <div className={s.btnRow}>
-                  <button
-                    type="button"
-                    className={s.btnPrimary}
-                    disabled={optInBusy}
-                    onClick={() => void saveOptIn()}
-                  >
-                    {optInBusy ? "Saving…" : "Save Subscribe Invite"}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
         </>
       )}
 

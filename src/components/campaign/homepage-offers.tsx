@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "@/components/link";
 import { useServerTime } from "@/components/use-server-time";
 import type { OfferCard } from "@/lib/offers-page";
+import type { PhoneCountry } from "@/components/phone-field";
 import { OfferCardView } from "./offer-card";
 import { OfferSubscribeModal } from "./offer-subscribe-modal";
 import { packageOfferRunning } from "./package-card";
@@ -20,11 +21,13 @@ export function HomepageOffers({
   cards,
   title,
   showOnHomepage,
+  countries,
 }: {
   cards: OfferCard[];
   title: string;
   showOnHomepage: boolean;
   notifyEnabled?: boolean;
+  countries?: PhoneCountry[];
 }) {
   const now = useServerTime();
   const [modalOpen, setModalOpen] = useState(false);
@@ -76,7 +79,7 @@ export function HomepageOffers({
         </div>
       </div>
 
-      <OfferSubscribeModal open={modalOpen} onClose={() => setModalOpen(false)} />
+      <OfferSubscribeModal open={modalOpen} onClose={() => setModalOpen(false)} countries={countries} />
     </section>
   );
 }

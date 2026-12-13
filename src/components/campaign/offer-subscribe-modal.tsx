@@ -1,17 +1,17 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import type { PhoneCountry } from "@/components/phone-field";
 
-const COUNTRY_CODES = [
-  { code: "+91", label: "India (+91)" },
-  { code: "+1", label: "US / Canada (+1)" },
-  { code: "+44", label: "UK (+44)" },
-  { code: "+61", label: "Australia (+61)" },
-  { code: "+971", label: "UAE (+971)" },
-  { code: "+65", label: "Singapore (+65)" },
-  { code: "+60", label: "Malaysia (+60)" },
-  { code: "+49", label: "Germany (+49)" },
-  { code: "+33", label: "France (+33)" },
-  { code: "+81", label: "Japan (+81)" },
+const DEFAULT_COUNTRIES: PhoneCountry[] = [
+  { code: "+91", label: "India", digits: 10 },
+  { code: "+1", label: "USA / Canada", digits: 10 },
+  { code: "+44", label: "United Kingdom", digits: 10 },
+  { code: "+971", label: "UAE", digits: 9 },
+  { code: "+966", label: "Saudi Arabia", digits: 9 },
+  { code: "+974", label: "Qatar", digits: 8 },
+  { code: "+65", label: "Singapore", digits: 8 },
+  { code: "+61", label: "Australia", digits: 9 },
+  { code: "+977", label: "Nepal", digits: 10 },
 ];
 
 /**
@@ -21,10 +21,13 @@ const COUNTRY_CODES = [
 export function OfferSubscribeModal({
   open,
   onClose,
+  countries = DEFAULT_COUNTRIES,
 }: {
   open: boolean;
   onClose: () => void;
+  countries?: PhoneCountry[];
 }) {
+  const countryList = countries.length ? countries : DEFAULT_COUNTRIES;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [countryCode, setCountryCode] = useState("+91");
   const [phone, setPhone] = useState("");
@@ -119,8 +122,8 @@ export function OfferSubscribeModal({
                 disabled={busy}
                 onChange={e => setCountryCode(e.target.value)}
               >
-                {COUNTRY_CODES.map(c => (
-                  <option key={c.code} value={c.code}>{c.label}</option>
+                {countryList.map(c => (
+                  <option key={c.code} value={c.code}>{c.label} ({c.code})</option>
                 ))}
               </select>
             </label>
