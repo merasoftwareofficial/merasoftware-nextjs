@@ -1,13 +1,13 @@
 import "server-only";
 import { cache } from "react";
-import { settingsRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
 import { packagePagePath, resolvedPackagePages } from "@/lib/package-pages";
 import { readSalesCatalogue } from "@/lib/sales-catalogue-server";
 import { customizable, packageCustomizePath, type QuotedPackage } from "@/lib/sales-packages";
 import { PLANS_PAGE_PATH, PLANS_PAGE_TITLE } from "@/lib/public-plans";
 
 /** The package pages, read once per request (header nav, mobile menu and the page share it). */
-export const readPackagePages = cache(async () => resolvedPackagePages((await settingsRepo.get()).packagePages));
+export const readPackagePages = cache(async () => resolvedPackagePages((await getCachedSettings()).packagePages));
 
 /** The published packages, each with its own page /package/<id>; none when the portal cannot be reached. */
 export const readPublicPackagesOrNone = cache(async (): Promise<QuotedPackage[]> => {

@@ -22,10 +22,12 @@ export const metadata = { title: "Page SEO" };
  */
 export default async function PageSeoAdmin({ searchParams }: { searchParams: Promise<{ page?: string; group?: string }> }) {
   const user = await requireStaffPage("/admin/page-seo", "editor");
-  const { page: key, group: groupParam } = await searchParams;
-  const settings = await settingsRepo.get();
+  const [{ page: key, group: groupParam }, settings, pages] = await Promise.all([
+    searchParams,
+    settingsRepo.get(),
+    allPageSeoPages(),
+  ]);
   const saved = settings.pageSeo ?? {};
-  const pages = await allPageSeoPages();
   const organizationIssues = seoIssues(organizationSeoChecks(settings.organization)).length;
   const organizationHasText = Boolean(settings.organization?.logoUrl || settings.organization?.sameAs?.length);
 

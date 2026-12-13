@@ -11,7 +11,13 @@ export async function connectMongo() {
     // Each Vercel function instance keeps its own pool. The free Atlas tier allows about 500
     // connections in total, and the default pool (100 per instance) let traffic spikes reach it.
     // A small pool, with idle connections closed after 30s, keeps every instance light.
-    .connect(uri, { dbName: process.env.MONGODB_DB || "merasoftware", maxPoolSize: 5, maxIdleTimeMS: 30_000 })
+    .connect(uri, {
+      dbName: process.env.MONGODB_DB || "merasoftware",
+      maxPoolSize: 5,
+      maxIdleTimeMS: 30_000,
+      serverSelectionTimeoutMS: 5_000,
+      connectTimeoutMS: 5_000,
+    })
     .catch(error => {
       cached.promise = null;
       throw error;

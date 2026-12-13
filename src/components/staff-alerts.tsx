@@ -12,6 +12,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { quietFetch } from "@/components/loading/navigation";
 import { iosBrowser, subscribeBrowser, supported } from "@/components/subscribe/use-push";
 
 type State = "loading" | "on" | "snoozed" | "off" | "denied" | "unsupported" | "ios-install";
@@ -27,9 +28,10 @@ function isSnoozed() {
   }
 }
 
-async function register(publicKey: string) {
+async function register(publicKey: string, quiet = false) {
   const subscription = await subscribeBrowser(publicKey);
-  const response = await fetch("/api/staff-push", {
+  const send = quiet ? quietFetch : fetch;
+  const response = await send("/api/staff-push", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ subscription: subscription.toJSON() }),
@@ -43,7 +45,7 @@ async function register(publicKey: string) {
 async function initialState(publicKey: string): Promise<State> {
   if (supported() && Notification.permission === "granted") {
     try {
-      await register(publicKey);
+      await register(publicKey, true);
       return "on";
     } catch {
       return isSnoozed() ? "snoozed" : "off";

@@ -35,7 +35,7 @@ import type { MouseEvent } from "react";
 /** Below this, a navigation or task counts as instant: no loader appears and none finishes. */
 const SHOW_AFTER_MS = 120;
 /** How long a visible loader takes to fade out once the work is done. */
-const FINISH_MS = 300;
+const FINISH_MS = 150;
 /**
  * How long a loader waits, once its work is done, for the next piece to pick
  * it up — a save is followed by the refresh() it asked for, a link click by
@@ -51,7 +51,7 @@ type Phase = "idle" | "busy" | "done";
  * One loader's state. start() and stop() are only ever called in pairs; the
  * loader is busy while any pair is open.
  */
-function createLoader() {
+function createLoader(handoffMs = HANDOFF_MS) {
   let inFlight = 0;
   let phase: Phase = "idle";
   let startedAt = 0;
@@ -68,7 +68,7 @@ function createLoader() {
       inFlight++;
       if (inFlight > 1) return;
       clearTimeout(finishTimer);
-      // Picked up within HANDOFF_MS: the same run goes on.
+      // Picked up within handoffMs: the same run goes on.
       if (phase === "busy") return;
       startedAt = Date.now();
       setPhase("busy");
@@ -78,10 +78,12 @@ function createLoader() {
       if (inFlight > 0) return;
       // Work shorter than SHOW_AFTER_MS never showed the loader, so it has nothing to finish or hand on.
       if (Date.now() - startedAt < SHOW_AFTER_MS) return setPhase("idle");
-      finishTimer = setTimeout(() => {
+      const finish = () => {
         setPhase("done");
         finishTimer = setTimeout(() => setPhase("idle"), FINISH_MS);
-      }, HANDOFF_MS);
+      };
+      if (handoffMs <= 0) finish();
+      else finishTimer = setTimeout(finish, handoffMs);
     },
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -95,10 +97,10 @@ function createLoader() {
 
 type Loader = ReturnType<typeof createLoader>;
 
-/** Page changes: the line. */
-const pages = createLoader();
-/** Work on the current page: the balls. */
-const tasks = createLoader();
+/** Page changes: the line (finishes immediately on route commit). */
+const pages = createLoader(0);
+/** Work on the current page: the balls (keeps HANDOFF_MS for save → refresh). */
+const tasks = createLoader(HANDOFF_MS);
 
 /**
  * Navigations started by a click rather than a transition: a <Link> click, or

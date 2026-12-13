@@ -57,11 +57,13 @@ export default async function CommentsAdmin({
 
   const { status } = await searchParams;
   const canDelete = canDeleteAnyComment(user);
-  const [comments, reports, waiting] = await Promise.all([
+  const isPendingFilter = status === "pending";
+  const [comments, reports, pendingCount] = await Promise.all([
     commentRepo.list(status ? (status as CommentStatus) : undefined),
     reportRepo.list(false),
-    commentRepo.list("pending").then(rows => rows.length),
+    isPendingFilter ? Promise.resolve<number | null>(null) : commentRepo.list("pending").then(rows => rows.length),
   ]);
+  const waiting = pendingCount ?? comments.length;
 
   // Each row names the post it belongs to, so a moderator can judge it in
   // context without opening every article. Posts and reporters are read in

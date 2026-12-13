@@ -21,10 +21,10 @@ const FILTERS = [
  */
 export default async function SeoHealth({ searchParams }: { searchParams: Promise<{ level?: string }> }) {
   await requireStaffPage("/admin/seo", "editor");
-  const { level } = await searchParams;
+  const [{ level }, auditRows] = await Promise.all([searchParams, seoAudit()]);
   const filter = level === "error" || level === "warning" ? level : "";
 
-  const rows = (await seoAudit())
+  const rows = auditRows
     .map(row => ({ ...row, issues: filter ? row.issues.filter(issue => issue.level === filter) : row.issues }))
     .filter(row => row.issues.length > 0);
   const total = rows.reduce((sum, row) => sum + row.issues.length, 0);

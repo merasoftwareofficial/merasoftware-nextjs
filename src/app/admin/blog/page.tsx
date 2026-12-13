@@ -56,9 +56,10 @@ export default async function BlogAdmin({
 }: {
   searchParams: Promise<{ status?: string; sort?: string; done?: string; post?: string }>;
 }) {
-  const user = await requireStaffPage("/admin/blog");
-
-  const { status, sort, done, post: doneSlug } = await searchParams;
+  const [user, { status, sort, done, post: doneSlug }] = await Promise.all([
+    requireStaffPage("/admin/blog"),
+    searchParams,
+  ]);
   const byViews = sort === "views";
   const byShares = sort === "shares";
   const byClicks = sort === "clicks";

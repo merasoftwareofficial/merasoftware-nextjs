@@ -1,5 +1,5 @@
 /* eslint @next/next/no-img-element: off -- Existing project preview. */
-import { settingsRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
 import { resolveServices, serviceSlot } from "@/lib/page-content";
 import { ContentHeading } from "@/components/content-heading";
 import Link from "@/components/link";
@@ -14,7 +14,7 @@ export const revalidate = 3600;
 export function generateMetadata() { return pageMetadata("services"); }
 
 export default async function ServicesPage() {
-  const settings = await settingsRepo.get();
+  const settings = await getCachedSettings();
   const content = resolveServices(settings);
   const catalogue = content.catalogue.groups.flatMap(group => group.items);
   const visuals = await loadPageVisuals("services", settings);

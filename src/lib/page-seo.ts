@@ -17,7 +17,7 @@ import { visualHtmlToPlainText } from "@/lib/visual-text";
 
 import type { Metadata } from "next";
 import { cache } from "react";
-import { settingsRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
 import { packagePagePath } from "@/lib/package-pages";
 import { PLANS_PAGE_INTRO, PLANS_PAGE_PATH, PLANS_PAGE_TITLE, planPagePath, planSeoDescription } from "@/lib/public-plans";
 import { packageCustomizePath, packagePath, readCustomizablePackages, readPackagePages, readPublicPackagesOrNone } from "@/lib/package-pages-server";
@@ -101,7 +101,7 @@ export async function pageSeoPage(key: string) {
   return (await allPageSeoPages()).find(page => page.key === key);
 }
 
-const savedPageSeo = cache(async () => (await settingsRepo.get()).pageSeo ?? {});
+const savedPageSeo = cache(async () => (await getCachedSettings()).pageSeo ?? {});
 
 /** The page's metadata: title, description, canonical, and its share image (or the generated one). */
 export async function pageMetadata(key: string): Promise<Metadata> {

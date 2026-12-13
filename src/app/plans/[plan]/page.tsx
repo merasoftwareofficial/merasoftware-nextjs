@@ -25,7 +25,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function Page({ params, searchParams }: Props) {
-  const id = planIdFromSegment((await params).plan);
+  const [resolvedParams, resolvedSearch, session] = await Promise.all([params, searchParams, getSession()]);
+  const id = planIdFromSegment(resolvedParams.plan);
   if (!id) notFound();
   let catalogue: PublicPlanCatalogue | null = null;
   try { catalogue = await readPublicPlans(); } catch { /* No stale or made-up prices during an outage. */ }
@@ -39,7 +40,6 @@ export default async function Page({ params, searchParams }: Props) {
   // Who is looking decides what "Get this plan" does: a portal client buys in the portal, a signed-in
   // member or a visitor asks the team (app/api/plan-request). The portal opens its plan page only in
   // the client role, so a client signed in under another role (staff) is told to switch first.
-  const session = await getSession();
   let portalUrl = "";
   try { portalUrl = portalAddresses().portalUrl; } catch { /* Clients then ask the team instead. */ }
   const viewer: PlanViewer = !session ? "visitor" : session.portalRoles.includes("customer") && portalUrl ? "client" : "member";
@@ -61,7 +61,7 @@ export default async function Page({ params, searchParams }: Props) {
       {description && <p className={s.lead}>{description}</p>}
     </header>
   );
-  const initial = initialChoice(plan, await searchParams);
+  const initial = initialChoice(plan, resolvedSearch);
 
   return (
     <>

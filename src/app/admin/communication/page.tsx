@@ -23,10 +23,9 @@ const OLD_LINKS: Record<string, string> = {
 
 export const metadata = { title: "Communication — Admin" };
 export default async function CommunicationPage({ searchParams }: { searchParams: Promise<{ view?: string; panel?: string; tab?: string; app?: string; show?: string; event?: string }> }) {
-  await requireStaffPage("/admin/communication", "admin");
+  const [, query] = await Promise.all([requireStaffPage("/admin/communication", "admin"), searchParams]);
   const session = await getSession();
   const portalAdmin = !!session?.portalRoles.includes("admin");
-  const query = await searchParams;
   if (query.panel === "bandwidth") redirect("/admin/bandwidth");
   if (query.panel === "reminders") redirect("/admin/communication?panel=automated-messages");
   const old = query.view !== undefined ? `view:${query.view}` : query.panel !== undefined ? `panel:${query.panel}` : "";

@@ -10,6 +10,9 @@ import { SectionVisual } from "@/components/section-visual";
 import { sectionSlots } from "@/lib/visual-slots";
 
 export const revalidate = 3600;
+export function generateStaticParams() {
+  return services.map(service => ({ slug: service.slug }));
+}
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   return services.some(service => service.slug === slug) ? pageMetadata(`service-${slug}`) : { title: "Service" };

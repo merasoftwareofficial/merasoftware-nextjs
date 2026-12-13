@@ -1,6 +1,6 @@
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
-import { settingsRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
 import { DEFAULT_UNIVERSAL_TERMS } from "@/lib/offers";
 import { pageMetadata } from "@/lib/page-seo";
 import { packagePath, readPublicPackagesOrNone } from "@/lib/package-pages-server";
@@ -13,7 +13,7 @@ export function generateMetadata() { return pageMetadata("terms"); }
 // Admin > Offers > Terms & Conditions (the same list every package and offer page shows), and each
 // package's own terms come from the package itself, so editing them there changes this page.
 export default async function Terms() {
-  const [settings, packages] = await Promise.all([settingsRepo.get(), readPublicPackagesOrNone()]);
+  const [settings, packages] = await Promise.all([getCachedSettings(), readPublicPackagesOrNone()]);
   const general = (settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS).filter(line => line.trim());
   const byPackage = packages.filter(item => item.terms.some(line => line.trim()));
   return <><SiteHeader /><main className="article"><article className="article-inner">

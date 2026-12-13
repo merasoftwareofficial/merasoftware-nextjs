@@ -7,8 +7,7 @@ import { mediaRepo } from "@/lib/repo";
 export default async function Media({ searchParams }: { searchParams: Promise<{ asset?: string }> }) {
   const user = await requireStaffPage("/admin/media", "editor");
   // "Fix →" on /admin/seo opens one image's alt text editor.
-  const { asset: focusId } = await searchParams;
-  const assets = await mediaRepo.list();
+  const [{ asset: focusId }, assets] = await Promise.all([searchParams, mediaRepo.list()]);
   const usage = await findMediaUsage(assets);
   const items = assets.map(asset => ({ asset, uses: usage.get(asset._id) ?? [] }));
 

@@ -14,6 +14,8 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { FollowTopic } from "@/components/subscribe/follow-topic";
 import { getSessionUser } from "@/lib/auth";
+import { getCachedSettings } from "@/lib/cached-settings";
+import { cloudinaryImageUrl } from "@/lib/cloudinary-url";
 import { isReadable } from "@/lib/blog-rules";
 import {
   canDeleteAnyComment,
@@ -117,16 +119,17 @@ export default async function Article({ params }: Params) {
   //
   // Engagement state is read here rather than fetched by the components, so
   // the thread is in the server HTML and the buttons render already correct.
-  const [author, candidates, settings, comments, myReactions, savedRow] = await Promise.all([
+  const [author, candidates, settings, comments, myReactions, savedRow, cookieStore] = await Promise.all([
     userRepo.findById(post.authorId),
     blogRepo.listCards({ type: post.type, status: "published", visibility: "public" }),
-    settingsRepo.get(),
+    getCachedSettings(),
     commentRepo.listByBlog(post._id, visibleStatuses(viewer, post)),
     viewer ? reactionRepo.listByUser(viewer._id, [post._id]) : Promise.resolve([]),
     viewer ? savedRepo.find(viewer._id, post._id) : Promise.resolve(null),
+    cookies(),
   ]);
   // Needs the comment ids, so it follows the round above.
-  const voter = voterKey(viewer, (await cookies()).get(VOTER_COOKIE)?.value);
+  const voter = voterKey(viewer, cookieStore.get(VOTER_COOKIE)?.value);
   const likedComments = voter && comments.length ? await commentLikeRepo.likedBy(voter, comments.map(comment => comment._id)) : [];
 
   // Related posts stay within the same kind of content: an official article
@@ -209,7 +212,7 @@ export default async function Article({ params }: Params) {
               <p className="lead">{post.excerpt}</p>
               {post.featuredImage?.url ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img className="article-image" src={post.featuredImage.url} alt={post.featuredImage.alt} />
+                <img className="article-image" src={cloudinaryImageUrl(post.featuredImage.url, 1400)} alt={post.featuredImage.alt} />
               ) : null}
             </header>
             <RichContent content={post.content} contents={post.contents ?? "auto"} faqs={post.faqs} />

@@ -12,7 +12,7 @@ import { phoneCountries } from "@/lib/phone-countries";
 import { initialPackageChoice } from "@/lib/package-choice";
 import { packageCustomizePath, packagePath, readCustomizablePackages } from "@/lib/package-pages-server";
 import { billingLabel } from "@/lib/sales-packages";
-import { settingsRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
 import { DEFAULT_UNIVERSAL_TERMS } from "@/lib/offers";
 import c from "@/components/campaign/campaign.module.css";
 import s from "@/components/plans/plans.module.css";
@@ -30,11 +30,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function Page({ params, searchParams }: Props) {
-  const { id } = await params;
-  const item = (await readCustomizablePackages()).find(row => row.id === id);
+  const [{ id }, packages, resolvedSearch, session, settings] = await Promise.all([
+    params,
+    readCustomizablePackages(),
+    searchParams,
+    getSession(),
+    getCachedSettings(),
+  ]);
+  const item = packages.find(row => row.id === id);
   if (!item) notFound();
-  const initial = initialPackageChoice(item, await searchParams);
-  const session = await getSession();
+  const initial = initialPackageChoice(item, resolvedSearch);
   const user = session?.user ?? null;
   const buyerBlocked = buyerAccountNotice(session);
   const countries = user && !buyerBlocked ? await phoneCountries() : [];
@@ -42,7 +47,7 @@ export default async function Page({ params, searchParams }: Props) {
   let portalUrl = "";
   try { portalUrl = portalAddresses().portalUrl; } catch { /* The success link then points to the portal root. */ }
   // The same terms as the package page without an offer (app/package/[id]): universal, then the package's own.
-  const terms = [...new Set([...((await settingsRepo.get()).offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS), ...item.terms])];
+  const terms = [...new Set([...(settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS), ...item.terms])];
   return (
     <>
       <SiteHeader />

@@ -24,6 +24,7 @@ export interface PortalAccount {
 const STATUS_TTL_MS = 60_000;
 const MAX_CACHED = 1000;
 const statusCache = new Map<string, { account: PortalAccount | null; expires: number }>();
+const inFlightAccounts = new Map<string, Promise<PortalAccount | null>>();
 
 function requiredEnv(name: "TOKEN_SECRET_KEY" | "PORTAL_API_URL" | "PORTAL_URL") {
   const value = process.env[name];
@@ -82,7 +83,7 @@ async function fetchAccount(token: string): Promise<PortalAccount | null> {
   const response = await fetch(`${base}/api/user-details`, {
     headers: { cookie: `${PORTAL_COOKIE}=${token}` },
     cache: "no-store",
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(8000),
   });
   if (response.status === 401) return null;
   // An unavailable service is not evidence of an invalid session. Do not
@@ -117,21 +118,31 @@ export async function getPortalAccount(token: string): Promise<PortalAccount | n
   const cached = statusCache.get(token);
   if (cached && cached.expires > Date.now()) return cached.account;
 
-  const userId = await tokenUserId(token);
-  if (!userId) return null;
+  const pending = inFlightAccounts.get(token);
+  if (pending) return pending;
 
-  let account: PortalAccount | null;
-  try {
-    account = await fetchAccount(token);
-  } catch (error) {
-    // Portal unreachable: signed out for now, and not cached so it recovers on the next request.
-    console.error("Portal status check failed:", error instanceof Error ? error.message : error);
-    return null;
-  }
+  const work = (async (): Promise<PortalAccount | null> => {
+    const userId = await tokenUserId(token);
+    if (!userId) return null;
 
-  if (account && account.id !== userId) account = null;
-  remember(token, account);
-  return account;
+    let account: PortalAccount | null;
+    try {
+      account = await fetchAccount(token);
+    } catch (error) {
+      // Portal unreachable: signed out for now, and not cached so it recovers on the next request.
+      console.error("Portal status check failed:", error instanceof Error ? error.message : error);
+      return null;
+    }
+
+    if (account && account.id !== userId) account = null;
+    remember(token, account);
+    return account;
+  })().finally(() => {
+    inFlightAccounts.delete(token);
+  });
+
+  inFlightAccounts.set(token, work);
+  return work;
 }
 
 async function freeUsername(email: string) {

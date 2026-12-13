@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/site-header";
 import { PublicInteraction } from "@/components/campaign/public-interaction/page-content";
-import { settingsRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
 import { resolvedOffers, resolvedTerms, DEFAULT_UNIVERSAL_TERMS, type Offer } from "@/lib/offers";
 import { offerRunning } from "@/lib/offer-packages";
 import { offerView, packageView } from "@/lib/package-design";
@@ -32,24 +32,27 @@ function packageOffers(offers: Offer[], id: string, now = Date.now()) {
   return { running, last };
 }
 export default async function Page({ params }: Props) {
-  const { id } = await params;
-  const item = (await readPublicPackagesOrNone()).find(row => row.id === id);
+  const [{ id }, publicPackages, settings, user, pages] = await Promise.all([
+    params,
+    readPublicPackagesOrNone(),
+    getCachedSettings(),
+    getSessionUser(),
+    readPackagePages(),
+  ]);
+  const item = publicPackages.find(row => row.id === id);
   if (!item) notFound();
-  const settings = await settingsRepo.get();
   const universal = settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS;
   const { running, last } = packageOffers(resolvedOffers(settings.offers), item.id);
   const view = running ? offerView(running, item) : packageView(item, last);
   // Without an offer: the package terms (and universal terms if enabled), without an offer validity line.
   const packageTerms = [...new Set([...(item.includeUniversalTerms !== false ? universal : []), ...item.terms])];
   const terms = running ? resolvedTerms(running, universal) : packageTerms;
-  const user = await getSessionUser();
   const reservations = process.env.OFFER_RESERVATIONS_ENABLED === "true";
   const starts = process.env.PACKAGE_START_REQUESTS_ENABLED === "true";
   // Only a signed-in owner can be asked for a missing phone, so only then load the country list.
   const countries = (reservations || starts) && user ? await phoneCountries() : undefined;
   const reservation = reservations && last ? { slug: last.slug, quoteKey: offerWithQuote(last, universal).quoteKey, signedIn: !!user, serverNow: new Date().toISOString(), countries } : undefined;
   // Back to the first menu page this package is shown on, else the first menu page.
-  const pages = await readPackagePages();
   const home = pages.find(page => item.pages?.includes(page.slug));
   const back = home ? { href: packagePagePath(home.slug), label: home.title } : { href: await packagesHref(), label: "Packages" };
   return <><SiteHeader /><PublicInteraction key={user?._id || "anonymous"} offer={view} terms={terms} reservation={reservation}

@@ -15,13 +15,24 @@ export class PortalApiError extends Error {
  * `label` names the service in errors, e.g. "Email review" → "Email review service is unavailable…".
  * Authorization (cookie or signed assertion) is the caller's job.
  */
-export async function portalApiRequest<T>(label: string, path: string, method = "GET", headers: Record<string, string> = {}, body?: unknown): Promise<T> {
+export async function portalApiRequest<T>(
+  label: string,
+  path: string,
+  method = "GET",
+  headers: Record<string, string> = {},
+  body?: unknown,
+  options?: { revalidate?: number; timeoutMs?: number },
+): Promise<T> {
   const base = process.env.PORTAL_API_URL?.replace(/\/$/, "");
   if (!base) throw new PortalApiError(`${label} service is not configured.`);
+  const useRevalidate = method === "GET" && options?.revalidate !== undefined;
   let response: Response;
   try {
     response = await fetch(`${base}${path}`, {
-      method, headers: { "Content-Type": "application/json", ...headers }, cache: "no-store", signal: AbortSignal.timeout(25000),
+      method,
+      headers: { "Content-Type": "application/json", ...headers },
+      ...(useRevalidate ? { next: { revalidate: options.revalidate } } : { cache: "no-store" }),
+      signal: AbortSignal.timeout(options?.timeoutMs ?? 25000),
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
   } catch (err) {

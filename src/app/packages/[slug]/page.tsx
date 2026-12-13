@@ -8,6 +8,13 @@ import { packageStartsOn, readPackagePages } from "@/lib/package-pages-server";
 import { pageMetadata } from "@/lib/page-seo";
 import s from "@/components/campaign/campaign.module.css";
 export const revalidate = 3600;
+export async function generateStaticParams() {
+  try {
+    return (await readPackagePages()).map(page => ({ slug: page.slug }));
+  } catch {
+    return [];
+  }
+}
 
 // A "Pricing & Packages" menu page (lib/package-pages.ts): the published packages that list it.
 // A deleted page is a 404.

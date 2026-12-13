@@ -8,7 +8,7 @@ import { FEATURES } from "@/lib/features";
 import { services } from "@/lib/site-data";
 import { PLANS_PAGE_PATH, PLANS_PAGE_TITLE } from "@/lib/public-plans";
 import { packageMenuLinks } from "@/lib/package-pages-server";
-import { settingsRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
 import { socialLinks } from "@/lib/social-links";
 import { SocialIcon } from "@/components/social-icons";
 import { whatsAppChatUrl, whatsAppPageMessage } from "@/lib/whatsapp-link";
@@ -21,7 +21,7 @@ function serviceLabel(eyebrow: string) {
 /** Social icons from Admin → Page SEO → Business details, plus WhatsApp. Empty list = no row. */
 async function SocialRow() {
   let profiles: string[] = [];
-  try { profiles = (await settingsRepo.get()).organization?.sameAs ?? []; }
+  try { profiles = (await getCachedSettings()).organization?.sameAs ?? []; }
   catch { /* the icons are optional; the rest of the footer still shows */ }
   const links = socialLinks(profiles, BUSINESS_LOCATION.whatsapp);
   if (!links.length) return null;

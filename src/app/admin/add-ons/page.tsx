@@ -1,7 +1,7 @@
 import Link from "@/components/link";
 import { AdminHeader } from "@/components/admin-layout";
 import { requireStaffPage } from "@/lib/auth";
-import { readSalesCatalogue, requireSalesAdmin } from "@/lib/sales-catalogue-server";
+import { readSalesCatalogue } from "@/lib/sales-catalogue-server";
 import type { SalesCatalogue } from "@/lib/sales-packages";
 import { AddOnsManager } from "./add-ons-manager";
 
@@ -12,7 +12,6 @@ export default async function AdminAddOns() {
   let initial: SalesCatalogue | undefined;
   let failure = "";
   try {
-    await requireSalesAdmin();
     initial = await readSalesCatalogue(true);
   } catch (error) {
     failure = error instanceof Error ? error.message : "Could not connect to the portal.";

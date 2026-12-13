@@ -3,7 +3,7 @@ import Link from "@/components/link";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { SectionVisual } from "@/components/section-visual";
-import { settingsRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
 import { resolveAbout, memberSlot, projectSlot } from "@/lib/page-content";
 import { ContentHeading } from "@/components/content-heading";
 import { pageMetadata } from "@/lib/page-seo";
@@ -14,7 +14,7 @@ export const revalidate = 3600;
 export function generateMetadata() { return pageMetadata("about"); }
 
 export default async function About() {
-  const settings = await settingsRepo.get();
+  const settings = await getCachedSettings();
   const content = resolveAbout(settings);
   const visuals = await loadPageVisuals("about", settings);
   return <><SiteHeader /><main className={s.page}>

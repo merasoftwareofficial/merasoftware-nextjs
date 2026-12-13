@@ -1,5 +1,5 @@
 /* eslint @next/next/no-img-element: off -- Cloudinary and transparent artwork use their original URLs. */
-import { cloudinaryVideoPoster } from "@/lib/cloudinary-url";
+import { cloudinaryImageUrl, cloudinaryVideoPoster } from "@/lib/cloudinary-url";
 import type { VisualSlotData } from "@/lib/section-visuals";
 import { mediaGeometry, resolveCrop } from "@/lib/visual-layout";
 import "@/app/visual-layout.css";
@@ -74,7 +74,7 @@ export function SectionVisual({ data, className = "", label, previewDevice, chil
     {showPattern ? <Pattern variant={config.pattern} intensity={config.intensity} /> : null}
     {showMedia && asset ? asset.kind === "video"
       ? <video className={`section-visual-media${mediaStyle ? " is-cropped" : ""}`} src={asset.url} poster={cloudinaryVideoPoster(asset.url, 900)} muted autoPlay loop playsInline preload="metadata" aria-label={config.alt || label} style={mediaStyle ?? { objectFit: sourceFrame ? "contain" : config.fit, objectPosition: position, ...(sourceFrame ? { aspectRatio: `${asset.width} / ${asset.height}` } : {}) }} />
-      : <img className={`section-visual-media${mediaStyle ? " is-cropped" : ""}`} src={asset.url} alt={config.alt} loading="lazy" draggable={false} style={mediaStyle ?? { objectFit: config.fit, objectPosition: position }} /> : null}
+      : <img className={`section-visual-media${mediaStyle ? " is-cropped" : ""}`} src={cloudinaryImageUrl(asset.url, 1400)} alt={config.alt} loading="lazy" draggable={false} style={mediaStyle ?? { objectFit: config.fit, objectPosition: position }} /> : null}
     {children}
     {config.previewLink?.href && !previewDevice ? <a className="visual-media-link" href={config.previewLink.href} target="_blank" rel="noopener noreferrer" aria-label={config.previewLink.caption || config.alt || label} /> : null}
     {card?.placement === "overlay" ? callout : null}

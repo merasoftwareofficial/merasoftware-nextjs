@@ -8,7 +8,7 @@ const FALLBACK: PhoneCountry[] = [{ code: "+91", label: "India", digits: 10 }];
 
 export async function phoneCountries(): Promise<PhoneCountry[]> {
   try {
-    const rows = await portalApiRequest<PhoneCountry[]>("Phone countries", "/api/phone-countries");
+    const rows = await portalApiRequest<PhoneCountry[]>("Phone countries", "/api/phone-countries", "GET", {}, undefined, { revalidate: 86400, timeoutMs: 5000 });
     return rows?.length ? rows : FALLBACK;
   } catch {
     return FALLBACK;

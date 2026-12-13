@@ -30,10 +30,13 @@ function when(value?: string) {
  * a short question, so the title and who asked it are what matter.
  */
 export default async function Discussions() {
-  const visuals = await loadPageVisuals("discussions");
-  const viewer = await getSessionUser();
+  const [visuals, viewer, rawPosts] = await Promise.all([
+    loadPageVisuals("discussions"),
+    getSessionUser(),
+    blogRepo.listCards({ type: "discussion", status: "published" }),
+  ]);
 
-  const posts = (await blogRepo.listCards({ type: "discussion", status: "published" })).filter(
+  const posts = rawPosts.filter(
     post => post.visibility !== "unlisted" && isReadable(post, viewer),
   );
 

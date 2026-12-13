@@ -12,9 +12,8 @@ const SLOTS = ["hero", "work-northstar", "work-oasis"];
 export default async function Homepage({ searchParams }: { searchParams: Promise<{ image?: string }> }) {
   await requireStaffPage("/admin/homepage", "editor");
   // "Fix →" on /admin/seo opens one image slot's alt text.
-  const { image } = await searchParams;
+  const [{ image }, settings, assets, links] = await Promise.all([searchParams, settingsRepo.get(), mediaRepo.list(), linkGroups()]);
   const focusSlot = SLOTS.find(slot => slot === image);
-  const [settings, assets, links] = await Promise.all([settingsRepo.get(), mediaRepo.list(), linkGroups()]);
 
   return (
     <main className="admin-main">

@@ -6,7 +6,9 @@ import Link from "@/components/link";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { DEFAULT_HOMEPAGE_CONTENT, resolveHomepageContent } from "@/lib/homepage-content";
-import { blogRepo, settingsRepo } from "@/lib/repo";
+import { blogRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
+import { cloudinaryImageUrl } from "@/lib/cloudinary-url";
 import { FEATURES } from "@/lib/features";
 import { portfolioRepo } from "@/lib/portfolio/repo";
 import { publicPortfolio } from "@/lib/portfolio/types";
@@ -34,7 +36,7 @@ export function generateMetadata() {
 export default async function Home() {
   const [posts, settings, portfolio, packagesLink, offersData, countries] = await Promise.all([
     blogRepo.listCards({ type: "official", status: "published", visibility: "public", limit: 3 }),
-    settingsRepo.get(),
+    getCachedSettings(),
     portfolioRepo.list(true),
     packagesHref(),
     readOffersPage(),
@@ -125,7 +127,7 @@ export default async function Home() {
           </div>
           <h2 className="section-heading">{content.insights.headingBefore} <em>{content.insights.headingEmphasis}</em>{content.insights.headingAfter}</h2>
           <div className="post-grid">{posts.map(post => <Link className="post-card" key={post._id} href={`/blog/${post.slug}`}>
-            {post.featuredImage?.url ? <img className="post-art post-art-image home-post-image" src={post.featuredImage.url} alt={post.featuredImage.alt} loading="lazy" /> : <div className="post-art">{(post.category ?? "INSIGHTS").toUpperCase()}<br /><br />{content.insights.fallbackLineOne}<br />{content.insights.fallbackLineTwo}</div>}
+            {post.featuredImage?.url ? <img className="post-art post-art-image home-post-image" src={cloudinaryImageUrl(post.featuredImage.url, 800)} alt={post.featuredImage.alt} loading="lazy" /> : <div className="post-art">{(post.category ?? "INSIGHTS").toUpperCase()}<br /><br />{content.insights.fallbackLineOne}<br />{content.insights.fallbackLineTwo}</div>}
             <div className="post-copy"><span>{post.category ?? "Insights"}</span><h3>{post.title}</h3><div className="post-meta"><span>{post.publishedAt ? formatIndiaDate(post.publishedAt, { day: "numeric", month: "long", year: "numeric" }) : ""}</span><span>{post.authorName}</span></div></div>
           </Link>)}</div>
         </div>

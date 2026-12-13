@@ -9,6 +9,7 @@ import { isReadable } from "@/lib/blog-rules";
 import { robotsFor } from "@/lib/indexability";
 import { memberIndexable } from "@/lib/indexable-posts";
 import { blogRepo, userRepo } from "@/lib/repo";
+import { cloudinaryImageUrl } from "@/lib/cloudinary-url";
 import { breadcrumbLd, jsonLd, personLd } from "@/lib/structured-data";
 
 export const dynamic = "force-dynamic";
@@ -42,8 +43,7 @@ function when(value?: string) {
  */
 export default async function MemberProfile({ params }: Params) {
   const { username } = await params;
-  const viewer = await getSessionUser();
-  const member = await userRepo.findByUsername(username);
+  const [viewer, member] = await Promise.all([getSessionUser(), userRepo.findByUsername(username)]);
 
   if (!member || member.banned) notFound();
 
@@ -97,7 +97,7 @@ export default async function MemberProfile({ params }: Params) {
                 <Link className="post-card" href={`/blog/${post.slug}`} key={post._id}>
                   {post.featuredImage?.url ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img className="post-art post-art-image" src={post.featuredImage.url} alt={post.featuredImage.alt} />
+                    <img className="post-art post-art-image" src={cloudinaryImageUrl(post.featuredImage.url, 800)} alt={post.featuredImage.alt} loading="lazy" />
                   ) : (
                     <div className="post-art">
                       {(post.category ?? "MERA SOFTWARE").toUpperCase()}

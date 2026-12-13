@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { settingsRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
 import { DEFAULT_OFFER_LISTING, resolvedOffers } from "@/lib/offers";
 import { readSalesCatalogue } from "@/lib/sales-catalogue-server";
 import { offerCards } from "@/lib/offers-page";
@@ -11,7 +11,7 @@ import { offerCards } from "@/lib/offers-page";
  * Offers listing settings (admin Offers tab).
  */
 export const readOffersPage = cache(async () => {
-  const settings = await settingsRepo.get();
+  const settings = await getCachedSettings();
   const listing = settings.offerListing ?? DEFAULT_OFFER_LISTING;
   let catalogue;
   try { catalogue = await readSalesCatalogue(); } catch { return { listing, catalogue: null, cards: [] }; }

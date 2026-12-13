@@ -10,6 +10,7 @@ import { movedCategory } from "@/lib/category-rules";
 import { robotsFor } from "@/lib/indexability";
 import { topicIndexable } from "@/lib/indexable-posts";
 import { blogRepo, categoryRepo } from "@/lib/repo";
+import { cloudinaryImageUrl } from "@/lib/cloudinary-url";
 import { topicLabel as label, topicMatches, topicPath } from "@/lib/topic-slug";
 
 export const dynamic = "force-dynamic";
@@ -32,9 +33,9 @@ export async function generateMetadata({ params }: Params) {
  */
 export default async function Topic({ params }: Params) {
   const { slug } = await params;
-  const viewer = await getSessionUser();
+  const [viewer, allPublished] = await Promise.all([getSessionUser(), blogRepo.listCards({ status: "published" })]);
 
-  const onTopic = (await blogRepo.listCards({ status: "published" })).filter(
+  const onTopic = allPublished.filter(
     post =>
       post.visibility !== "unlisted" &&
       ((post.category && topicMatches(post.category, slug)) || post.tags.some(tag => topicMatches(tag, slug))),
@@ -78,7 +79,7 @@ export default async function Topic({ params }: Params) {
                 <Link className="post-card" href={`/blog/${post.slug}`} key={post._id}>
                   {post.featuredImage?.url ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img className="post-art post-art-image" src={post.featuredImage.url} alt={post.featuredImage.alt} />
+                    <img className="post-art post-art-image" src={cloudinaryImageUrl(post.featuredImage.url, 800)} alt={post.featuredImage.alt} loading="lazy" />
                   ) : (
                     <div className="post-art">
                       {label(slug).toUpperCase()}
