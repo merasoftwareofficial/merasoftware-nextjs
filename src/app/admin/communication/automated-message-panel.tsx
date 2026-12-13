@@ -1034,6 +1034,8 @@ const SAMPLE_PREVIEW_VALUES: Record<string, string> = {
   graceDays: "7",
   graceEndDate: "22 Dec 2026",
   progress: "60%",
+  nodeTitle: "Homepage & Navigation Ready",
+  developerComment: "Desktop and mobile hero section is ready for your review.",
   remainingLimit: "2",
   workStatus: "60% (2 updates left)",
   rejectionReason: "UTR number did not match bank statement",
@@ -1053,7 +1055,15 @@ const SAMPLE_PREVIEW_VALUES: Record<string, string> = {
 };
 
 function fillSampleVariables(raw: string): string {
-  return String(raw || "").replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key: string) => (
+  const withConditionals = String(raw || "").replace(
+    /(^|\r?\n)?\{\{#if\s+(\w+)\s*\}\}\r?\n?([\s\S]*?)\r?\n?\{\{\/if\}\}(\r?\n)?/g,
+    (_, leadNl = "", key: string, body: string, trailNl = "") => {
+      const hasVal = Object.prototype.hasOwnProperty.call(SAMPLE_PREVIEW_VALUES, key) && String(SAMPLE_PREVIEW_VALUES[key] || "").trim().length > 0;
+      if (!hasVal) return leadNl && trailNl ? leadNl : "";
+      return `${leadNl}${body.replace(/^\r?\n+|\r?\n+$/g, "")}${trailNl}`;
+    },
+  );
+  return withConditionals.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key: string) => (
     Object.prototype.hasOwnProperty.call(SAMPLE_PREVIEW_VALUES, key) ? SAMPLE_PREVIEW_VALUES[key] : match
   ));
 }
@@ -2013,6 +2023,12 @@ function MessageEditor({
   }
 
   function insertPlaceholder(token: string) {
+    if (token === "{{developerComment}}") {
+      const block = "{{#if developerComment}}\n*Message from Developer:*\n{{developerComment}}\n{{/if}}";
+      const sep = step.text && !step.text.endsWith("\n") ? "\n\n" : "";
+      onChange({ text: `${step.text}${sep}${block}` });
+      return;
+    }
     if (editorRef.current) {
       editorRef.current.insertText(token);
       return;
