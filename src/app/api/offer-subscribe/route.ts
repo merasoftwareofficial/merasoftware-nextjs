@@ -12,7 +12,12 @@ export const dynamic = "force-dynamic";
 const accountSubscribeSchema = z.object({ mode: z.literal("account") }).strict();
 
 const offerSubscribeSchema = z.object({
-  name: z.string().trim().max(100).optional().default(""),
+  name: z
+    .string()
+    .trim()
+    .min(2, "Please enter your name (at least 2 characters).")
+    .max(100, "Name is too long.")
+    .refine(v => /\p{L}.*\p{L}/u.test(v) && !/\d/.test(v), "Please enter a valid name."),
   email: z.union([z.literal(""), z.string().trim().email("Please enter a valid email address.").max(160)]).optional().default(""),
   countryCode: z.string().trim().min(1).max(10).default("+91"),
   phone: z.string().trim().min(5, "Please enter a valid WhatsApp number.").max(20),

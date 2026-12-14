@@ -74,20 +74,26 @@ function markupToBroadcastDoc(raw: string, offer?: OfferPreviewItem): JSONConten
   const blocks = text.split(/\n{2,}/);
   const content: JSONContent[] = [];
 
-  const parseInline = (line: string): JSONContent[] => {
-    const parts = line.split(/(\{\{\s*name\s*\}\}|https?:\/\/[^\s]+|\*[^*\n]+\*|_[^_\n]+_)/g).filter(Boolean);
+  const parseInline = (line: string, activeMarks: { type: "bold" | "italic" }[] = []): JSONContent[] => {
+    const parts = line.split(/(https?:\/\/[^\s]+|\{\{\s*name\s*\}\}|\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_)/g).filter(Boolean);
     const nodes: JSONContent[] = [];
+    const withMark = (markType: "bold" | "italic") =>
+      activeMarks.some(m => m.type === markType) ? activeMarks : [...activeMarks, { type: markType }];
+    const marksObj = activeMarks.length ? { marks: activeMarks } : {};
+
     for (const part of parts) {
-      if (/^\{\{\s*name\s*\}\}$/.test(part)) {
-        nodes.push({ type: "emailVariable", attrs: { key: "name" } });
-      } else if (/^https?:\/\//.test(part)) {
-        nodes.push({ type: "text", text: part });
+      if (/^https?:\/\//.test(part)) {
+        nodes.push({ type: "text", text: part, ...marksObj });
+      } else if (/^\{\{\s*name\s*\}\}$/.test(part)) {
+        nodes.push({ type: "emailVariable", attrs: { key: "name" }, ...marksObj });
+      } else if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+        nodes.push(...parseInline(part.slice(2, -2), withMark("bold")));
       } else if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
-        nodes.push({ type: "text", text: part.slice(1, -1), marks: [{ type: "bold" }] });
+        nodes.push(...parseInline(part.slice(1, -1), withMark("bold")));
       } else if (part.startsWith("_") && part.endsWith("_") && part.length > 2) {
-        nodes.push({ type: "text", text: part.slice(1, -1), marks: [{ type: "italic" }] });
+        nodes.push(...parseInline(part.slice(1, -1), withMark("italic")));
       } else {
-        nodes.push({ type: "text", text: part });
+        nodes.push({ type: "text", text: part, ...marksObj });
       }
     }
     return nodes.length ? nodes : [{ type: "text", text: "" }];
@@ -121,11 +127,18 @@ function broadcastDocToMarkup(node?: JSONContent | null): string {
     items
       .map(item => {
         if (item.type === "hardBreak") return "\n";
-        if (item.type === "emailVariable") return `{{${item.attrs?.key || "name"}}}`;
+        if (item.type === "emailVariable") {
+          let t = `{{${item.attrs?.key || "name"}}}`;
+          for (const mark of item.marks || []) {
+            if (mark.type === "bold") t = `**${t}**`;
+            if (mark.type === "italic") t = `_${t}_`;
+          }
+          return t;
+        }
         if (item.type === "text") {
           let t = item.text || "";
           for (const mark of item.marks || []) {
-            if (mark.type === "bold" && t.trim()) t = `*${t}*`;
+            if (mark.type === "bold" && t.trim()) t = `**${t}**`;
             if (mark.type === "italic" && t.trim()) t = `_${t}_`;
             if (mark.type === "link" && mark.attrs?.href && mark.attrs.href !== t) t += ` (${mark.attrs.href})`;
           }
@@ -455,6 +468,7 @@ export function OfferCampaignsPanel({
   const canSend =
     !busy &&
     !captionTooLong &&
+    !usesOfferTokenWithoutOffer &&
     Boolean(catalog?.jobsEnabled) &&
     catalog?.channel === channel &&
     groups.length > 0 &&
@@ -1914,20 +1928,30 @@ export function OfferCampaignsPanel({
                         </td>
                         <td><span className={runStateBadge(run.state)}>{run.state}</span></td>
                         <td style={{ textAlign: "right" }} onClick={e => e.stopPropagation()}>
-                          {run.state === "scheduled" ? (
+                          {["scheduled", "preparing", "ready"].includes(run.state) ? (
                             <button
                               type="button"
                               className={s.btnSecondary}
                               disabled={busy}
-                              onClick={() =>
+                              onClick={async () => {
+                                const isActive = run.state !== "scheduled";
+                                const ok = await confirm({
+                                  title: isActive ? "Stop active campaign?" : "Cancel scheduled campaign?",
+                                  message: isActive
+                                    ? <>Stop <strong>&ldquo;{run.title}&rdquo;</strong> and cancel all remaining unsent messages?</>
+                                    : <>Cancel scheduled campaign <strong>&ldquo;{run.title}&rdquo;</strong>?</>,
+                                  confirmLabel: isActive ? "Stop campaign" : "Cancel campaign",
+                                });
+                                if (!ok) return;
                                 void runAction(async () => {
                                   const res = await broadcastApi<{ message: string }>(`history/${run.id}/cancel`, "POST", {});
                                   setNotice(res.message);
                                   await loadSaved();
-                                })
-                              }
+                                  if (selectedRunId === run.id) void loadRecipients(run.id, 1);
+                                });
+                              }}
                             >
-                              Cancel
+                              {run.state === "scheduled" ? "Cancel" : "Stop"}
                             </button>
                           ) : run.channel !== "whatsapp" && (run.counts?.failed || 0) > 0 ? (
                             <button

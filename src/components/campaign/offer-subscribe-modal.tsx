@@ -57,7 +57,7 @@ export function useOfferSubscribe() {
 
 /**
  * Fast WhatsApp-First Offer Subscribe Popup.
- * Country + WhatsApp Number (mandatory) + Email (optional).
+ * Full Name + Country + WhatsApp Number (mandatory) + Email (optional).
  */
 export function OfferSubscribeModal({
   open,
@@ -72,6 +72,7 @@ export function OfferSubscribeModal({
 }) {
   const countryList = countries.length ? countries : DEFAULT_COUNTRIES;
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [name, setName] = useState("");
   const [countryCode, setCountryCode] = useState("+91");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -104,7 +105,7 @@ export function OfferSubscribeModal({
       const response = await fetch("/api/offer-subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ countryCode, phone, email }),
+        body: JSON.stringify({ name, countryCode, phone, email }),
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) {
@@ -112,6 +113,7 @@ export function OfferSubscribeModal({
         return;
       }
       setSubmitted(true);
+      setName("");
       setPhone("");
       setEmail("");
     } catch {
@@ -162,6 +164,19 @@ export function OfferSubscribeModal({
           </div>
         ) : (
           <form className="offer-sub-form" onSubmit={handleSubmit}>
+            <label className="offer-sub-field">
+              <span>Full Name *</span>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={100}
+                placeholder="Your full name"
+                value={name}
+                disabled={busy}
+                onChange={e => setName(e.target.value)}
+              />
+            </label>
             <label className="offer-sub-field">
               <span>Country *</span>
               <select
