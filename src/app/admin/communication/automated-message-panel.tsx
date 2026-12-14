@@ -79,6 +79,7 @@ type InstantBlockState = {
   audience: InstantAudience;
   client: SingleMsg;
   admin: SingleMsg;
+  systemActions?: SystemActionItem[];
   conditionPolicy?: "package_default" | "force_trail";
   condition?: string;
   conditionValue?: number;
@@ -460,6 +461,7 @@ function normalizeInstant(raw: Partial<InstantBlockState> | null | undefined): I
     conditionPolicy: raw?.conditionPolicy === "force_trail" ? "force_trail" : "package_default",
     client: normalizeMsg(raw?.client),
     admin: normalizeMsg(raw?.admin),
+    systemActions: normalizeSystemActions(raw?.systemActions).filter(a => a.key !== "stage.continue"),
     condition: conditions[0] || "any",
     conditionValue: conditionValues[conditions[0]] ?? condVal,
     conditions,
@@ -764,7 +766,8 @@ function cleanInstantForSave(
   const condition = conditions[0] || "any";
   const conditionValues = normalizeConditionValues(inst.conditionValues, inst.condition || "any", inst.conditionValue ?? 50);
   const conditionValue = conditionValues[condition] ?? inst.conditionValue ?? 50;
-  const base: InstantBlockState = { ...inst, conditions, condition, conditionValues, conditionValue };
+  const systemActions = normalizeSystemActions(inst.systemActions).filter(a => a.key !== "stage.continue");
+  const base: InstantBlockState = { ...inst, systemActions, conditions, condition, conditionValues, conditionValue };
 
   if (base.audience === "off") return base;
   const hasClient = hasMsgContent(base.client);
@@ -1512,8 +1515,8 @@ function prepareTrailForSave(form: TrailForm, byKey: Map<string, WorkItem>, cata
       stReminders.push(res.reminder);
     }
     const cleanStartActions = normalizeSystemActions(st.onStartActions);
-    if (stInstant.audience === "off" && stReminders.length === 0 && cleanStartActions.length === 0) {
-      return { trail: form, error: `Stage ${stageNum} (${isTimeoutStage ? "After timeout" : triggersLabel(effStageTriggers, byKey)}) is empty — write a Template, add a Reminder, select a Start Action, or remove Stage ${stageNum}.` };
+    if (stInstant.audience === "off" && (stInstant.systemActions || []).length === 0 && stReminders.length === 0 && cleanStartActions.length === 0) {
+      return { trail: form, error: `Stage ${stageNum} (${isTimeoutStage ? "After timeout" : triggersLabel(effStageTriggers, byKey)}) is empty — write a Template, add a Reminder, select a System Action, or remove Stage ${stageNum}.` };
     }
     cleanStages.push({
       id: st.id,
@@ -1528,8 +1531,8 @@ function prepareTrailForSave(form: TrailForm, byKey: Map<string, WorkItem>, cata
     });
   }
 
-  if (cleanInstant.audience === "off" && cleanReminders.length === 0 && cleanStages.length === 0) {
-    return { trail: form, error: "Write a Template (Auto Message) or add at least one Reminder before saving." };
+  if (cleanInstant.audience === "off" && (cleanInstant.systemActions || []).length === 0 && cleanReminders.length === 0 && cleanStages.length === 0) {
+    return { trail: form, error: "Write a Template (Auto Message), select a System Action, or add at least one Reminder before saving." };
   }
 
   const mergedMigratedLegacy = mergeLegacyMeta([
@@ -1615,6 +1618,7 @@ function buildTrailCardSummary(form: TrailForm, byKey: Map<string, WorkItem>): {
   let hasAutoAction = false;
 
   const inspectInstant = (inst: InstantBlockState) => {
+    if ((inst.systemActions || []).length > 0) hasAutoAction = true;
     if (inst.audience === "off") return;
     instantAuds.push(inst.audience);
     if (inst.audience === "client" || inst.audience === "both") collectChannelsFromMsg(inst.client, channels);
@@ -3156,6 +3160,7 @@ function InstantAutoMsgBlock({
   actorTriggers,
   byKey,
   catalogConditions = [],
+  catalogActions = [],
   accordion,
   adminActionControl,
   userActionControl,
@@ -3175,6 +3180,7 @@ function InstantAutoMsgBlock({
   actorTriggers?: string[];
   byKey?: Map<string, WorkItem>;
   catalogConditions?: ConditionCatalogItem[];
+  catalogActions?: SystemActionCatalogItem[];
   accordion?: AccordionCtrl;
   adminActionControl?: "auto" | "review" | "off";
   userActionControl?: "auto" | "review" | "off";
@@ -3331,6 +3337,32 @@ function InstantAutoMsgBlock({
           />
         </div>
       )}
+
+      {(() => {
+        const availActions = getApplicableSystemActions(
+          stageTriggers.map(k => byKey?.get(k)),
+          catalogActions,
+          "stage_start",
+        );
+        if (availActions.length === 0) return null;
+        return (
+          <div className={s.stageStartBox} data-outline-section={`${stagePrefix}-tpl-actions`}>
+            <div className={s.stageStartHead}>
+              <strong>
+                System Action (Optional)
+                <InfoTip text="Runs automatically when this trigger fires (no Follow-up Reminder needed). Uses the same System Actions engine and respects this Template's conditions." />
+              </strong>
+              <span className={s.stackHint}>Runs automatically on trigger (e.g. Add Client / Lead to Offer Subscription)</span>
+            </div>
+            <SystemActionsEditor
+              actions={state.systemActions || []}
+              availableActions={availActions}
+              emptyLabel="Select One"
+              onChange={systemActions => onChange({ ...state, systemActions })}
+            />
+          </div>
+        );
+      })()}
 
       <RulesDialogShell
         open={rulesOpen}
@@ -4891,6 +4923,7 @@ function TrailStageBlock({
           : stageTriggers}
         byKey={byKey}
         catalogConditions={catalogConditions}
+        catalogActions={catalogActions}
         accordion={accordion}
         adminActionControl={adminActionControl}
         userActionControl={userActionControl}
@@ -6092,6 +6125,7 @@ function FormDialog({
                 : focusStageTriggers}
               byKey={byKey}
               catalogConditions={catalogConditions}
+              catalogActions={catalogActions}
               accordion={accordion}
               adminActionControl={focusStageIdx === 0 ? (form.adminActionControl || (form.control === "review" ? "review" : "auto")) : undefined}
               userActionControl={focusStageIdx === 0 ? (form.userActionControl || (form.control === "review" ? "review" : "auto")) : undefined}
