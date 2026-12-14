@@ -22,8 +22,10 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
   const offers = resolvedOffers(settings.offers);
   if (query.new === "1") redirect("/admin/packages");
   const targetOffer = query.offer ? offers.find(offer => offer.slug === query.offer) : undefined;
-  if (targetOffer?.packageId) redirect(`/admin/packages?package=${encodeURIComponent(targetOffer.packageId)}`);
-  if (targetOffer?.targets?.includes("service_plans") && targetOffer.planIds?.length) redirect(`/admin/plans?plan=${encodeURIComponent(targetOffer.planIds[0])}`);
+  const linkedPkg = targetOffer && !targetOffer.packageId ? catalogue?.packages.find(pkg => pkg.offerSlug === targetOffer.slug) : undefined;
+  const targetPackageId = targetOffer?.packageId || linkedPkg?.id;
+  if (targetOffer && targetPackageId) redirect(`/admin/packages?package=${encodeURIComponent(targetPackageId)}&offer=${encodeURIComponent(targetOffer.slug)}`);
+  if (targetOffer?.targets?.includes("service_plans") && targetOffer.planIds?.length) redirect(`/admin/plans?plan=${encodeURIComponent(targetOffer.planIds[0])}&offer=${encodeURIComponent(targetOffer.slug)}`);
   return <main className="admin-main">
     <AdminHeader eyebrow="OFFERS" title="Offer overview" description="All offers are created and edited directly inside their Package or Service Plan. Use this page for a quick overview and global settings." action={<Link className="admin-button" href="/offers" target="_blank" rel="noreferrer">View public offers ↗</Link>} />
     <nav className={s.tabs} aria-label="Offer management sections">{OFFER_SECTIONS.map(item => <Link key={item.id} href={`/admin/offers?section=${item.id}`} aria-current={section === item.id ? "page" : undefined}>{item.label}</Link>)}</nav>

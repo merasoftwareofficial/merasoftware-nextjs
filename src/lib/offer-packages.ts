@@ -30,11 +30,12 @@ export function syncOfferWithPackage(offer: Offer, item: PackageSource): Offer {
   };
   delete synced.benefitValue;
   delete synced.planIds;
+  delete synced.paymentPolicy;
   return synced;
 }
 
 // Every field syncOfferWithPackage writes; nothing else of the offer comes from the package.
-const SYNCED_FIELDS = ["packageId", "mainPrice", "discountPrice", "inclusions", "terms", "termsMode", "applicableCategories", "pricingRule", "targets", "benefitValue", "planIds"] as const;
+const SYNCED_FIELDS = ["packageId", "mainPrice", "discountPrice", "inclusions", "terms", "termsMode", "applicableCategories", "pricingRule", "targets", "benefitValue", "planIds", "paymentPolicy"] as const;
 
 /** True when the offer's synced copy no longer matches its package. */
 export function offerOutOfSync(offer: Offer, item: PackageSource) {

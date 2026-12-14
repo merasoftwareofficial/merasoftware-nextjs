@@ -1,11 +1,13 @@
 "use client";
 
 import { useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { InfoTip } from "@/components/info-tip";
 import type { ScopeEntry } from "@/lib/package-pricing";
 import s from "./packages-manager.module.css";
 
 type Props = {
   title: string;
+  titleInfo?: string;
   entries: ScopeEntry[];
   emptyText: string;
   addPlaceholder: string;
@@ -30,6 +32,7 @@ type Props = {
  */
 export function StructuredScopeList({
   title,
+  titleInfo,
   entries,
   emptyText,
   addPlaceholder,
@@ -99,7 +102,7 @@ export function StructuredScopeList({
   return (
     <div className={`admin-field ${invalid ?? ""}`}>
       <div className={s.scopeHeader}>
-        <span>{title}</span>
+        <span>{title}{titleInfo && <InfoTip text={titleInfo} />}</span>
         {headerControl}
       </div>
 

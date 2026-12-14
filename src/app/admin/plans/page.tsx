@@ -8,7 +8,7 @@ import { settingsRepo } from "@/lib/repo";
 import { DEFAULT_UNIVERSAL_TERMS, resolvedOffers } from "@/lib/offers";
 import { PlansManager } from "./plans-manager";
 export const metadata = { title: "Plans — Admin" };
-export default async function AdminPlans({ searchParams }: { searchParams: Promise<{ plan?: string }> }) {
+export default async function AdminPlans({ searchParams }: { searchParams: Promise<{ plan?: string; offer?: string }> }) {
   await requireStaffPage("/admin/plans", "admin");
   const [catalogueResult, settings, query] = await Promise.all([
     (async () => {
@@ -24,5 +24,5 @@ export default async function AdminPlans({ searchParams }: { searchParams: Promi
   const initial = catalogueResult.data;
   if (!initial) return <main className="admin-main"><AdminHeader eyebrow="PLANS" title="Plans unavailable" description={catalogueResult.failure} /><Link className="admin-action" href="/admin/plans">Try again →</Link></main>;
   return <main className="admin-main"><AdminHeader eyebrow="PLANS" title="Manage plans" description="Repeat or ongoing work your clients buy in the portal: what each plan includes, how it is priced and which category it belongs to. Prices are always worked out by the portal." />
-    <PlansManager initial={initial} initialOffers={resolvedOffers(settings.offers)} initialUniversalTerms={settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS} openPlanId={query.plan} /></main>;
+    <PlansManager key={`${query.plan || "list"}:${query.offer || ""}`} initial={initial} initialOffers={resolvedOffers(settings.offers)} initialUniversalTerms={settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS} openPlanId={query.plan} openOfferSlug={query.offer} /></main>;
 }

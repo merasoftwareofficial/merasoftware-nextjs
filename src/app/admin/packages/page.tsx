@@ -10,8 +10,8 @@ import { settingsRepo } from "@/lib/repo";
 import { resolvedOffers, DEFAULT_UNIVERSAL_TERMS } from "@/lib/offers";
 export const metadata = { title: "Packages — Admin" };
 // The one package form (src/docs/package-offers.md): packages, their page design and their offers.
-// ?package=<id> opens that package (links from Offers and from an offer's old edit link).
-export default async function AdminPackages({ searchParams }: { searchParams: Promise<{ package?: string }> }) {
+// ?package=<id> opens that package (links from Offers and from an offer's old edit link); &offer=<slug> opens and scrolls to that offer.
+export default async function AdminPackages({ searchParams }: { searchParams: Promise<{ package?: string; offer?: string }> }) {
   await requireStaffPage("/admin/packages", "admin");
   const [catalogueResult, pages, settings, query] = await Promise.all([
     readSalesCatalogue(true).then(
@@ -25,5 +25,5 @@ export default async function AdminPackages({ searchParams }: { searchParams: Pr
   const initial = catalogueResult.data;
   if (!initial) return <main className="admin-main"><AdminHeader eyebrow="PACKAGES" title="Packages unavailable" description={catalogueResult.failure} /><Link className="admin-action" href="/admin/packages">Try again →</Link></main>;
   return <main className="admin-main"><AdminHeader eyebrow="PACKAGES & OFFERS" title="Manage packages and offers" description="Each package has its own page. Add an offer to a package to show 3 prices and a countdown; without one the page shows 2 prices." action={pages[0] ? <Link className="admin-button" href={packagePagePath(pages[0].slug)} target="_blank" rel="noreferrer">Open customer page ↗</Link> : undefined} />
-    <PackagesManager key={query.package || "list"} initial={initial} initialPages={pages} initialOffers={resolvedOffers(settings.offers)} universalTerms={settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS} openPackageId={query.package} /></main>;
+    <PackagesManager key={`${query.package || "list"}:${query.offer || ""}`} initial={initial} initialPages={pages} initialOffers={resolvedOffers(settings.offers)} universalTerms={settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS} openPackageId={query.package} openOfferSlug={query.offer} /></main>;
 }

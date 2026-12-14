@@ -76,8 +76,8 @@ function planOfferFormFromOffer(offer: Offer, isUpload: boolean): PlanOfferForm 
   };
 }
 
-export function PlansManager({ initial, initialOffers = [], initialUniversalTerms = [], openPlanId }: {
-  initial: PlanCatalogue; initialOffers?: Offer[]; initialUniversalTerms?: string[]; openPlanId?: string;
+export function PlansManager({ initial, initialOffers = [], initialUniversalTerms = [], openPlanId, openOfferSlug }: {
+  initial: PlanCatalogue; initialOffers?: Offer[]; initialUniversalTerms?: string[]; openPlanId?: string; openOfferSlug?: string;
 }) {
   const [catalogue, setCatalogue] = useState(initial);
   const [offers, setOffers] = useState<Offer[]>(initialOffers);
@@ -129,6 +129,7 @@ export function PlansManager({ initial, initialOffers = [], initialUniversalTerm
 
   if (form) return <><PlanEditor form={form} setForm={setForm} catalogue={catalogue} dirty={dirty}
     offers={offers} setOffers={setOffers} universalTerms={universalTerms} onUniversalTermsSaved={setUniversalTerms}
+    openOfferSlug={openPlanId && form.planId === openPlanId ? openOfferSlug : undefined}
     onBack={() => open(null)}
     onSaved={async (saved) => { setBaseline(JSON.stringify(saved)); await reload(); }}
     onCategories={setCatalogue}
@@ -186,22 +187,34 @@ function CategoriesPanel({ catalogue, onChange }: { catalogue: PlanCatalogue; on
   </section>;
 }
 
-function PlanEditor({ form, setForm, catalogue, dirty, offers, setOffers, universalTerms, onUniversalTermsSaved, onBack, onSaved, onCategories, saveRef }: {
+function PlanEditor({ form, setForm, catalogue, dirty, offers, setOffers, universalTerms, onUniversalTermsSaved, openOfferSlug, onBack, onSaved, onCategories, saveRef }: {
   form: PlanForm; setForm: (next: PlanForm) => void; catalogue: PlanCatalogue; dirty: boolean;
   offers: Offer[]; setOffers: React.Dispatch<React.SetStateAction<Offer[]>>;
   universalTerms: string[]; onUniversalTermsSaved: (next: string[]) => void;
+  openOfferSlug?: string;
   onBack: () => void; onSaved: (saved: PlanForm) => Promise<void>; onCategories: (next: PlanCatalogue) => void;
   saveRef: React.MutableRefObject<() => Promise<boolean>>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [offerForm, setOfferForm] = useState<PlanOfferForm | null>(null);
+  const isUpload = form.capability === "upload_data";
+  const [offerForm, setOfferForm] = useState<PlanOfferForm | null>(() => {
+    if (!openOfferSlug || !form.planId) return null;
+    const target = offers.find(offer => offer.slug === openOfferSlug && offer.targets?.includes("service_plans") && offer.planIds?.includes(form.planId));
+    return target ? planOfferFormFromOffer(target, isUpload) : null;
+  });
   const [universalOpen, setUniversalOpen] = useState(false);
   const now = useServerTime();
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  const offerSectionRef = useRef<HTMLFieldSetElement | null>(null);
+  const scrolledForOffer = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openOfferSlug || !offerSectionRef.current || scrolledForOffer.current === openOfferSlug) return;
+    scrolledForOffer.current = openOfferSlug;
+    offerSectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [openOfferSlug]);
   const update = <K extends keyof PlanForm>(key: K, value: PlanForm[K]) => setForm({ ...form, [key]: value });
-  const isUpload = form.capability === "upload_data";
   const planOffers = form.planId ? offers.filter(offer => offer.targets?.includes("service_plans") && offer.planIds?.includes(form.planId)).sort((a, b) => Date.parse(b.endsAt) - Date.parse(a.endsAt)) : [];
   const runningOffer = now !== null ? planOffers.find(offer => offerRunning(offer, now)) : undefined;
 
@@ -403,7 +416,7 @@ function PlanEditor({ form, setForm, catalogue, dirty, offers, setOffers, univer
 
       <label className={s.radio}><input type="checkbox" checked={!form.isHidden} onChange={e => update("isHidden", !e.target.checked)} /> Show this plan to clients</label>
 
-      <fieldset className={s.box}><legend>Offer (optional)</legend>
+      <fieldset ref={offerSectionRef} className={s.box}><legend>Offer (optional)</legend>
         {!offerForm && <div className={s.row} style={{ justifyContent: "space-between", alignItems: "center" }}>
           <span className={s.muted}>{runningOffer ? `Running: "${runningOffer.title}" until ${formatIndiaDateTime(runningOffer.endsAt)}` : "Add a payment-timing offer for this service plan."}</span>
           <button type="button" className="admin-action" onClick={() => setOfferForm(blankPlanOffer(isUpload))}>+ Add offer</button>

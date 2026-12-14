@@ -182,11 +182,12 @@ export function OffersManager({
 
   const filtered = initialOffers.filter(offer => filter === "all" || offerState(offer, now) === filter);
   const editDestination = (offer: Offer) => {
-    if (offer.packageId) return `/admin/packages?package=${encodeURIComponent(offer.packageId)}`;
+    const offerParam = `offer=${encodeURIComponent(offer.slug)}`;
+    if (offer.packageId) return `/admin/packages?package=${encodeURIComponent(offer.packageId)}&${offerParam}`;
     const linkedPkg = packages.find(pkg => pkg.offerSlug === offer.slug);
-    if (linkedPkg) return `/admin/packages?package=${encodeURIComponent(linkedPkg.id)}`;
+    if (linkedPkg) return `/admin/packages?package=${encodeURIComponent(linkedPkg.id)}&${offerParam}`;
     if (offer.targets?.includes("service_plans") && offer.planIds?.length) {
-      return `/admin/plans?plan=${encodeURIComponent(offer.planIds[0])}`;
+      return `/admin/plans?plan=${encodeURIComponent(offer.planIds[0])}&${offerParam}`;
     }
     return "/admin/packages";
   };

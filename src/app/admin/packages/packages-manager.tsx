@@ -23,6 +23,7 @@ import { ProjectCategoryDialog } from "@/components/project-category-dialog";
 import { NumberInput } from "@/components/number-input";
 import type { ProjectCategory as SavedCategory } from "@/lib/service-plans";
 import { CapsuleSelect } from "@/components/capsule-select";
+import { InfoTip } from "@/components/info-tip";
 import { AdminModal, ConfirmDialog, DangerButton, DeleteIconButton, useConfirmDialog } from "@/components/admin-confirm-dialog";
 import { VisualTextEditor } from "@/components/visual-text-editor";
 import { mergeSupportingLineIntoDescription, visualHtmlToPlainText } from "@/lib/visual-text";
@@ -242,13 +243,70 @@ function check(item: Item, offer: OfferForm | null, now: number, extra: Errors =
       const value = hours(offer[key]);
       if (value !== undefined && !(Number.isInteger(value) && value >= 1 && value <= 720)) errors[key] = "Between 1 and 720 hours.";
     }
-    if (offer.status === "published" && item.status !== "published") errors.offerStatus = "Publish the package before publishing its offer.";
+    if (offer.status === "published" && item.status !== "published") errors.packageStatus = "Change to 'Show on the website' so the offer can go live.";
   }
   return { ...errors, ...extra };
 }
 
 // The list's filter and sort (lib/package-list.ts, owner decisions 12 Nov 2026): type and category chips only for what the open
 // tab has, and a sort that opens by "Recently modified" and then remembers the admin's last pick (lib/package-sort-memory.ts).
+type FormSectionId = "package" | "offer" | "display" | "design";
+const ERROR_FIELD_META: Record<string, { label: string; section: FormSectionId }> = {
+  name: { label: "Package name", section: "package" },
+  billing: { label: "Billing", section: "package" },
+  portalUploads: { label: "Portal uploads", section: "package" },
+  description: { label: "Description", section: "package" },
+  paymentOptions: { label: "Ways to pay", section: "package" },
+  advanceValue: { label: "Minimum advance", section: "package" },
+  balanceDueProgress: { label: "Due at progress (%)", section: "package" },
+  uploadAllowance: { label: "Uploads allowed before payment", section: "package" },
+  dueDays: { label: "Payment due days", section: "package" },
+  inactivityDeactivateDays: { label: "Auto-deactivate days", section: "package" },
+  inactivityCountdownDays: { label: "Deactivation countdown days", section: "package" },
+  monthlyUploads: { label: "Updates a month", section: "package" },
+  monthlyCycles: { label: "Billing cycles", section: "package" },
+  monthlyLength: { label: "Longest length", section: "package" },
+  paymentDueDays: { label: "Renewal grace days", section: "package" },
+  graceUploadLimit: { label: "Max uploads in grace", section: "package" },
+  preDueReminderDays: { label: "Pre-due reminder days", section: "package" },
+  graceReminderDays: { label: "Grace reminder days", section: "package" },
+  category: { label: "Project category", section: "package" },
+  services: { label: "Add-ons pricing", section: "package" },
+  regularPrice: { label: "Main price", section: "package" },
+  discountedPrice: { label: "Normal / Discount price", section: "package" },
+  inclusions: { label: "Included work", section: "package" },
+  offerTitle: { label: "Offer name", section: "offer" },
+  offerStatus: { label: "Offer status", section: "offer" },
+  packageStatus: { label: "When published", section: "display" },
+  offerPrice: { label: "Offer price", section: "offer" },
+  endsAt: { label: "Expires at", section: "offer" },
+  reserveWindowHours: { label: "Reserve opens", section: "offer" },
+  reservationHoldHours: { label: "Reservation lasts", section: "offer" },
+  order: { label: "Card priority", section: "display" },
+  "design.eyebrow": { label: "Eyebrow text", section: "design" },
+  "design.badge": { label: "Card badge", section: "design" },
+  "design.heading": { label: "Main heading", section: "design" },
+  "design.headingHighlight": { label: "Highlighted heading", section: "design" },
+  "design.subheading": { label: "Benefits subheading", section: "design" },
+  "design.tagline": { label: "Price-card tagline", section: "design" },
+  "design.priceDescription": { label: "Short price description", section: "design" },
+  "design.ctaLabel": { label: "Enquiry button text", section: "design" },
+  "design.contactHref": { label: "Contact link", section: "design" },
+};
+const ADVANCED_ERROR_KEYS = new Set([
+  "inactivityDeactivateDays",
+  "inactivityCountdownDays",
+  "paymentDueDays",
+  "graceUploadLimit",
+  "preDueReminderDays",
+  "graceReminderDays",
+]);
+function errorMeta(key: string): { label: string; section: FormSectionId } {
+  if (ERROR_FIELD_META[key]) return ERROR_FIELD_META[key];
+  if (key.startsWith("design.")) return { label: key.replace("design.", "Design "), section: "design" };
+  return { label: key, section: "package" };
+}
+
 const ADMIN_SORTS: { value: PackageSort; label: string }[] = [
   { value: "modified", label: "Recently modified" },
   { value: "added", label: "Recently added" },
@@ -304,7 +362,7 @@ function FilterPills({ label, allLabel, allCount, choices, selected, onPick }: {
   </div>;
 }
 
-export function PackagesManager({ initial, initialPages, initialOffers, universalTerms: initialUniversalTerms, openPackageId }: { initial: SalesCatalogue; initialPages: PackagePage[]; initialOffers: Offer[]; universalTerms: string[]; openPackageId?: string }) {
+export function PackagesManager({ initial, initialPages, initialOffers, universalTerms: initialUniversalTerms, openPackageId, openOfferSlug }: { initial: SalesCatalogue; initialPages: PackagePage[]; initialOffers: Offer[]; universalTerms: string[]; openPackageId?: string; openOfferSlug?: string }) {
   const [catalogue, setCatalogue] = useState(initial);
   const [offers, setOffers] = useState(initialOffers);
   const [universalTerms, setUniversalTerms] = useState(initialUniversalTerms);
@@ -323,16 +381,25 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   const [pageError, setPageError] = useState("");
   const [drafts, setDrafts] = useState<PackageDraft[]>(initial.drafts ?? []);
   // ?package=<id> opens its working copy when it has one, else the live package.
+  // ?offer=<slug> loads that exact offer (even if expired/archived) and scrolls to 2. Offer.
   const openedDraft = openPackageId ? (initial.drafts ?? []).find(row => row.packageId === openPackageId) : undefined;
   const opened = openPackageId && !openedDraft ? initial.packages.find(row => row.id === openPackageId) : undefined;
   const openedCopy = openedDraft ? fromDraft(openedDraft, initialOffers) : undefined;
-  const [item, setItem] = useState<Item | null>(openedCopy?.item ?? (opened ? toItem(opened, initialOffers) : null));
+  const requestedOffer = openPackageId && openOfferSlug
+    ? initialOffers.find(offer => offer.slug === openOfferSlug && (offer.packageId === openPackageId || opened?.offerSlug === offer.slug))
+      ?? initialOffers.find(offer => offer.slug === openOfferSlug)
+    : undefined;
+  const initialItem = openedCopy?.item ?? (opened ? toItem(opened, initialOffers) : null);
+  const initialOfferForm = requestedOffer
+    ? (openedCopy?.form?.base?.slug === requestedOffer.slug ? openedCopy.form : formFromOffer(requestedOffer))
+    : (openedCopy?.form ?? null);
+  const [item, setItem] = useState<Item | null>(initialItem);
   // creating = not live yet: a new package, or a draft that was never published.
   const [creating, setCreating] = useState(!!openedDraft && !initial.packages.some(row => row.id === openPackageId));
-  const [offerForm, setOfferForm] = useState<OfferForm | null>(openedCopy?.form ?? null);
+  const [offerForm, setOfferForm] = useState<OfferForm | null>(initialOfferForm);
   // The working copy's version (0 = no copy saved yet); a save or publish from an older one is refused.
   const [draftVersion, setDraftVersion] = useState(openedDraft?.version ?? 0);
-  const [baseline, setBaseline] = useState(openedCopy ? JSON.stringify({ next: openedCopy.item, form: openedCopy.form }) : "");
+  const [baseline, setBaseline] = useState(initialItem ? JSON.stringify({ next: initialItem, form: initialOfferForm }) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(openedCopy?.dropped ? ENDED_NOTE : "");
   // After a refused Save, the marked fields follow every change until they are right.
@@ -345,6 +412,8 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   const [editCategory, setEditCategory] = useState(false);
   const [addOnDialog, setAddOnDialog] = useState<{ edit?: AddOn } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [designOpen, setDesignOpen] = useState(false);
   const [syncModal, setSyncModal] = useState<{
     packageId: string;
     packageName: string;
@@ -384,8 +453,32 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
     const own = ownOffers(id, list);
     return own.find(offer => offerRunning(offer, now)) ?? own.filter(offer => offer.status === "draft").sort((a, b) => Date.parse(b.endsAt) - Date.parse(a.endsAt))[0];
   };
-  // Opening a package from a link (?package=) loads its offer once the clock is known; a working copy has its own.
-  const loadedFor = useRef<string | null>(openedDraft ? openedDraft.packageId : null);
+  // Opening a package from a link (?package=) loads its offer once the clock is known; a working copy or explicit ?offer= has its own.
+  const loadedFor = useRef<string | null>(openedDraft ? openedDraft.packageId : (requestedOffer && opened ? opened.id : null));
+  const packageSectionRef = useRef<HTMLElement | null>(null);
+  const offerSectionRef = useRef<HTMLElement | null>(null);
+  const displaySectionRef = useRef<HTMLElement | null>(null);
+  const designSectionRef = useRef<HTMLElement | null>(null);
+  const scrolledForOffer = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openOfferSlug || !item || !offerSectionRef.current || scrolledForOffer.current === openOfferSlug) return;
+    scrolledForOffer.current = openOfferSlug;
+    offerSectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [openOfferSlug, item]);
+  function focusErrorField(key: string) {
+    const needsExpand = key.startsWith("design.") || ADVANCED_ERROR_KEYS.has(key);
+    if (key.startsWith("design.")) setDesignOpen(true);
+    if (ADVANCED_ERROR_KEYS.has(key)) setAdvancedOpen(true);
+    const locate = () => {
+      const marker = document.querySelector<HTMLElement>(`[data-error-field="${CSS.escape(key)}"]`);
+      if (!marker) return;
+      const host = marker.closest<HTMLElement>(".admin-field, [role='group'], section") ?? marker;
+      host.scrollIntoView({ behavior: "smooth", block: "center" });
+      const target = host.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [contenteditable='true']");
+      target?.focus({ preventScroll: true });
+    };
+    requestAnimationFrame(() => (needsExpand ? requestAnimationFrame(locate) : locate()));
+  }
   type ModeSnapshot = Pick<Item, "category" | "services" | "pricing" | "repriceFromCurrent" | "regularPrice" | "discountedPrice" | "inclusions" | "terms">;
   // Temporary in-session cache for Manual <-> Automatic switching before Save/Publish/Discard.
   const modeCacheRef = useRef<{ manual?: ModeSnapshot; automatic?: ModeSnapshot }>({});
@@ -792,7 +885,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
       loadedFor.current = saved.id;
       modeCacheRef.current = {};
       setTried(false); setItem(saved); setCreating(false); setOfferForm(savedForm); setBaseline(snapshot(saved, result.offerError ? form : savedForm)); setConfirmEnd(false);
-      setMessage(done.replace("{link}", `/package/${saved.id}`));
+      if (!result.offerError) setMessage(done.replace("{link}", `/package/${saved.id}`));
       if (result.offerError) { setOfferForm(form); setError(`Package published, offer not published: ${result.offerError} The draft is kept.`); }
       else if (result.linkError) setError(result.linkError);
       else if (result.draftError) setError(`Published, but the draft: ${result.draftError}`);
@@ -828,7 +921,27 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
     setTried(true); setError(""); setMessage("");
     const keep = keptOffer(offerForm);
     const sending = keep ? null : offerForm;
-    if (Object.keys(check(item, sending, now, autoErrors)).length) return;
+    const nextErrors = check(item, sending, now, autoErrors);
+    const otherErrorKeys = Object.keys(nextErrors).filter(k => k !== "packageStatus");
+    if (otherErrorKeys.length > 0) {
+      focusErrorField(otherErrorKeys[0]);
+      return;
+    }
+    let publishItem = item;
+    if (nextErrors.packageStatus) {
+      const ok = await confirm({
+        title: "Show package and publish offer?",
+        message: "This package is currently hidden (Archived). Make it visible on the website and publish the offer together?",
+        confirmLabel: "Show package & publish",
+        variant: "primary",
+      });
+      if (!ok) {
+        focusErrorField("packageStatus");
+        return;
+      }
+      publishItem = { ...item, status: "published" };
+      update("status", "published");
+    }
     const running = sending?.base && offerRunning(sending.base, now);
     if (running && !(await confirm({
       title: "Update live offer page?",
@@ -839,7 +952,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
     const done = !sending ? (keep ? "Package published. The offer stays in the draft until you publish it." : creating ? "Package published. Its page is {link}. No offer: customers see 2 prices." : "Changes published. Existing client agreements stay unchanged.")
       : sending.status === "published" ? "Package and offer published. The offer is live on {link} with 3 prices and the countdown."
       : "Package published. The offer is not live: customers see 2 prices.";
-    void send(item, sending, creating, done, { version: draftVersion, ...(keep ? { keepOffer: keep } : {}) });
+    void send(publishItem, sending, creating, done, { version: draftVersion, ...(keep ? { keepOffer: keep } : {}) });
   }
   // End / delete offer = archive + unlink at once via DELETE /api/offers, preserving any unsaved package edits.
   async function archiveOffer(target: Offer) {
@@ -1022,10 +1135,13 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   </div>;
 
   const errors: Errors = tried && now !== null ? check(item, keptOffer(offerForm) ? null : offerForm, now, autoErrors) : {};
-  const err = (key: string) => errors[key] ? <span className={s.msg}>{errors[key]}</span> : null;
+  const err = (key: string) => errors[key] ? <span className={s.msg} data-error-field={key}>{errors[key]}</span> : null;
   const bad = (key: string) => errors[key] ? s.bad : undefined;
+  const errorKeys = Object.keys(errors);
+  const sectionErrorCounts: Record<FormSectionId, number> = { package: 0, offer: 0, display: 0, design: 0 };
+  for (const key of errorKeys) sectionErrorCounts[errorMeta(key).section] += 1;
   const monthly = item.billing === "monthly" ? item.monthly : undefined;
-  const field = (key: keyof PackageDesign, label: string, max: number, required = true, hint?: string) => <label className={`admin-field ${bad(`design.${key}`) ?? ""}`}><span>{label}{required && " *"}</span><input aria-label={label} maxLength={max} value={item.design[key]} onChange={e => design(key, e.target.value)} />{hint && <small>{hint}</small>}{err(`design.${key}`)}</label>;
+  const field = (key: keyof PackageDesign, label: string, max: number, required = true, hint?: string) => <label className={`admin-field ${bad(`design.${key}`) ?? ""}`}><span>{label}{required && " *"}{hint && <InfoTip text={hint} />}</span><input aria-label={label} maxLength={max} value={item.design[key]} onChange={e => design(key, e.target.value)} />{err(`design.${key}`)}</label>;
   const savedOffer = offerForm?.base;
   const running = !!savedOffer && now !== null && offerRunning(savedOffer, now);
   const isExpiredOffer = !!savedOffer && !running && savedOffer.status === "published";
@@ -1061,65 +1177,87 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   const rule = item.paymentRule ?? blankPaymentRule;
   const isMonthly = item.billing === "monthly";
   const paymentRuleFields = <>
-    <div className="admin-field"><span>{isMonthly ? "1st cycle / Demo payment rule" : "Payment rule"}</span><CapsuleSelect ariaLabel="Payment rule" value={rule.mode} onChange={value => setPaymentRule({ mode: value as OneTimePaymentMode })} options={[{ value: "current", label: isMonthly ? "Standard (pay to start)" : "Keep current system rules" }, { value: "advance", label: isMonthly ? "Advance / Token (1st cycle demo)" : "Advance payment" }, { value: "limited_uploads", label: "Limited uploads before payment" }, { value: "pay_later", label: "Pay later (uploads stay available)" }]} /><small>{isMonthly ? "Applies only to the 1st billing cycle (after that, regular monthly + grace rules apply)." : "Controls how a customer pays for and starts this one-time package."}</small></div>
+    <div className="admin-field"><span>{isMonthly ? "1st cycle / Demo payment rule" : "Payment rule"} <InfoTip text={isMonthly ? "Applies only to the 1st billing cycle (after that, regular monthly + grace rules apply)." : "Controls how a customer pays for and starts this one-time package at checkout."} /></span><CapsuleSelect ariaLabel="Payment rule" value={rule.mode} onChange={value => setPaymentRule({ mode: value as OneTimePaymentMode })} options={[{ value: "current", label: isMonthly ? "Standard (pay to start)" : "Keep current system rules" }, { value: "advance", label: isMonthly ? "Advance / Token (1st cycle demo)" : "Advance payment" }, { value: "limited_uploads", label: "Limited uploads before payment" }, { value: "pay_later", label: "Pay later (uploads stay available)" }]} /></div>
     {rule.mode !== "current" && <div className={s.dep}>
       <div className="form-columns">
         {rule.mode === "advance" && <>
           <div className="admin-field"><span>Minimum advance type *</span><CapsuleSelect ariaLabel="Minimum advance type" value={rule.advanceType ?? "fixed"} onChange={value => setPaymentRule({ advanceType: value as "fixed" | "percentage" })} options={[{ value: "fixed", label: "Fixed amount (₹)" }, { value: "percentage", label: "Percentage (%)" }]} /></div>
-          <label className={`admin-field ${bad("advanceValue") ?? ""}`}><span>Minimum advance *</span><NumberInput aria-label="Minimum advance" min={0.01} max={(rule.advanceType ?? "fixed") === "percentage" ? 100 : 10000000} step="0.01" value={rule.advanceValue ?? Number.NaN} onValueChange={n => setPaymentRule({ advanceValue: n })} onEmpty={() => setPaymentRule({ advanceValue: undefined })} /><small>The customer may pay this amount or more to start.</small>{err("advanceValue")}</label>
+          <label className={`admin-field ${bad("advanceValue") ?? ""}`}><span>Minimum advance * <InfoTip text="Minimum amount or percentage the customer must pay at checkout to start the project." /></span><NumberInput aria-label="Minimum advance" min={0.01} max={(rule.advanceType ?? "fixed") === "percentage" ? 100 : 10000000} step="0.01" value={rule.advanceValue ?? Number.NaN} onValueChange={n => setPaymentRule({ advanceValue: n })} onEmpty={() => setPaymentRule({ advanceValue: undefined })} />{err("advanceValue")}</label>
           {!isMonthly && <>
             <div className="admin-field"><span>Balance due based on *</span><CapsuleSelect ariaLabel="Balance due based on" value={rule.balanceDueBasis ?? "days"} onChange={value => setPaymentRule({ balanceDueBasis: value as "days" | "progress" })} options={[{ value: "days", label: "Days (from project creation)" }, { value: "progress", label: "Project progress (%)" }]} /></div>
-            {(rule.balanceDueBasis ?? "days") === "progress" && <label className={`admin-field ${bad("balanceDueProgress") ?? ""}`}><span>Due at progress (%) *</span><NumberInput aria-label="Due at progress (%)" min={1} max={100} value={rule.balanceDueProgress ?? 50} onValueChange={n => setPaymentRule({ balanceDueProgress: n })} onEmpty={() => setPaymentRule({ balanceDueProgress: undefined })} /><small>Due timer starts once project reaches this progress %.</small>{err("balanceDueProgress")}</label>}
+            {(rule.balanceDueBasis ?? "days") === "progress" && <label className={`admin-field ${bad("balanceDueProgress") ?? ""}`}><span>Due at progress (%) * <InfoTip text="Balance due timer starts once the project reaches this completion percentage." /></span><NumberInput aria-label="Due at progress (%)" min={1} max={100} value={rule.balanceDueProgress ?? 50} onValueChange={n => setPaymentRule({ balanceDueProgress: n })} onEmpty={() => setPaymentRule({ balanceDueProgress: undefined })} />{err("balanceDueProgress")}</label>}
           </>}
         </>}
         {rule.mode === "limited_uploads" && <label className={`admin-field ${bad("uploadAllowance") ?? ""}`}><span>Uploads allowed before payment *</span><NumberInput aria-label="Pre-payment upload allowance" min={1} max={10000} value={rule.uploadAllowance ?? 1} onValueChange={n => setPaymentRule({ uploadAllowance: n })} onEmpty={() => setPaymentRule({ uploadAllowance: undefined })} />{err("uploadAllowance")}</label>}
-        <label className={`admin-field ${bad("dueDays") ?? ""}`}><span>{rule.mode === "advance" ? (!isMonthly && (rule.balanceDueBasis ?? "days") === "progress" ? "Due after reaching progress (days) *" : "Balance due after (days) *") : "Payment due after (days) *"}</span><NumberInput aria-label="Payment due days" min={0} max={365} value={rule.dueDays ?? 7} onValueChange={n => setPaymentRule({ dueDays: n })} onEmpty={() => setPaymentRule({ dueDays: undefined })} /><small>{rule.mode === "advance" && !isMonthly && (rule.balanceDueBasis ?? "days") === "progress" ? "Days after reaching the progress % above (0 = due immediately)." : isMonthly ? "Days from 1st cycle start to pay the remaining 1st cycle bill." : "From project creation."}</small>{err("dueDays")}</label>
+        <label className={`admin-field ${bad("dueDays") ?? ""}`}><span>{rule.mode === "advance" ? (!isMonthly && (rule.balanceDueBasis ?? "days") === "progress" ? "Due after reaching progress (days) *" : "Balance due after (days) *") : "Payment due after (days) *"} <InfoTip text={rule.mode === "advance" && !isMonthly && (rule.balanceDueBasis ?? "days") === "progress" ? "Days after reaching the target progress % (0 = due immediately). Payment reminders run automatically from this due date." : isMonthly ? "Days from 1st cycle start to pay the remaining 1st cycle bill. Payment reminders run automatically from this due date." : "Days from project creation to pay the due amount. Payment reminders run automatically from this due date."} /></span><NumberInput aria-label="Payment due days" min={0} max={365} value={rule.dueDays ?? 7} onValueChange={n => setPaymentRule({ dueDays: n })} onEmpty={() => setPaymentRule({ dueDays: undefined })} />{err("dueDays")}</label>
         {!isMonthly && rule.mode === "advance" && (
-          <label className="admin-field"><span>Auto-deactivate if balance stays unpaid (days after due date)</span><NumberInput aria-label="Advance balance overdue deactivate days" min={0} max={365} value={rule.overdueDeactivateDays ?? 0} onValueChange={n => setPaymentRule({ overdueDeactivateDays: n })} onEmpty={() => setPaymentRule({ overdueDeactivateDays: 0 })} /><small>0 = off (uploads stay locked &amp; progress capped only). Days after balance due date to auto-deactivate and fire Project Deactivated.</small></label>
+          <label className="admin-field"><span>Auto-deactivate if balance stays unpaid (days) <InfoTip text="0 = off (uploads stay locked & progress capped only). Days after balance due date to auto-deactivate and fire Project Deactivated." /></span><NumberInput aria-label="Advance balance overdue deactivate days" min={0} max={365} value={rule.overdueDeactivateDays ?? 0} onValueChange={n => setPaymentRule({ overdueDeactivateDays: n })} onEmpty={() => setPaymentRule({ overdueDeactivateDays: 0 })} /></label>
         )}
       </div>
-      <p className={s.note}>Payment reminders run automatically from the Automated Message System based on this due date.</p>
     </div>}
   </>;
 
   return <>
     <button className="admin-action" disabled={busy} onClick={() => choose(null)}>← All packages</button>
     <div className={s.layout}>
-      <form className={`admin-form ${s.form}`} onSubmit={save} noValidate><fieldset disabled={busy} className={s.fields}>
+      <form className={`admin-form ${s.form}`} onSubmit={save} noValidate>
+        <nav className={s.jumpBar} aria-label="Package form sections">
+          {([
+            ["package", "1. Package", packageSectionRef],
+            ["offer", "2. Offer", offerSectionRef],
+            ["display", "3. Display", displaySectionRef],
+            ["design", "4. Design", designSectionRef],
+          ] as const).map(([secId, label, ref]) => (
+            <button key={secId} type="button" className={s.jumpPill} onClick={() => {
+              if (secId === "design") setDesignOpen(true);
+              requestAnimationFrame(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+            }}>
+              <span>{label}</span>
+              {sectionErrorCounts[secId] > 0 && <span className={s.jumpDot}>{sectionErrorCounts[secId]}</span>}
+            </button>
+          ))}
+        </nav>
+        <fieldset disabled={busy} className={s.fields}>
         {/* 1. Project */}
         {draftVersion > 0 && <p className={s.warnNote}>{creating ? "Draft: not published yet. Save draft keeps your work; Publish checks every field and makes it live." : "You are editing the draft of a published package. The live page stays as it is until you press Publish changes."}</p>}
-        <section className={s.sec}><div className={s.sechead}><h2>1. Package details</h2><span className={s.tag}>Required to publish</span></div>
-          <p className={s.note}>What the client gets. Every project made from this package starts with these settings; its starting step and project description come from the category.</p>
+        <section ref={packageSectionRef} className={s.sec}><div className={s.sechead}><h2>1. Package details <InfoTip text="What the client gets. Every project created from this package starts with these settings, category step, and inclusions." /></h2><span className={s.tag}>Required to publish</span></div>
           {addOnDialog && <AddOnDialog edit={addOnDialog.edit} categories={catalogue.categories ?? []} usedInPackages={addOnDialog.edit ? catalogue.packages.filter(pkg => pkg.pricing?.services.some(row => row.featureId === addOnDialog.edit!.id)).map(pkg => ({ id: pkg.id, name: pkg.name })) : undefined} onCancel={() => setAddOnDialog(null)} onChanged={addOnChanged} />}
           <div className={s.packageIntro}>
             <div className={s.introFields}>
-              <label className={`admin-field ${bad("name") ?? ""}`}><span>Package name * <small>(needed to save a draft)</small></span><input aria-label="Package name" maxLength={120} value={item.name} onChange={e => update("name", e.target.value)} />{err("name")}</label>
+              <label className={`admin-field ${bad("name") ?? ""}`}><span>Package name * <InfoTip text="Required to save a draft or publish. Shown on package cards, customer portal, and invoices." /></span><input aria-label="Package name" maxLength={120} value={item.name} onChange={e => update("name", e.target.value)} />{err("name")}</label>
               <div className={`admin-field ${bad("billing") ?? ""}`}><span>Billing *</span><CapsuleSelect ariaLabel="Billing" value={item.billing ?? ""} onChange={value => chooseBilling((value || undefined) as SalesPackage["billing"])} options={[...(!item.billing ? [{ value: "", label: "Not chosen yet" }] : []), { value: "one_time", label: "One-time" }, { value: "monthly", label: "Monthly" }]} />{err("billing")}</div>
               <div className={`admin-field ${bad("portalUploads") ?? ""}`}><span>Portal uploads *</span><CapsuleSelect ariaLabel="Portal uploads" value={item.portalUploads === undefined ? "" : item.portalUploads ? "yes" : "no"} onChange={value => update("portalUploads", value === "" ? undefined : value === "yes")} options={[{ value: "", label: "Choose portal access", disabled: true }, { value: "yes", label: "Yes: the client sends files in the portal" }, { value: "no", label: "No: progress updates only" }]} />{err("portalUploads")}</div>
             </div>
-            <div className={`admin-field ${s.introDescription} ${bad("description") ?? ""}`}><span>Description *</span><VisualTextEditor ariaLabel="Description" value={item.description} onChange={value => update("description", value)} placeholder="Describe what the client gets…" minHeight={120} /><small>Shown on the package card and under the page heading. Formatting and Enter line gaps show live.</small>{err("description")}</div>
+            <div className={`admin-field ${s.introDescription} ${bad("description") ?? ""}`}><span>Description * <InfoTip text="Shown on the package card and under the page heading. Formatting and Enter line gaps show live." /></span><VisualTextEditor ariaLabel="Description" value={item.description} onChange={value => update("description", value)} placeholder="Describe what the client gets…" minHeight={120} />{err("description")}</div>
           </div>
-          <fieldset className={s.pages}><legend>How customers buy this package</legend>
+          <fieldset className={s.pages}><legend>How customers buy this package <InfoTip text={item.billing === "monthly" ? "A monthly package runs as a plan in the client portal. Billing starts when the client makes the first payment; they can stop any time." : "Configure checkout payment options, payment rules, and pricing for this package."} /></legend>
             {!item.billing && item.portalUploads === undefined && !item.paymentOptions?.length && <p><span className={s.warn}>Older settings</span> This package works as before. Choose these options to turn on its customize page.</p>}
             {item.billing !== "monthly" ? <>
               <div className={`${s.choices} ${s.paymentChoices}`} role="group" aria-label="Ways to pay"><span>Ways to pay *</span>
                 {PACKAGE_PAYMENT_OPTIONS.map(option => <label key={option.value}><input type="checkbox" checked={!!item.paymentOptions?.includes(option.value)} onChange={e => update("paymentOptions", PACKAGE_PAYMENT_OPTIONS.map(row => row.value).filter(value => value === option.value ? e.target.checked : !!item.paymentOptions?.includes(value)))} /> {option.label}</label>)}
                 {err("paymentOptions")}</div>
               {paymentRuleFields}
-              <div className={s.twoFields}>
-                <label className={`admin-field ${bad("inactivityDeactivateDays") ?? ""}`}><span>Auto-deactivate inactive paid project (days)</span><NumberInput aria-label="Auto-deactivate inactive paid project days" min={0} max={365} value={item.inactivityDeactivateDays ?? 0} onValueChange={n => update("inactivityDeactivateDays", n)} onEmpty={() => update("inactivityDeactivateDays", 0)} /><small>0 = off. Applies only to new paid projects under 100% progress.</small>{err("inactivityDeactivateDays")}</label>
-                {(item.inactivityDeactivateDays ?? 0) > 0 && (
-                  <div className="admin-field"><span>Deactivate when</span><CapsuleSelect ariaLabel="Deactivate when" value={item.inactivityCondition ?? "incomplete"} onChange={value => update("inactivityCondition", value as InactivityCondition)} options={[{ value: "upload_pending", label: "Client upload pending" }, { value: "incomplete", label: "Project incomplete (< 100%)" }]} /><small>Soft-locks uploads and fires Project Deactivated trigger.</small></div>
-                )}
+              <div>
+                <button type="button" className={s.collapseToggle} onClick={() => setAdvancedOpen(open => !open)}>
+                  <span>{advancedOpen ? "▾" : "▸"} Advanced portal &amp; inactivity rules</span>
+                  <small style={{ color: "var(--pn-muted)" }}>Auto-deactivate: {item.inactivityDeactivateDays ?? 0}d</small>
+                </button>
               </div>
-              {(item.inactivityDeactivateDays ?? 0) > 0 && (
-                <label className={`admin-field ${bad("inactivityCountdownDays") ?? ""}`}><span>Show expiry/deactivation countdown (days before)</span><NumberInput aria-label="Show deactivation countdown days before" min={0} max={365} value={item.inactivityCountdownDays ?? 3} onValueChange={n => update("inactivityCountdownDays", n)} onEmpty={() => update("inactivityCountdownDays", 0)} /><small>Default 3 days (e.g. 3, 10, 15). 0 = off. Shows countdown on customer portal before deactivation.</small>{err("inactivityCountdownDays")}</label>
-              )}
+              {advancedOpen && <>
+                <div className={s.twoFields}>
+                  <label className={`admin-field ${bad("inactivityDeactivateDays") ?? ""}`}><span>Auto-deactivate inactive paid project (days) <InfoTip text="0 = off. Applies only to new paid projects under 100% progress; pauses inactive projects after this many days." /></span><NumberInput aria-label="Auto-deactivate inactive paid project days" min={0} max={365} value={item.inactivityDeactivateDays ?? 0} onValueChange={n => update("inactivityDeactivateDays", n)} onEmpty={() => update("inactivityDeactivateDays", 0)} />{err("inactivityDeactivateDays")}</label>
+                  {(item.inactivityDeactivateDays ?? 0) > 0 && (
+                    <div className="admin-field"><span>Deactivate when <InfoTip text="Soft-locks uploads and fires the Project Deactivated trigger in Automated Message System." /></span><CapsuleSelect ariaLabel="Deactivate when" value={item.inactivityCondition ?? "incomplete"} onChange={value => update("inactivityCondition", value as InactivityCondition)} options={[{ value: "upload_pending", label: "Client upload pending" }, { value: "incomplete", label: "Project incomplete (< 100%)" }]} /></div>
+                  )}
+                </div>
+                {(item.inactivityDeactivateDays ?? 0) > 0 && (
+                  <label className={`admin-field ${bad("inactivityCountdownDays") ?? ""}`}><span>Show expiry/deactivation countdown (days before) <InfoTip text="Default 3 days (0 = off). Shows a countdown on the customer portal before deactivation." /></span><NumberInput aria-label="Show deactivation countdown days before" min={0} max={365} value={item.inactivityCountdownDays ?? 3} onValueChange={n => update("inactivityCountdownDays", n)} onEmpty={() => update("inactivityCountdownDays", 0)} />{err("inactivityCountdownDays")}</label>
+                )}
+              </>}
             </> : monthly && <>
-              <p className={s.note}>A monthly package runs as a plan in the client portal: its billing cycle starts when the client makes the first payment (not when created). The client can stop it any time; it ends after the period paid for.</p>
               {item.portalUploads && <div className={s.twoFields}>
                 <div className={`admin-field ${bad("monthlyUploads") ?? ""}`}><span>Updates a month *</span><CapsuleSelect ariaLabel="Updates a month" value={monthly.uploadsPerMonth !== null && monthly.uploadsPerMonth !== undefined ? "limited" : "unlimited"} onChange={value => setMonthly({ uploadsPerMonth: value === "limited" ? (Number.isInteger(monthly.uploadsPerMonth) && monthly.uploadsPerMonth! > 0 ? monthly.uploadsPerMonth : 4) : null })} options={[{ value: "unlimited", label: "Unlimited" }, { value: "limited", label: "Limited" }]} />{err("monthlyUploads")}</div>
-                {monthly.uploadsPerMonth !== null && monthly.uploadsPerMonth !== undefined && <label className="admin-field"><span>Number of updates a month</span><NumberInput aria-label="Number of updates a month" min={1} max={31} value={monthly.uploadsPerMonth} onValueChange={n => setMonthly({ uploadsPerMonth: n })} onEmpty={() => setMonthly({ uploadsPerMonth: Number.NaN })} /><small>Opens again every month.</small></label>}
+                {monthly.uploadsPerMonth !== null && monthly.uploadsPerMonth !== undefined && <label className="admin-field"><span>Number of updates a month <InfoTip text="Monthly upload quota; resets automatically at the start of every billing month." /></span><NumberInput aria-label="Number of updates a month" min={1} max={31} value={monthly.uploadsPerMonth} onValueChange={n => setMonthly({ uploadsPerMonth: n })} onEmpty={() => setMonthly({ uploadsPerMonth: Number.NaN })} /></label>}
               </div>}
               <div className={`${s.choices} ${bad("monthlyCycles") ?? ""}`} role="group" aria-label="Billing cycles"><span>Billing cycles and discount *</span>
                 {CYCLES.map(cycle => { const option = monthly.billingOptions.find(row => row.billingCycle === cycle); return <label key={cycle}>
@@ -1127,25 +1265,33 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
                   {option && <><NumberInput aria-label={`${PURCHASE_LABELS[cycle]} discount %`} min={0} max={99} step="0.01" className={s.percent} value={option.discountPercent} onValueChange={n => setMonthly({ billingOptions: monthly.billingOptions.map(row => row.billingCycle === cycle ? { ...row, discountPercent: n } : row) })} onEmpty={() => setMonthly({ billingOptions: monthly.billingOptions.map(row => row.billingCycle === cycle ? { ...row, discountPercent: Number.NaN } : row) })} /> % off</>}
                 </label>; })}
                 {err("monthlyCycles")}</div>
-              <label className={`admin-field ${bad("monthlyLength") ?? ""}`}><span>Longest length (months) *</span><NumberInput aria-label="Longest length in months" min={1} max={12} value={monthly.maxTenureMonths} onValueChange={n => setMonthly({ maxTenureMonths: n })} onEmpty={() => setMonthly({ maxTenureMonths: Number.NaN })} /><small>The client buys 1 to 12 months; to continue after that, they buy it again.</small>{err("monthlyLength")}</label>
+              <label className={`admin-field ${bad("monthlyLength") ?? ""}`}><span>Longest length (months) * <InfoTip text="Maximum duration (1 to 12 months) a client can buy in one go; after that they renew/buy again." /></span><NumberInput aria-label="Longest length in months" min={1} max={12} value={monthly.maxTenureMonths} onValueChange={n => setMonthly({ maxTenureMonths: n })} onEmpty={() => setMonthly({ maxTenureMonths: Number.NaN })} />{err("monthlyLength")}</label>
               {paymentRuleFields}
-              <div className={s.twoFields}>
-                <label className={`admin-field ${bad("paymentDueDays") ?? ""}`}><span>Renewal grace days</span><NumberInput aria-label="Renewal grace days" min={0} max={365} value={item.paymentDueDays ?? 0} onValueChange={n => update("paymentDueDays", n)} onEmpty={() => update("paymentDueDays", 0)} /><small>Due date = billing cycle date. Plan stays active for this many grace days (0 = ends immediately on due date).</small>{err("paymentDueDays")}</label>
-                <div className="admin-field"><span>After grace period ends</span><CapsuleSelect ariaLabel="After grace period ends" value={monthly.graceEndAction ?? "pause_and_expire"} onChange={value => setMonthly({ graceEndAction: value as "pause_and_expire" | "keep_active" })} options={[{ value: "pause_and_expire", label: "Pause plan & trigger Expired" }, { value: "keep_active", label: "Keep active (reminders only)" }]} /><small>Controls whether overdue plan auto-pauses and fires Monthly Plan / Package Expired.</small></div>
+              <div>
+                <button type="button" className={s.collapseToggle} onClick={() => setAdvancedOpen(open => !open)}>
+                  <span>{advancedOpen ? "▾" : "▸"} Advanced grace &amp; reminder rules</span>
+                  <small style={{ color: "var(--pn-muted)" }}>Grace: {item.paymentDueDays ?? 0}d · Pre-due: {monthly.preDueReminderDays ?? 5}d</small>
+                </button>
               </div>
-              {item.portalUploads && (item.paymentDueDays ?? 0) > 0 && <div className={s.twoFields}>
-                <div className="admin-field"><span>Uploads during grace period</span><CapsuleSelect ariaLabel="Uploads during grace period" value={monthly.graceUploadRule ?? "same"} onChange={value => setMonthly({ graceUploadRule: value as GraceUploadRule })} options={[{ value: "same", label: "Same as monthly limit" }, { value: "limited", label: "Limited uploads during grace" }, { value: "blocked", label: "Pause uploads during grace (view only)" }]} /><small>Controls client uploads while renewal is in grace.</small></div>
-                {monthly.graceUploadRule === "limited" && <label className={`admin-field ${bad("graceUploadLimit") ?? ""}`}><span>Max uploads in grace period *</span><NumberInput aria-label="Max uploads in grace period" min={1} max={100} value={monthly.graceUploadLimit ?? 1} onValueChange={n => setMonthly({ graceUploadLimit: n })} onEmpty={() => setMonthly({ graceUploadLimit: Number.NaN })} />{err("graceUploadLimit")}</label>}
-              </div>}
-              <div className={s.twoFields}>
-                <label className={`admin-field ${bad("preDueReminderDays") ?? ""}`}><span>Pre-due reminder starts (days before billing date)</span><NumberInput aria-label="Pre-due reminder days" min={0} max={30} value={monthly.preDueReminderDays ?? 5} onValueChange={n => setMonthly({ preDueReminderDays: n })} onEmpty={() => setMonthly({ preDueReminderDays: 0 })} /><small>0 = off. Automated Message System starts pre-due reminders from here.</small>{err("preDueReminderDays")}</label>
-                {(item.paymentDueDays ?? 0) > 0 && <label className={`admin-field ${bad("graceReminderDays") ?? ""}`}><span>Grace reminder starts (days after due date)</span><NumberInput aria-label="Grace reminder days" min={0} max={365} value={monthly.graceReminderDays ?? 1} onValueChange={n => setMonthly({ graceReminderDays: n })} onEmpty={() => setMonthly({ graceReminderDays: 0 })} /><small>Triggers grace-period reminders before grace ends.</small>{err("graceReminderDays")}</label>}
-              </div>
+              {advancedOpen && <>
+                <div className={s.twoFields}>
+                  <label className={`admin-field ${bad("paymentDueDays") ?? ""}`}><span>Renewal grace days <InfoTip text="Extra days after the billing due date before the plan pauses (0 = ends immediately on due date)." /></span><NumberInput aria-label="Renewal grace days" min={0} max={365} value={item.paymentDueDays ?? 0} onValueChange={n => update("paymentDueDays", n)} onEmpty={() => update("paymentDueDays", 0)} />{err("paymentDueDays")}</label>
+                  <div className="admin-field"><span>After grace period ends <InfoTip text="Controls whether an overdue plan auto-pauses and fires Monthly Plan / Package Expired, or stays active for reminders only." /></span><CapsuleSelect ariaLabel="After grace period ends" value={monthly.graceEndAction ?? "pause_and_expire"} onChange={value => setMonthly({ graceEndAction: value as "pause_and_expire" | "keep_active" })} options={[{ value: "pause_and_expire", label: "Pause plan & trigger Expired" }, { value: "keep_active", label: "Keep active (reminders only)" }]} /></div>
+                </div>
+                {item.portalUploads && (item.paymentDueDays ?? 0) > 0 && <div className={s.twoFields}>
+                  <div className="admin-field"><span>Uploads during grace period <InfoTip text="Controls whether clients can still upload files while renewal payment is in the grace period." /></span><CapsuleSelect ariaLabel="Uploads during grace period" value={monthly.graceUploadRule ?? "same"} onChange={value => setMonthly({ graceUploadRule: value as GraceUploadRule })} options={[{ value: "same", label: "Same as monthly limit" }, { value: "limited", label: "Limited uploads during grace" }, { value: "blocked", label: "Pause uploads during grace (view only)" }]} /></div>
+                  {monthly.graceUploadRule === "limited" && <label className={`admin-field ${bad("graceUploadLimit") ?? ""}`}><span>Max uploads in grace period *</span><NumberInput aria-label="Max uploads in grace period" min={1} max={100} value={monthly.graceUploadLimit ?? 1} onValueChange={n => setMonthly({ graceUploadLimit: n })} onEmpty={() => setMonthly({ graceUploadLimit: Number.NaN })} />{err("graceUploadLimit")}</label>}
+                </div>}
+                <div className={s.twoFields}>
+                  <label className={`admin-field ${bad("preDueReminderDays") ?? ""}`}><span>Pre-due reminder starts (days before) <InfoTip text="0 = off. Automated Message System starts sending pre-due reminders this many days before the billing date." /></span><NumberInput aria-label="Pre-due reminder days" min={0} max={30} value={monthly.preDueReminderDays ?? 5} onValueChange={n => setMonthly({ preDueReminderDays: n })} onEmpty={() => setMonthly({ preDueReminderDays: 0 })} />{err("preDueReminderDays")}</label>
+                  {(item.paymentDueDays ?? 0) > 0 && <label className={`admin-field ${bad("graceReminderDays") ?? ""}`}><span>Grace reminder starts (days after due) <InfoTip text="Days after the due date when Automated Message System sends grace-period reminders." /></span><NumberInput aria-label="Grace reminder days" min={0} max={365} value={monthly.graceReminderDays ?? 1} onValueChange={n => setMonthly({ graceReminderDays: n })} onEmpty={() => setMonthly({ graceReminderDays: 0 })} />{err("graceReminderDays")}</label>}
+                </div>
+              </>}
             </>}
           <div className={s.pricingHeader}>
           <h3 className={s.pricingTitle}>Price &amp; project scope</h3>
           {item.billing && (
-            <div className="admin-field"><span>Price method *</span><CapsuleSelect ariaLabel="Price method" value={autoPriced ? "automatic" : "manual"} onChange={value => choosePriceMode(value as PriceMode)} options={[{ value: "automatic", label: "Automatic: category and add-ons" }, { value: "manual", label: "Manual: typed prices" }]} /><small>Automatic uses the category and add-ons; manual uses typed prices.</small></div>)}
+            <div className="admin-field"><span>Price method * <InfoTip text="Automatic calculates the main price from the category base price + ticked add-ons (frozen on save). Manual lets you type prices directly." /></span><CapsuleSelect ariaLabel="Price method" value={autoPriced ? "automatic" : "manual"} onChange={value => choosePriceMode(value as PriceMode)} options={[{ value: "automatic", label: "Automatic: category and add-ons" }, { value: "manual", label: "Manual: typed prices" }]} /></div>)}
           {/* Only an automatic package takes its base price and add-ons from its category, so only it shows the category. A typed
               package (manual) has no category field or buttons on screen; it still saves the default category. */}
           {autoPriced && <>
@@ -1175,13 +1321,14 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
             onDiscount={value => update("discountedPrice", value)} onNewAddOn={() => setAddOnDialog({})} onEditAddOn={row => setAddOnDialog({ edit: row })} />
           : <>
             <div className={s.cols3} role="group" aria-label="Prices">
-            <label className={`admin-field ${bad("regularPrice") ?? ""}`}><span>Main price (₹{item.billing === "monthly" ? ` ${priceUnit(item)}` : ""}) *</span><NumberInput aria-label="Main price (₹)" min={0} max={10000000} step="0.01" value={item.regularPrice} onValueChange={n => update("regularPrice", n)} onEmpty={() => update("regularPrice", Number.NaN)} /><small>Shown crossed out.</small>{err("regularPrice")}</label>
-            <label className={`admin-field ${bad("discountedPrice") ?? ""}`}><span>Normal price (₹{item.billing === "monthly" ? ` ${priceUnit(item)}` : ""}) *</span><NumberInput aria-label="Normal price (₹)" min={0} max={10000000} step="0.01" value={item.discountedPrice} onValueChange={n => update("discountedPrice", n)} onEmpty={() => update("discountedPrice", Number.NaN)} /><small>What the customer pays when no offer runs.</small>{err("discountedPrice")}</label>
+            <label className={`admin-field ${bad("regularPrice") ?? ""}`}><span>Main price (₹{item.billing === "monthly" ? ` ${priceUnit(item)}` : ""}) * <InfoTip text="Original price shown crossed out on package and offer cards." /></span><NumberInput aria-label="Main price (₹)" min={0} max={10000000} step="0.01" value={item.regularPrice} onValueChange={n => update("regularPrice", n)} onEmpty={() => update("regularPrice", Number.NaN)} />{err("regularPrice")}</label>
+            <label className={`admin-field ${bad("discountedPrice") ?? ""}`}><span>Normal price (₹{item.billing === "monthly" ? ` ${priceUnit(item)}` : ""}) * <InfoTip text="What the customer pays when no offer is running." /></span><NumberInput aria-label="Normal price (₹)" min={0} max={10000000} step="0.01" value={item.discountedPrice} onValueChange={n => update("discountedPrice", n)} onEmpty={() => update("discountedPrice", Number.NaN)} />{err("discountedPrice")}</label>
           </div></>}
           </fieldset>
           <div className="form-columns">
             <StructuredScopeList
               title="Included work *"
+              titleInfo={autoPriced ? "Add-on items stay synced with their add-on settings; drag ⋮⋮ to reorder." : "Work items shown to customers and saved into each client project. Drag ⋮⋮ to reorder."}
               entries={inclusionEntries}
               emptyText="No included work items yet. Tick add-ons above or add a custom item below."
               addPlaceholder="Add custom included work…"
@@ -1198,7 +1345,6 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
                   <span>Move matching T&amp;C together</span>
                 </label>
               ) : undefined}
-              note={autoPriced ? "Add-on items stay synced with their add-on settings; drag ⋮⋮ to reorder." : "Saved with each client project. Drag ⋮⋮ to reorder."}
               onMove={(from, to) => {
                 const moved = moveInclusionWithOptionalTerms(inclusionEntries, termEntries, from, to, linkInclusionTerms);
                 if (linkInclusionTerms) {
@@ -1213,6 +1359,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
             />
             <StructuredScopeList
               title="Terms & exclusions"
+              titleInfo={auto && auto.terms.length > 0 ? "Category and add-on terms are locked and stay synced; drag ⋮⋮ to reorder." : "Custom terms shown on the package and offer pages. Drag ⋮⋮ to reorder."}
               entries={termEntries}
               emptyText="No terms yet. Category or add-on terms appear here automatically, or add your own below."
               addPlaceholder="Add custom term…"
@@ -1220,7 +1367,6 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
               maxLength={1500}
               maxItems={50}
               allowAdd={!autoPriced}
-              note={auto && auto.terms.length > 0 ? "Category and add-on terms are locked; drag ⋮⋮ to reorder." : "Drag ⋮⋮ to reorder."}
               onMove={(from, to) => update("terms", moveArrayItem(termEntries, from, to).map(e => e.text))}
               onAdd={text => {
                 if (termEntries.some(e => e.text === text)) return;
@@ -1249,7 +1395,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
         <UniversalTermsModal open={universalTermsOpen} terms={universalTerms} onClose={() => setUniversalTermsOpen(false)} onSaved={setUniversalTerms} />
 
         {/* 2. Offer */}
-        <section className={s.sec}><div className={s.sechead}><h2>2. Offer</h2><span className={running ? s.tagRun : isExpiredOffer || isArchivedOffer || lastEnded ? s.tagEnd : s.tagOpt}>{running ? "Running" : offerForm ? (savedOffer ? (isExpiredOffer ? "Expired" : isArchivedOffer ? "Archived" : "Draft") : "Being added") : lastEnded ? "Ended" : "Optional"}</span></div>
+        <section ref={offerSectionRef} className={s.sec}><div className={s.sechead}><h2>2. Offer</h2><span className={running ? s.tagRun : isExpiredOffer || isArchivedOffer || lastEnded ? s.tagEnd : s.tagOpt}>{running ? "Running" : offerForm ? (savedOffer ? (isExpiredOffer ? "Expired" : isArchivedOffer ? "Archived" : "Draft") : "Being added") : lastEnded ? "Ended" : "Optional"}</span></div>
           {!offerForm && !lastEnded && <div className={s.emptyOffer}><p><b>No offer on this package.</b> The package page shows 2 prices (main crossed out + normal price) and no countdown. You can save the package without touching anything here.</p><button type="button" className="admin-action" onClick={() => setOfferForm(blankOffer())}>+ Add offer</button></div>}
           {!offerForm && lastEnded && <>
             <p className={s.warnNote}>The last offer &quot;{lastEnded.title}&quot; {lastEnded.status === "archived" ? "was ended" : `ended on ${formatIndiaDateTime(lastEnded.endsAt)}`}. The page is back to 2 prices. Customers who reserved keep their price until their hold ends.</p>
@@ -1269,20 +1415,19 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
             {running && <p className={s.idline}><span className={s.tagRun}>Running</span> Ends in <b>{Math.floor(leftMs / 86400000)}d {Math.floor(leftMs / 3600000) % 24}h</b>. Edit and save to update the live page. <Link className="admin-action" href={`/admin/offers/targets/${encodeURIComponent(savedOffer!.slug)}`}>Target people →</Link></p>}
             {(isExpiredOffer || isArchivedOffer) && <p className={s.warnNote}>Editing {isArchivedOffer ? "archived" : "ended"} offer &ldquo;{savedOffer!.title}&rdquo;. Set a future expiry date and Published status to run it again{isArchivedOffer ? "." : ", or delete it to remove it from this package."} Existing reservations keep their frozen price.</p>}
             <div className="form-columns">
-              <label className={`admin-field ${bad("offerTitle") ?? ""}`}><span>Offer name *</span><input aria-label="Offer name" maxLength={120} placeholder="e.g. Diwali Launch Offer" value={offerForm.title} onChange={e => offerField("title", e.target.value)} /><small>Shown on the card, sticky bar, emails and My offers.</small>{err("offerTitle")}</label>
-              <div className={`admin-field ${bad("offerStatus") ?? ""}`}><span>Offer status *</span><CapsuleSelect ariaLabel="Offer status" value={offerForm.status} onChange={value => offerField("status", value as OfferForm["status"])} options={[{ value: "draft", label: savedOffer ? "Draft (not on the website)" : "Draft (kept in the package draft)" }, { value: "published", label: "Published" }]} />{!savedOffer && offerForm.status === "draft" && <small>Publish keeps this offer in the draft. Choose Published to make it live with the package.</small>}{offerForm.status === "published" && savedOffer?.status !== "published" && <label style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 13 }}><input type="checkbox" checked={offerForm.notifySubscribers} onChange={e => offerField("notifySubscribers", e.target.checked)} /> Notify Offer Subscribers on publish</label>}{err("offerStatus")}</div>
+              <label className={`admin-field ${bad("offerTitle") ?? ""}`}><span>Offer name * <InfoTip text="Shown on the offer card, sticky countdown bar, campaign emails, and My Offers." /></span><input aria-label="Offer name" maxLength={120} placeholder="e.g. Diwali Launch Offer" value={offerForm.title} onChange={e => offerField("title", e.target.value)} />{err("offerTitle")}</label>
+              <div className={`admin-field ${bad("offerStatus") ?? ""}`}><span>Offer status * <InfoTip text="Draft keeps the offer hidden; Published makes it live on the website once the package itself is also Published." /></span><CapsuleSelect ariaLabel="Offer status" value={offerForm.status} onChange={value => offerField("status", value as OfferForm["status"])} options={[{ value: "draft", label: savedOffer ? "Draft (not on the website)" : "Draft (kept in the package draft)" }, { value: "published", label: "Published" }]} />{offerForm.status === "published" && savedOffer?.status !== "published" && <label style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 13 }}><input type="checkbox" checked={offerForm.notifySubscribers} onChange={e => offerField("notifySubscribers", e.target.checked)} /> Notify Offer Subscribers on publish</label>}{err("offerStatus")}</div>
             </div>
-            <p className={s.idline}>Offer link: <code>/offer/{offerLink}</code> <span className={s.lock}>auto</span> <span>Opens this package page. Made from the offer name; never reused.</span></p>
-            <p className={s.inherit}>From the package (not typed again): {shown.regularPrice > shown.discountedPrice ? <>main price <b>{rupee(shown.regularPrice)}</b> · normal price <b>{rupee(shown.discountedPrice)}</b></> : <>price <b>{rupee(shown.discountedPrice)}</b></>} · category, included work, terms and page design.</p>
+            <p className={s.idline}>Offer link: <code>/offer/{offerLink}</code> <span className={s.lock}>auto</span> <InfoTip text="Generated automatically from the offer name and never reused. Opens this package page with the offer active." /></p>
+            <p className={s.inherit}>From the package: {shown.regularPrice > shown.discountedPrice ? <>main price <b>{rupee(shown.regularPrice)}</b> · normal price <b>{rupee(shown.discountedPrice)}</b></> : <>price <b>{rupee(shown.discountedPrice)}</b></>} · category, work, terms &amp; design.</p>
             <div className="form-columns">
-              <label className={`admin-field ${bad("offerPrice") ?? ""}`}><span>Offer price (₹{item.billing === "monthly" ? ` ${priceUnit(item)}` : ""}) *</span><input aria-label="Offer price (₹)" type="number" min={0} max={10000000} step="0.01" value={offerForm.offerPrice} onChange={e => offerField("offerPrice", e.target.value)} /><small>{percent ? `Shown as ${percent}% OFF the main price.` : "Must be below the normal price."}</small>{err("offerPrice")}</label>
-              <label className={`admin-field ${bad("endsAt") ?? ""}`}><span>Expires at (India time / IST) *</span><input aria-label="Expires at (India time / IST)" type="datetime-local" value={offerForm.endsAt} onChange={e => offerField("endsAt", e.target.value)} /><small>One fixed deadline. Starts the countdown.</small>{err("endsAt")}</label>
+              <label className={`admin-field ${bad("offerPrice") ?? ""}`}><span>Offer price (₹{item.billing === "monthly" ? ` ${priceUnit(item)}` : ""}) * <InfoTip text="Promotional price shown while the offer runs. Must be lower than the package normal price." /></span><input aria-label="Offer price (₹)" type="number" min={0} max={10000000} step="0.01" value={offerForm.offerPrice} onChange={e => offerField("offerPrice", e.target.value)} />{percent > 0 && <small>{`Shown as ${percent}% OFF the main price.`}</small>}{err("offerPrice")}</label>
+              <label className={`admin-field ${bad("endsAt") ?? ""}`}><span>Expires at (India time / IST) * <InfoTip text="Fixed deadline in IST. Starts the live countdown; after expiry the page reverts to normal package pricing." /></span><input aria-label="Expires at (India time / IST)" type="datetime-local" value={offerForm.endsAt} onChange={e => offerField("endsAt", e.target.value)} />{err("endsAt")}</label>
             </div>
-            <fieldset className={s.pages}><legend>Reservation (optional)</legend>
-            <p className={s.note}>When customers may hold the offer price before it ends. Leave empty for the usual times.</p>
+            <fieldset className={s.pages}><legend>Reservation (optional) <InfoTip text="Lets customers lock the offer price for a limited hold before the offer ends. Leave empty to use defaults." /></legend>
             <div className="form-columns">
-              <label className={`admin-field ${bad("reserveWindowHours") ?? ""}`}><span>Reserve opens (hours before the end)</span><input aria-label="Reserve opens (hours before the offer ends)" type="number" min={1} max={720} placeholder={String(DEFAULT_RESERVE_WINDOW_HOURS)} value={offerForm.reserveWindowHours} onChange={e => offerField("reserveWindowHours", e.target.value)} /><small>Empty = {DEFAULT_RESERVE_WINDOW_HOURS} hours.</small>{err("reserveWindowHours")}</label>
-              <label className={`admin-field ${bad("reservationHoldHours") ?? ""}`}><span>Reservation lasts (hours)</span><input aria-label="Reservation lasts (hours)" type="number" min={1} max={720} placeholder={String(DEFAULT_HOLD_HOURS)} value={offerForm.reservationHoldHours} onChange={e => offerField("reservationHoldHours", e.target.value)} /><small>Empty = {DEFAULT_HOLD_HOURS} hours. New reservations only.</small>{err("reservationHoldHours")}</label>
+              <label className={`admin-field ${bad("reserveWindowHours") ?? ""}`}><span>Reserve opens (hours before end) <InfoTip text={`How many hours before expiry the Reserve button appears (empty = ${DEFAULT_RESERVE_WINDOW_HOURS} hours).`} /></span><input aria-label="Reserve opens (hours before the offer ends)" type="number" min={1} max={720} placeholder={String(DEFAULT_RESERVE_WINDOW_HOURS)} value={offerForm.reserveWindowHours} onChange={e => offerField("reserveWindowHours", e.target.value)} />{err("reserveWindowHours")}</label>
+              <label className={`admin-field ${bad("reservationHoldHours") ?? ""}`}><span>Reservation lasts (hours) <InfoTip text={`How long a customer's reserved price stays valid (empty = ${DEFAULT_HOLD_HOURS} hours; new reservations only).`} /></span><input aria-label="Reservation lasts (hours)" type="number" min={1} max={720} placeholder={String(DEFAULT_HOLD_HOURS)} value={offerForm.reservationHoldHours} onChange={e => offerField("reservationHoldHours", e.target.value)} />{err("reservationHoldHours")}</label>
             </div>
             </fieldset>
             <div className={s.row}>
@@ -1311,12 +1456,11 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
         </section>
 
         {/* 3. Website display: where the package is shown. It never changes a client project. */}
-        <section className={s.sec}><div className={s.sechead}><h2>3. Website display</h2></div>
-          <p className={s.note}>Where this package appears on the website. None of this changes a client project.</p>
-          <p className={s.idline}>Link: <code>/package/{id}</code> {creating ? item.id ? <><span className={s.lock}>reserved</span> <span>Kept for this package; it goes live when you publish.</span></> : <span>Made from the name when you first save. If it is taken, -2 is added.</span> : <><span className={s.lock}>fixed</span> <span>Renaming the package does not change the link.</span></>}</p>
+        <section ref={displaySectionRef} className={s.sec}><div className={s.sechead}><h2>3. Website display <InfoTip text="Controls where this package appears on the website. Changing display settings never affects existing client projects." /></h2></div>
+          <p className={s.idline}>Link: <code>/package/{id}</code> {creating ? item.id ? <span className={s.lock}>reserved</span> : null : <span className={s.lock}>fixed</span>} <InfoTip text={creating ? (item.id ? "Reserved for this draft; goes live when you publish." : "Generated from the package name on first save (-2 added if taken).") : "Permanent URL; renaming the package does not change this link."} /></p>
           <div className="form-columns">
-            <div className="admin-field"><span>When published *</span><CapsuleSelect ariaLabel="Status" value={item.status} onChange={value => update("status", value as SalesPackage["status"])} options={[{ value: "published", label: "Show on the website" }, ...(!running ? [{ value: "archived", label: "Archived (hidden)" }] : [])]} /><small>Archived hides the package; it can be shown again later.</small></div>
-            <label className={`admin-field ${bad("order") ?? ""}`}><span>Card priority (Display order)</span><NumberInput aria-label="Display order" min={0} max={9999} step={1} value={item.order} onValueChange={n => update("order", n)} onEmpty={() => update("order", Number.NaN)} /><small>Lower number appears first (0 = top).</small>{err("order")}</label>
+            <div className={`admin-field ${bad("packageStatus") ?? ""}`}><span>When published * <InfoTip text="Show on website makes the package public (and allows offers to run). Archived hides it from customers." /></span><CapsuleSelect ariaLabel="Status" value={item.status} onChange={value => update("status", value as SalesPackage["status"])} options={[{ value: "published", label: "Show on the website" }, ...(!running ? [{ value: "archived", label: "Archived (hidden)" }] : [])]} />{err("packageStatus")}</div>
+            <label className={`admin-field ${bad("order") ?? ""}`}><span>Card priority (Display order) <InfoTip text="Sort priority on Pricing & Packages pages. Lower numbers appear first (0 = top)." /></span><NumberInput aria-label="Display order" min={0} max={9999} step={1} value={item.order} onValueChange={n => update("order", n)} onEmpty={() => update("order", Number.NaN)} />{err("order")}</label>
           </div>
           <fieldset className={s.pages} disabled={pageBusy}><legend>Show on pages</legend>
             {!shownOn(item).length && <p><span className={s.warn}>No page assigned</span> This package is not listed on a Pricing &amp; Packages page until you tick one. Its own page still works.</p>}
@@ -1332,17 +1476,37 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
         </section>
 
         {/* 4. Page design */}
-        <section className={s.sec}><div className={s.sechead}><h2>4. Page design</h2><span className={s.tag}>Required to publish</span></div>
-          <p className={s.note}>The design of this package&apos;s page, with or without an offer. Pre-filled for a new package, so you only change what you want.</p>
-          <div className="form-columns">{field("eyebrow", "Eyebrow text", 100)}{field("badge", "Card badge", 60, true, "While an offer runs, a % OFF badge is added by itself.")}</div>
-          <div className="form-columns">{field("heading", "Main heading", 160)}{field("headingHighlight", "Highlighted heading text", 120, false)}</div>
-          <div className="form-columns">{field("subheading", "Benefits subheading", 160)}</div>
-          <div className="form-columns">{field("tagline", "Price-card tagline", 100)}{field("priceDescription", "Short price description", 200)}</div>
-          <div className="form-columns">{field("ctaLabel", "Enquiry button text", 80)}{field("contactHref", "Contact link", 500, true, "mailto:, tel: or an https link.")}</div>
+        <section ref={designSectionRef} className={s.sec}><div className={s.sechead}><h2>4. Page design <InfoTip text="Headings, badge, and CTA text for this package page (with or without an offer). Pre-filled automatically for new packages." /></h2><button type="button" className={s.collapseToggle} onClick={() => setDesignOpen(open => !open)}>{designOpen ? "▾ Hide design fields" : "▸ Edit page design"}</button></div>
+          {designOpen && <>
+            <div className="form-columns">{field("eyebrow", "Eyebrow text", 100)}{field("badge", "Card badge", 60, true, "While an offer runs, a % OFF badge is added automatically.")}</div>
+            <div className="form-columns">{field("heading", "Main heading", 160)}{field("headingHighlight", "Highlighted heading text", 120, false)}</div>
+            <div className="form-columns">{field("subheading", "Benefits subheading", 160)}</div>
+            <div className="form-columns">{field("tagline", "Price-card tagline", 100)}{field("priceDescription", "Short price description", 200)}</div>
+            <div className="form-columns">{field("ctaLabel", "Enquiry button text", 80)}{field("contactHref", "Contact link", 500, true, "mailto:, tel: or an https link.")}</div>
+          </>}
         </section>
       </fieldset>
       <div className={s.savebar}>
-        <div className={s.result}>{Object.keys(errors).length > 0 && <p className="form-error" role="alert">Not published. Fix the marked fields first, or press Save draft to keep your work.</p>}{error && <p className="form-error" role="alert">{error}</p>}{message && <p role="status">{message}</p>}</div>
+        <div className={s.result}>
+          {errorKeys.length > 0 && (
+            <div className="form-error" role="alert">
+              <p>Not published. Fix {errorKeys.length} {errorKeys.length === 1 ? "field" : "fields"} below, or press Save draft to keep your work.</p>
+              <div className={s.errorChips}>
+                {errorKeys.map(key => {
+                  const meta = errorMeta(key);
+                  const secLabel = { package: "1. Package", offer: "2. Offer", display: "3. Display", design: "4. Design" }[meta.section];
+                  return (
+                    <button key={key} type="button" className={s.errorChip} onClick={() => focusErrorField(key)}>
+                      {meta.label} ({secLabel}) →
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {error && <p className="form-error" role="alert">{error}</p>}
+          {message && <p role="status">{message}</p>}
+        </div>
         <div className={s.row}><button type="button" className="admin-action" disabled={busy || !dirty} onClick={() => { const saved = JSON.parse(baseline); modeCacheRef.current = {}; setItem(saved.next); setOfferForm(saved.form); setTried(false); setError(""); }}>Discard changes</button>{draftVersion > 0 && <DangerButton disabled={busy} onClick={() => void discardDraft()}>{creating ? "Delete draft" : "Discard draft"}</DangerButton>}<button type="button" className="admin-action" disabled={busy || (!dirty && (draftVersion > 0 || !creating))} onClick={saveDraft}>Save draft</button><button className="admin-button" disabled={busy || (!dirty && !creating && !draftVersion)}>{busy ? "Working…" : creating ? "Publish" : "Publish changes"}</button></div>
       </div>
       </form>

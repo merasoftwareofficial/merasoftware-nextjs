@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CapsuleSelect } from "@/components/capsule-select";
+import { InfoTip } from "@/components/info-tip";
 import { NumberInput } from "@/components/number-input";
 import {
   ADD_ON_SORTS,
@@ -46,7 +47,6 @@ export function PackagePriceBuilder({ category, categoryEntry, addOns, choices, 
   const line = (id: string) => preview.lines.find(row => row.featureId === id);
   const discount = regularPrice > 0 && discountedPrice < regularPrice ? { amount: Math.round((regularPrice - discountedPrice) * 100) / 100, percent: Math.round((1 - discountedPrice / regularPrice) * 1000) / 10 } : null;
   return <div role="group" aria-label="Price from category and add-ons">
-    <p className={s.note}>The main price is made from the category&apos;s base price and the add-ons you tick, the same prices a custom project uses. It is fixed when you save the package: later price changes do not reach a saved package.</p>
     {!category ? <p className={s.note}>Choose a project category above to see its base price and add-ons.</p> : <>
       <p className={s.breakdown}>Base price of <b>{categoryEntry?.label ?? category}</b>: {preview.base === null ? <b>not set</b> : <b>{rupee(preview.base)}</b>}{preview.baseFrozen && " (as saved)"}</p>
       {offered.length > 0 && (
@@ -98,9 +98,9 @@ export function PackagePriceBuilder({ category, categoryEntry, addOns, choices, 
       {error("services")}
     </>}
     <div className={s.cols3} role="group" aria-label="Prices">
-      <div className={`admin-field ${bad("regularPrice") ?? ""}`}><span>Main price (₹ one-time)</span><p className={s.mainPrice} aria-label="Main price (₹)">{preview.total === null ? "—" : rupee(preview.total)}</p><small>Made from the parts above. Shown crossed out.</small>{error("regularPrice")}</div>
-      <label className={`admin-field ${bad("discountedPrice") ?? ""}`}><span>Discount price (₹) *</span><NumberInput aria-label="Discount price (₹)" min={0} max={10000000} step="0.01" value={discountedPrice} onValueChange={onDiscount} onEmpty={() => onDiscount(Number.NaN)} />
-        <small>{discount ? `₹${discount.amount.toLocaleString("en-IN")} discount (${discount.percent}% off). ` : "Same as the main price: no discount. "}What the customer pays when no offer runs.</small>{error("discountedPrice")}</label>
+      <div className={`admin-field ${bad("regularPrice") ?? ""}`}><span>Main price (₹ one-time) <InfoTip text="Auto-calculated from the category base price plus ticked add-ons. Frozen on save and shown crossed out when discounted." /></span><p className={s.mainPrice} aria-label="Main price (₹)">{preview.total === null ? "—" : rupee(preview.total)}</p>{error("regularPrice")}</div>
+      <label className={`admin-field ${bad("discountedPrice") ?? ""}`}><span>Discount price (₹) * <InfoTip text="What the customer pays when no offer is running. Set below the main price to show a package discount." /></span><NumberInput aria-label="Discount price (₹)" min={0} max={10000000} step="0.01" value={discountedPrice} onValueChange={onDiscount} onEmpty={() => onDiscount(Number.NaN)} />
+        {discount && <small>{`₹${discount.amount.toLocaleString("en-IN")} discount (${discount.percent}% off).`}</small>}{error("discountedPrice")}</label>
     </div>
   </div>;
 }
