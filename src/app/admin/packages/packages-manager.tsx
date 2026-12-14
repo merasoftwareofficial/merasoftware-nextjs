@@ -729,6 +729,12 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
       || (prevPkg.monthly?.graceReminderDays ?? null) !== (nextPkg.monthly?.graceReminderDays ?? null)) {
       changes.push("Monthly reminder timing updated");
     }
+    if ((prevPkg.monthly?.graceEndAction || "pause_and_expire") !== (nextPkg.monthly?.graceEndAction || "pause_and_expire")) {
+      changes.push("Monthly grace end action updated");
+    }
+    if (Number(prevPkg.paymentRule?.overdueDeactivateDays ?? 0) !== Number(nextPkg.paymentRule?.overdueDeactivateDays ?? 0)) {
+      changes.push(`Advance balance overdue deactivation: ${prevPkg.paymentRule?.overdueDeactivateDays ?? 0} → ${nextPkg.paymentRule?.overdueDeactivateDays ?? 0} days`);
+    }
     if (JSON.stringify(prevPkg.terms || []) !== JSON.stringify(nextPkg.terms || [])) changes.push("Terms updated");
     if ((prevPkg.name || "") !== (nextPkg.name || "") || (prevPkg.description || "") !== (nextPkg.description || "")
       || JSON.stringify(prevPkg.inclusions || []) !== JSON.stringify(nextPkg.inclusions || [])) {
