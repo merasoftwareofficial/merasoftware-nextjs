@@ -234,7 +234,7 @@ export function OfferCampaignsPanel({
 
   // Automated-Message-System style composer
   const [subject, setSubject] = useState("");
-  const [messageText, setMessageText] = useState(() => offerStarterText(offers[0]));
+  const [messageText, setMessageText] = useState("");
   const [media, setMedia] = useState<BroadcastMedia | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
 
@@ -1327,9 +1327,10 @@ export function OfferCampaignsPanel({
 
             <div className={s.field}>
               <span className={s.fieldLabel}>1. Select Offer (optional — prioritizes linked templates)</span>
-              <div className={s.offerSelectRow}>
+              <div className={`${s.offerSelectRow} ${selectedOffer ? s.offerSelectRowSplit : ""}`}>
                 <CapsuleSelect
                   ariaLabel="Select Offer"
+                  className={s.fullCapsule}
                   value={selectedOfferSlug}
                   disabled={busy}
                   onChange={value => handleSelectOffer(value)}
@@ -1344,7 +1345,7 @@ export function OfferCampaignsPanel({
                 {selectedOffer && (
                   <button
                     type="button"
-                    className={s.btnSecondary}
+                    className={s.offerTargetBtn}
                     disabled={busy}
                     onClick={() => setTargetModalOpen(true)}
                   >
@@ -1358,6 +1359,7 @@ export function OfferCampaignsPanel({
               <span className={s.fieldLabel}>2. Target Audience (Multi-select)</span>
               <CapsuleSelect
                 ariaLabel="Target Audience"
+                className={s.fullCapsule}
                 value=""
                 disabled={busy || !catalog}
                 onChange={val => addGroup(val)}
@@ -1443,6 +1445,7 @@ export function OfferCampaignsPanel({
                   <span className={s.fieldLabel}>3. Saved template</span>
                   <CapsuleSelect
                     ariaLabel="Offer Templates"
+                    className={s.fullCapsule}
                     value={templateId}
                     disabled={busy || !catalog}
                     onChange={id => {
@@ -1492,6 +1495,7 @@ export function OfferCampaignsPanel({
                   <span className={s.fieldLabel}>Channel</span>
                   <CapsuleSelect
                     ariaLabel="Delivery Channel"
+                    className={s.fullCapsule}
                     value={channel}
                     disabled={busy}
                     onChange={val => {
@@ -1625,6 +1629,39 @@ export function OfferCampaignsPanel({
 
             <div className={s.field}>
               <span className={s.fieldLabel}>5. Message text</span>
+              {media && (
+                <div className={s.inlineMediaStrip}>
+                  {media.kind === "video" ? (
+                    <video src={media.url} preload="metadata" className={s.inlineMediaThumb} />
+                  ) : (
+                    <img src={media.url} alt="Attached media" className={s.inlineMediaThumb} />
+                  )}
+                  <div className={s.inlineMediaMeta}>
+                    <strong style={{ fontSize: "0.82rem" }}>
+                      {media.kind === "video" ? "Video attached" : "Image attached"} — message below sends as caption
+                    </strong>
+                    <span className={captionTooLong ? s.subjectWarn : s.muted}>
+                      Caption length: {resolvedTextLength} / 1024 chars
+                    </span>
+                  </div>
+                  <div className={s.inlineMediaActions}>
+                    <button type="button" className={s.miniBtn} disabled={busy} onClick={() => setMediaOpen(true)}>
+                      Change
+                    </button>
+                    <button
+                      type="button"
+                      className={s.miniBtn}
+                      disabled={busy}
+                      onClick={() => {
+                        setMedia(null);
+                        setPreview(null);
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              )}
               <VisualTextEditor
                 ariaLabel="Offer campaign message text"
                 mode="message"
@@ -1633,21 +1670,31 @@ export function OfferCampaignsPanel({
                   setMessageText(next);
                   setPreview(null);
                 }}
-                placeholder="Write your offer message here…"
+                placeholder={media ? "Write the caption for your attached media…" : "Write your offer message here…"}
                 minHeight={110}
                 showUnderline={false}
                 showOrderedList={false}
                 disabled={busy}
                 handleRef={editorRef}
                 extraToolbar={
-                  <button
-                    type="button"
-                    className={s.miniBtn}
-                    disabled={busy || !hasContent}
-                    onClick={() => void runAction(previewMessage)}
-                  >
-                    Preview
-                  </button>
+                  <div className={s.toolbarBtnGroup}>
+                    <button
+                      type="button"
+                      className={s.miniBtn}
+                      disabled={busy}
+                      onClick={() => setMediaOpen(true)}
+                    >
+                      {media ? "Change media" : "+ Add media"}
+                    </button>
+                    <button
+                      type="button"
+                      className={s.miniBtn}
+                      disabled={busy || !hasContent}
+                      onClick={() => void runAction(previewMessage)}
+                    >
+                      Preview
+                    </button>
+                  </div>
                 }
               />
 
@@ -1677,56 +1724,6 @@ export function OfferCampaignsPanel({
                   Select an Offer above so {"{{offer_title}}"} / {"{{offer_price}}"} / {"{{offer_url}}"} can be filled automatically.
                 </span>
               )}
-              {media && (
-                <span className={captionTooLong ? s.subjectWarn : s.muted}>
-                  Media attached: your message text above goes directly as the media caption ({resolvedTextLength} / 1024 chars).
-                </span>
-              )}
-              {hoveredVar && (
-                <div
-                  className={s.varHoverTip}
-                  role="tooltip"
-                  style={{ left: hoveredVar.left, top: hoveredVar.top }}
-                >
-                  <div className={s.varHoverTipHead}>
-                    <span>{hoveredVar.ph.label}</span>
-                    <code>{hoveredVar.ph.token}</code>
-                  </div>
-                  <div className={s.varHoverTipDesc}>{hoveredVar.ph.description}</div>
-                  <div className={s.varHoverTipEx}>Example: {hoveredVar.ph.example}</div>
-                </div>
-              )}
-            </div>
-            </div>
-
-            <div className={s.field}>
-              <div className={s.btnRow}>
-                <button type="button" className={s.btnSecondary} disabled={busy} onClick={() => setMediaOpen(true)}>
-                  {media ? "Change media" : "Add media (optional)"}
-                </button>
-                {media && (
-                  <button
-                    type="button"
-                    className={s.btnSecondary}
-                    disabled={busy}
-                    onClick={() => {
-                      setMedia(null);
-                      setPreview(null);
-                    }}
-                  >
-                    Remove media
-                  </button>
-                )}
-              </div>
-              {media && (
-                <div className={s.mediaBox}>
-                  {media.kind === "video" ? (
-                    <video src={media.url} controls preload="metadata" style={{ maxWidth: "100%", maxHeight: 200 }} />
-                  ) : (
-                    <img src={media.url} alt="Selected media" style={{ maxWidth: "100%", maxHeight: 200 }} />
-                  )}
-                </div>
-              )}
               {mediaOpen && (
                 <ImageChooser
                   allowVideo
@@ -1749,6 +1746,21 @@ export function OfferCampaignsPanel({
                   }}
                 />
               )}
+              {hoveredVar && (
+                <div
+                  className={s.varHoverTip}
+                  role="tooltip"
+                  style={{ left: hoveredVar.left, top: hoveredVar.top }}
+                >
+                  <div className={s.varHoverTipHead}>
+                    <span>{hoveredVar.ph.label}</span>
+                    <code>{hoveredVar.ph.token}</code>
+                  </div>
+                  <div className={s.varHoverTipDesc}>{hoveredVar.ph.description}</div>
+                  <div className={s.varHoverTipEx}>Example: {hoveredVar.ph.example}</div>
+                </div>
+              )}
+            </div>
             </div>
 
             <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e2e8f0" }}>
@@ -1927,13 +1939,26 @@ export function OfferCampaignsPanel({
                   ))
                 ) : (
                   <div className={s.waBubble}>
+                    {media && (
+                      <div className={s.waBubbleMedia}>
+                        {media.kind === "video" ? (
+                          <video src={media.url} controls preload="metadata" />
+                        ) : (
+                          <img src={media.url} alt="WhatsApp media preview" />
+                        )}
+                      </div>
+                    )}
                     {samplePreviewText ? (
-                      <>
+                      <div>
                         <VisualText value={samplePreviewText} />
                         {sampleStopFooter ? (
                           <p style={{ marginTop: 10, marginBottom: 0, opacity: 0.8 }}>{sampleStopFooter}</p>
                         ) : null}
-                      </>
+                      </div>
+                    ) : media ? (
+                      sampleStopFooter ? (
+                        <p style={{ margin: 0, opacity: 0.8 }}>{sampleStopFooter}</p>
+                      ) : null
                     ) : (
                       "Write a message to preview…"
                     )}
@@ -1956,7 +1981,16 @@ export function OfferCampaignsPanel({
                       <strong>Subject:</strong> {samplePreviewSubject || "(Email subject required)"}
                     </div>
                     <div className={s.emailBody}>
-                      {samplePreviewText ? <VisualText value={samplePreviewText} /> : "Write a message to preview…"}
+                      {media && (
+                        <div className={s.emailPreviewMedia}>
+                          {media.kind === "video" ? (
+                            <video src={media.url} controls preload="metadata" />
+                          ) : (
+                            <img src={media.url} alt="Email media preview" />
+                          )}
+                        </div>
+                      )}
+                      {samplePreviewText ? <VisualText value={samplePreviewText} /> : media ? null : "Write a message to preview…"}
                     </div>
                   </div>
                 )}

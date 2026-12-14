@@ -200,11 +200,57 @@
   cursor: pointer;
 }
 
+.fullCapsule {
+  width: 100%;
+  display: block;
+}
+
+.fullCapsule > button {
+  width: 100%;
+  justify-content: space-between;
+}
+
 .offerSelectRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+  align-items: stretch;
+}
+
+.offerSelectRowSplit {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.offerTargetBtn {
+  width: 100%;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 600;
+  font-size: 0.86rem;
+  cursor: pointer;
+  padding: 8px 14px;
+}
+
+.offerTargetBtn:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+.offerTargetBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .offerSelectRowSplit {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .chips {
@@ -327,6 +373,78 @@
   color: #14532d;
   line-height: 1.45;
   white-space: pre-wrap;
+  display: grid;
+  gap: 10px;
+}
+
+.waBubbleMedia {
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(20, 83, 45, 0.08);
+  border: 1px solid rgba(20, 83, 45, 0.12);
+}
+
+.waBubbleMedia img,
+.waBubbleMedia video {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+}
+
+.emailPreviewMedia {
+  margin-bottom: 12px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.emailPreviewMedia img,
+.emailPreviewMedia video {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+}
+
+.inlineMediaStrip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+}
+
+.inlineMediaThumb {
+  width: 56px;
+  height: 44px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid #cbd5e1;
+  flex-shrink: 0;
+  background: #e2e8f0;
+}
+
+.inlineMediaMeta {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.inlineMediaActions {
+  display: inline-flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.toolbarBtnGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .emailMock {
@@ -441,7 +559,7 @@
 
 .gridTemplateChannel {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   align-items: start;
 }
@@ -480,10 +598,18 @@
 }
 
 .tplActions {
-  display: inline-flex;
+  display: flex;
+  width: 100%;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.tplActions > button {
+  flex: 1 1 0;
+  min-width: fit-content;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .tplPromptRow {
