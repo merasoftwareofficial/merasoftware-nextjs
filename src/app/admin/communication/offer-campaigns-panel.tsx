@@ -7,7 +7,7 @@ import { EmailPreview, emptyDoc } from "@/app/admin/email-control/email-editor";
 import { CapsuleSelect, type CapsuleOption } from "@/components/capsule-select";
 import { useConfirmDialog } from "@/components/admin-confirm-dialog";
 import { ImageChooser } from "@/components/image-chooser";
-import { VisualTextEditor, type VisualTextEditorHandle } from "@/components/visual-text-editor";
+import { VisualText, VisualTextEditor, type VisualTextEditorHandle } from "@/components/visual-text-editor";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 import { formatIndiaDate } from "@/lib/date-time";
 import type { MediaAsset } from "@/lib/repo/types";
@@ -478,7 +478,8 @@ export function OfferCampaignsPanel({
     hasContent;
 
   function buildComposition({ resolveOffers = true }: { resolveOffers?: boolean } = {}) {
-    const contentDoc = markupToBroadcastDoc(messageText, resolveOffers ? (selectedOffer ?? undefined) : undefined);
+    const activeOffer = resolveOffers ? (selectedOffer ?? undefined) : undefined;
+    const contentDoc = markupToBroadcastDoc(messageText, activeOffer);
     // When media is attached, all message text goes into the media's caption (1 combined WhatsApp/Email message).
     return {
       version: 2 as const,
@@ -486,7 +487,7 @@ export function OfferCampaignsPanel({
       media,
       caption: media && messageText.trim() ? contentDoc : emptyDoc,
       position: "after" as const,
-      subject,
+      subject: resolveOfferTokens(subject, activeOffer),
     };
   }
 
@@ -539,14 +540,19 @@ export function OfferCampaignsPanel({
     if (matching.length > 0) {
       // Auto-select latest linked template for this offer
       loadTemplateIntoEditor(matching[0]);
-    } else if (offer) {
-      setTemplateId("");
-      setTemplateName("");
-      setIsUniversalDefault(false);
-      setSavedSnap(null);
-      setMedia(null);
-      setSubject(`Special Offer: ${offer.title}`);
-      setMessageText(offerStarterText(offer));
+    } else {
+      const universal = templates.find(t => t.isUniversalDefault);
+      if (universal) {
+        loadTemplateIntoEditor(universal);
+      } else if (offer) {
+        setTemplateId("");
+        setTemplateName("");
+        setIsUniversalDefault(false);
+        setSavedSnap(null);
+        setMedia(null);
+        setSubject(`Special Offer: ${offer.title}`);
+        setMessageText(offerStarterText(offer));
+      }
     }
   }
 
@@ -764,6 +770,8 @@ export function OfferCampaignsPanel({
 
   const selectedRun = runs.find(r => r.id === selectedRunId) || runs[0] || null;
   const samplePreviewText = resolveOfferTokens(messageText, selectedOffer ?? undefined).replaceAll("{{name}}", "Rahul Sharma");
+  const samplePreviewSubject = resolveOfferTokens(subject, selectedOffer ?? undefined);
+  const sampleStopFooter = optOut.whatsappText.split("{{trigger}}").join(optOut.trigger);
 
   if (!portalAdmin) {
     return (
@@ -1845,7 +1853,18 @@ export function OfferCampaignsPanel({
                     </div>
                   ))
                 ) : (
-                  <div className={s.waBubble}>{samplePreviewText || "Write a message to preview…"}</div>
+                  <div className={s.waBubble}>
+                    {samplePreviewText ? (
+                      <>
+                        <VisualText value={samplePreviewText} />
+                        {sampleStopFooter ? (
+                          <p style={{ marginTop: 10, marginBottom: 0, opacity: 0.8 }}>{sampleStopFooter}</p>
+                        ) : null}
+                      </>
+                    ) : (
+                      "Write a message to preview…"
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -1855,15 +1874,17 @@ export function OfferCampaignsPanel({
                 <span className={s.fieldLabel}>Email</span>
                 {preview ? (
                   <>
-                    <span className={s.muted}>Subject: {preview.subject || subject || "(no subject)"}</span>
+                    <span className={s.muted}>Subject: {preview.subject || samplePreviewSubject || "(no subject)"}</span>
                     <EmailPreview html={preview.html} />
                   </>
                 ) : (
                   <div className={s.emailMock}>
                     <div className={s.emailHeader}>
-                      <strong>Subject:</strong> {subject || "(Email subject required)"}
+                      <strong>Subject:</strong> {samplePreviewSubject || "(Email subject required)"}
                     </div>
-                    <div className={s.emailBody}>{samplePreviewText || "Write a message to preview…"}</div>
+                    <div className={s.emailBody}>
+                      {samplePreviewText ? <VisualText value={samplePreviewText} /> : "Write a message to preview…"}
+                    </div>
                   </div>
                 )}
               </div>
