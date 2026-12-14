@@ -6,6 +6,7 @@ import { readSalesCatalogue, requireSalesAdmin } from "@/lib/sales-catalogue-ser
 import { settingsRepo } from "@/lib/repo";
 import { resolvedOffers, DEFAULT_UNIVERSAL_TERMS, DEFAULT_OFFER_LISTING } from "@/lib/offers";
 import { OFFER_SECTIONS, offerSection } from "@/lib/admin-offers";
+import { portalAddresses } from "@/lib/portal";
 import { OffersManager } from "./offers-manager";
 import s from "./offers-manager.module.css";
 
@@ -31,6 +32,6 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
     <nav className={s.tabs} aria-label="Offer management sections">{OFFER_SECTIONS.map(item => <Link key={item.id} href={`/admin/offers?section=${item.id}`} aria-current={section === item.id ? "page" : undefined}>{item.label}</Link>)}</nav>
     <div className={s.actions}><Link className="admin-action" href="/admin/packages">Manage packages →</Link><Link className="admin-action" href="/admin/plans">Manage service plans →</Link></div>
     <p className="admin-subtitle">{OFFER_SECTIONS.find(item => item.id === section)!.description}</p>
-    <OffersManager key={section} section={section} initialOffers={offers} initialTerms={settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS} initialListing={settings.offerListing ?? DEFAULT_OFFER_LISTING} packages={catalogue?.packages ?? []} plans={catalogue?.plans ?? []} />
+    <OffersManager key={section} section={section} initialOffers={offers} initialTerms={settings.offerUniversalTerms ?? DEFAULT_UNIVERSAL_TERMS} initialListing={settings.offerListing ?? DEFAULT_OFFER_LISTING} packages={catalogue?.packages ?? []} plans={catalogue?.plans ?? []} portalUrl={portalAddresses().portalUrl} />
   </main>;
 }

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JSONContent } from "@tiptap/core";
 import { EmailPreview, emptyDoc } from "@/app/admin/email-control/email-editor";
 import { CapsuleSelect, type CapsuleOption } from "@/components/capsule-select";
+import { OfferTargetsModal } from "@/app/admin/offers/targets/offer-targets-modal";
 import { useConfirmDialog } from "@/components/admin-confirm-dialog";
 import { ImageChooser } from "@/components/image-chooser";
 import { VisualText, VisualTextEditor, type VisualTextEditorHandle } from "@/components/visual-text-editor";
@@ -170,10 +171,12 @@ function runStateBadge(state: string) {
 export function OfferCampaignsPanel({
   active,
   portalAdmin = false,
+  portalUrl = "",
   offers,
 }: {
   active: boolean;
   portalAdmin?: boolean;
+  portalUrl?: string;
   offers: OfferPreviewItem[];
 }) {
   const [subView, setSubView] = useState<SubView>("overview");
@@ -191,6 +194,8 @@ export function OfferCampaignsPanel({
 
   // Offer & Template linking
   const [selectedOfferSlug, setSelectedOfferSlug] = useState("");
+  const [offerTargetCount, setOfferTargetCount] = useState<number | null>(null);
+  const [targetModalOpen, setTargetModalOpen] = useState(false);
   const [templateId, setTemplateId] = useState("");
   const [templateName, setTemplateName] = useState("");
   const [isUniversalDefault, setIsUniversalDefault] = useState(false);
@@ -529,9 +534,39 @@ export function OfferCampaignsPanel({
     setNotice("");
   }
 
+  const loadOfferTargetCount = useCallback(async (slug: string, signal?: AbortSignal) => {
+    if (!slug || !portalAdmin) {
+      setOfferTargetCount(null);
+      return;
+    }
+    try {
+      const response = await fetch(`/api/offer-targets/offers/${encodeURIComponent(slug)}`, { cache: "no-store", signal });
+      if (!response.ok || signal?.aborted) return;
+      const result = await response.json();
+      if (!signal?.aborted) setOfferTargetCount(typeof result?.data?.counts?.total === "number" ? result.data.counts.total : 0);
+    } catch {
+      if (!signal?.aborted) setOfferTargetCount(null);
+    }
+  }, [portalAdmin]);
+
+  useEffect(() => {
+    if (!liveActive || !selectedOfferSlug) {
+      setOfferTargetCount(null);
+      return;
+    }
+    const controller = new AbortController();
+    void loadOfferTargetCount(selectedOfferSlug, controller.signal);
+    return () => controller.abort();
+  }, [liveActive, selectedOfferSlug, loadOfferTargetCount]);
+
   function handleSelectOffer(slug: string) {
     setSelectedOfferSlug(slug);
     setPreview(null);
+    setGroups(prev => {
+      const base = prev.filter(id => !id.startsWith("offer_targets:"));
+      if (slug) return [...base, `offer_targets:${slug}`];
+      return base.length ? base : ["leads:OfferSubscription"];
+    });
     if (!slug) return;
     const offer = offers.find(item => item.slug === slug);
     const matching = templates
@@ -765,7 +800,15 @@ export function OfferCampaignsPanel({
   const audienceLabel = (raw: string) =>
     raw
       .split(",")
-      .map(id => catalog?.groups.find(row => row.id === id.trim())?.label || id.trim())
+      .map(part => {
+        const id = part.trim();
+        if (id.startsWith("offer_targets:")) {
+          const slug = id.slice("offer_targets:".length);
+          const offer = offers.find(row => row.slug === slug);
+          return `Target Audience: ${offer?.title || slug}`;
+        }
+        return catalog?.groups.find(row => row.id === id)?.label || id;
+      })
       .join(", ");
 
   const selectedRun = runs.find(r => r.id === selectedRunId) || runs[0] || null;
@@ -1284,19 +1327,31 @@ export function OfferCampaignsPanel({
 
             <div className={s.field}>
               <span className={s.fieldLabel}>1. Select Offer (optional — prioritizes linked templates)</span>
-              <CapsuleSelect
-                ariaLabel="Select Offer"
-                value={selectedOfferSlug}
-                disabled={busy}
-                onChange={value => handleSelectOffer(value)}
-                options={[
-                  { value: "", label: "No specific offer (show all offer templates)" },
-                  ...offers.map(offer => ({
-                    value: offer.slug,
-                    label: `${offer.title} — ₹${offer.offerPrice.toLocaleString("en-IN")} (${offer.status})`,
-                  })),
-                ]}
-              />
+              <div className={s.offerSelectRow}>
+                <CapsuleSelect
+                  ariaLabel="Select Offer"
+                  value={selectedOfferSlug}
+                  disabled={busy}
+                  onChange={value => handleSelectOffer(value)}
+                  options={[
+                    { value: "", label: "No specific offer (show all offer templates)" },
+                    ...offers.map(offer => ({
+                      value: offer.slug,
+                      label: `${offer.title} — ₹${offer.offerPrice.toLocaleString("en-IN")} (${offer.status})`,
+                    })),
+                  ]}
+                />
+                {selectedOffer && (
+                  <button
+                    type="button"
+                    className={s.btnSecondary}
+                    disabled={busy}
+                    onClick={() => setTargetModalOpen(true)}
+                  >
+                    Target Audience{offerTargetCount !== null ? ` (${offerTargetCount})` : ""}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className={s.field}>
@@ -1311,6 +1366,15 @@ export function OfferCampaignsPanel({
                     value: "",
                     label: !catalog ? "Loading groups…" : groups.length ? "Add another Lead or Client group…" : "Choose Target Audience…",
                   }];
+                  if (selectedOffer) {
+                    const targetGroupId = `offer_targets:${selectedOffer.slug}`;
+                    opts.push({ value: "__hdr_offer_target", label: "── Selected Offer ──", disabled: true });
+                    opts.push({
+                      value: targetGroupId,
+                      label: `Target Audience: ${selectedOffer.title}${offerTargetCount !== null ? ` (${offerTargetCount})` : ""}${groups.includes(targetGroupId) ? " · selected" : ""}`,
+                      disabled: groups.includes(targetGroupId),
+                    });
+                  }
                   if (leadGroups.length > 0) {
                     opts.push({ value: "__hdr_leads", label: "── Leads ──", disabled: true });
                     for (const row of leadGroups) {
@@ -1338,9 +1402,18 @@ export function OfferCampaignsPanel({
                 <div className={s.chips}>
                   {groups.map(id => {
                     const item = catalog?.groups.find(row => row.id === id);
+                    const chipLabel = id.startsWith("offer_targets:")
+                      ? (() => {
+                          const slug = id.slice("offer_targets:".length);
+                          const matchedOffer = offers.find(o => o.slug === slug);
+                          return `Target Audience: ${matchedOffer?.title || slug}`;
+                        })()
+                      : item
+                        ? `${item.kind === "clients" ? "Clients" : "Leads"}: ${item.label}`
+                        : id;
                     return (
                       <span key={id} className={s.chip}>
-                        {item ? `${item.kind === "clients" ? "Clients" : "Leads"}: ${item.label}` : id}
+                        {chipLabel}
                         <button type="button" className={s.chipRemove} disabled={busy} onClick={() => removeGroup(id)}>
                           ×
                         </button>
@@ -2079,6 +2152,28 @@ export function OfferCampaignsPanel({
       )}
 
       {confirmDialog}
+      <OfferTargetsModal
+        offer={
+          targetModalOpen && selectedOffer
+            ? (() => {
+                const end = selectedOffer.endsAt ? Date.parse(selectedOffer.endsAt) : NaN;
+                const running = selectedOffer.status === "published" && (!selectedOffer.endsAt || (Number.isFinite(end) && end > Date.now()));
+                return {
+                  slug: selectedOffer.slug,
+                  title: selectedOffer.title,
+                  running,
+                  ended: selectedOffer.status === "published" && !running,
+                };
+              })()
+            : null
+        }
+        portalUrl={portalUrl}
+        onClose={() => setTargetModalOpen(false)}
+        onChanged={() => {
+          if (selectedOfferSlug) void loadOfferTargetCount(selectedOfferSlug);
+          void loadAudiences();
+        }}
+      />
     </div>
   );
 }

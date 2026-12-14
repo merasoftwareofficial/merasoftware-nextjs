@@ -28,4 +28,14 @@
 .error,.notice,.warn{margin:0;padding:12px;border-radius:8px;font-size: var(--fs-ui);line-height:1.5}
 .error{background:#f8dfdb;color:#8b2a21}.notice{background:var(--surface);color:var(--brand-link)}.warn{background:#fdf1d7;color:#7a5200}
 .skipped{font-size: var(--fs-ui)}.skipped summary{cursor:pointer;font-weight:600}.skipped ul{margin:8px 0 0;padding-left:18px}
-@media(max-width:760px){.list li{grid-template-columns:1fr}.panel button.primary{margin-left:0}}
+.rowActions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.panel button.dangerBtn{border-color:color-mix(in srgb,#8b2a21 35%,var(--pn-line,var(--line)));color:#8b2a21;background:color-mix(in srgb,#f8dfdb 45%,var(--pn-card,var(--paper)))}
+.panel button.dangerBtn:hover:not(:disabled){background:#f8dfdb}
+.modalBackdrop{position:fixed;inset:0;z-index:1200;background:rgba(15,23,42,.56);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px}
+.modalDialog{width:min(980px,100%);max-height:min(88vh,860px);display:grid;grid-template-rows:auto minmax(0,1fr);border:1px solid var(--pn-line,var(--line));border-radius:18px;background:var(--pn-card,var(--paper));color:var(--pn-text,inherit);box-shadow:0 24px 64px rgba(15,23,42,.28);overflow:hidden}
+.modalHeader{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:18px 22px;border-bottom:1px solid var(--pn-line,var(--line));background:var(--pn-raised,var(--surface))}
+.modalTitle{margin:0;font-size:18px;font-weight:700;line-height:1.3}
+.modalSubtitle{margin:4px 0 0;font-size:var(--fs-meta);color:var(--pn-muted,var(--muted))}
+.modalClose{min-height:36px;min-width:36px;padding:0 12px;border:1px solid var(--pn-line,var(--line));border-radius:999px;background:var(--pn-card,var(--paper));color:inherit;font-size:18px;line-height:1;cursor:pointer}
+.modalBody{overflow-y:auto;padding:16px 22px 22px}
+@media(max-width:760px){.list li{grid-template-columns:1fr}.panel button.primary{margin-left:0}.rowActions{justify-content:flex-start}.modalBackdrop{padding:10px}.modalHeader,.modalBody{padding:14px}}

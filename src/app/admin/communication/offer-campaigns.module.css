@@ -200,6 +200,13 @@
   cursor: pointer;
 }
 
+.offerSelectRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

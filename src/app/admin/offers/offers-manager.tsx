@@ -5,10 +5,11 @@ import Link from "@/components/link";
 import { CapsuleSelect } from "@/components/capsule-select";
 import { useServerTime } from "@/components/use-server-time";
 import { useUnsavedGuard } from "@/components/unsaved-guard";
-import { offerState, type OfferState } from "@/lib/admin-offers";
+import { offerIsRunning, offerState, type OfferState } from "@/lib/admin-offers";
 import { formatIndiaDateTime } from "@/lib/date-time";
 import type { Offer, OfferListing } from "@/lib/offers";
 import type { QuotedPackage, SalesCatalogue } from "@/lib/sales-packages";
+import { OfferTargetsModal, type OfferTargetsModalOffer } from "./targets/offer-targets-modal";
 import s from "./offers-manager.module.css";
 
 function Lines({ label, value, change }: { label: string; value: string[]; change: (value: string[]) => void }) {
@@ -34,6 +35,7 @@ export function OffersManager({
   section,
   packages = [],
   plans = [],
+  portalUrl = "",
 }: {
   initialOffers: Offer[];
   initialTerms: string[];
@@ -41,8 +43,10 @@ export function OffersManager({
   section: string;
   packages?: QuotedPackage[];
   plans?: NonNullable<SalesCatalogue["plans"]>;
+  portalUrl?: string;
 }) {
   const [filter, setFilter] = useState<"all" | OfferState>("all");
+  const [targetOffer, setTargetOffer] = useState<OfferTargetsModalOffer | null>(null);
   const now = useServerTime();
   const [terms, setTerms] = useState(initialTerms);
   const [savedTerms, setSavedTerms] = useState(initialTerms);
@@ -253,7 +257,22 @@ export function OffersManager({
                     <td style={{ whiteSpace: "nowrap" }}>{formatIndiaDateTime(offer.endsAt)}</td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                       <div style={{ display: "inline-flex", gap: 12, alignItems: "center" }}>
-                        <Link className="admin-action" href={`/admin/offers/targets/${encodeURIComponent(offer.slug)}`}>Target people →</Link>
+                        <button
+                          type="button"
+                          className="admin-action"
+                          style={{ background: "none", border: 0, padding: 0, cursor: "pointer", font: "inherit" }}
+                          onClick={() => {
+                            const running = offerIsRunning(offer);
+                            setTargetOffer({
+                              slug: offer.slug,
+                              title: offer.title,
+                              running,
+                              ended: offer.status === "published" && !running,
+                            });
+                          }}
+                        >
+                          Target Audience
+                        </button>
                         <Link className="admin-action" href={editDestination(offer)}>Edit →</Link>
                         {offer.status === "published" && pkg && (
                           <Link className="admin-action" href={`/package/${encodeURIComponent(pkg.id)}`} target="_blank" rel="noreferrer">View ↗</Link>
@@ -268,6 +287,7 @@ export function OffersManager({
         </div>
       )}
       {notices}
+      <OfferTargetsModal offer={targetOffer} portalUrl={portalUrl} onClose={() => setTargetOffer(null)} />
     </div>
   );
 }

@@ -25,7 +25,7 @@ async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> 
 }
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Request failed.";
 
-export function OfferTargetsPanel({ slug, running, ended, portalUrl = "" }: { slug: string; running: boolean; ended: boolean; portalUrl?: string }) {
+export function OfferTargetsPanel({ slug, running, ended, portalUrl = "", onChanged }: { slug: string; running: boolean; ended: boolean; portalUrl?: string; onChanged?: () => void }) {
   const offerPath = `offers/${encodeURIComponent(slug)}`;
   const [rows, setRows] = useState<Row[] | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
@@ -65,7 +65,7 @@ export function OfferTargetsPanel({ slug, running, ended, portalUrl = "" }: { sl
   };
   const act = async (work: () => Promise<unknown>) => {
     setBusy(true); setError("");
-    try { await work(); await load(); }
+    try { await work(); await load(); onChanged?.(); }
     catch (failure) { setError(errorText(failure)); await load().catch(() => {}); }
     finally { setBusy(false); }
   };
@@ -166,7 +166,33 @@ export function OfferTargetsPanel({ slug, running, ended, portalUrl = "" }: { sl
         ? <div className={s.field}>Offer stage<span className={s.tag}>Matured</span></div>
         : <div className={s.field}><span>Offer stage</span><CapsuleSelect ariaLabel="Offer stage" value={row.stage} disabled={busy} onChange={value => void act(() => api(`people/${row.id}/stage`, "PATCH", { stage: value }))} options={[...(stages.some(stage => stage.value === row.stage) ? [] : [{ value: row.stage, label: label(row.stage), disabled: true }]), ...stages]} /></div>}
       </div>
-      <div className={s.cell}>{row.stage !== "Won" && <button type="button" disabled={busy} onClick={() => void act(() => api(`people/${row.id}/bought`, "POST", {}))}>Bought this offer</button>}</div>
+      <div className={s.cell}>
+        <div className={s.rowActions}>
+          {row.stage !== "Won" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void act(async () => {
+                await api(`people/${row.id}/bought`, "POST", {});
+                setNotice("Marked as bought and removed from this offer's target audience.");
+              })}
+            >
+              Bought this offer
+            </button>
+          )}
+          <button
+            type="button"
+            className={s.dangerBtn}
+            disabled={busy}
+            onClick={() => void act(async () => {
+              await api(`people/${row.id}`, "DELETE");
+              setNotice("Removed from this offer's target audience.");
+            })}
+          >
+            Remove
+          </button>
+        </div>
+      </div>
     </li>)}</ul>}
   </div>;
 }
