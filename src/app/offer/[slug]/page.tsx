@@ -10,12 +10,30 @@ import { phoneCountries } from "@/lib/phone-countries";
 import { offerView } from "@/lib/package-design";
 import { visualHtmlToPlainText } from "@/lib/visual-text";
 import { packagePath, packagesHref, readPublicPackagesOrNone } from "@/lib/package-pages-server";
+import { SITE_NAME, SITE_URL } from "@/lib/structured-data";
 export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const offer = publishedOffers((await getCachedSettings()).offers).find(item => item.slug === slug);
-  return { title: offer?.title ?? "Offer not found", description: visualHtmlToPlainText(offer?.description), robots: { index: false, follow: false } };
+  if (!offer) return { title: "Offer not found", robots: { index: false, follow: false } };
+  const title = offer.title;
+  const description = visualHtmlToPlainText(offer.description);
+  const ogImage = `/og?${new URLSearchParams({ title, label: "Offer" })}`;
+  return {
+    title,
+    description,
+    robots: { index: false, follow: false },
+    openGraph: {
+      title,
+      description,
+      url: `${SITE_URL}/offer/${encodeURIComponent(offer.slug)}`,
+      siteName: SITE_NAME,
+      type: "website",
+      images: [{ url: ogImage, width: 1200, height: 630, alt: title }],
+    },
+    twitter: { card: "summary_large_image", title, description, images: [ogImage] },
+  };
 }
 export default async function Page({ params }: Props) {
   const [{ slug }, settings, user] = await Promise.all([params, getCachedSettings(), getSessionUser()]);
