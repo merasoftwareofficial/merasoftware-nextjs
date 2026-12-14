@@ -41,6 +41,23 @@ export function notifySessionChanged() {
   window.dispatchEvent(new Event(SESSION_CHANGED_EVENT));
 }
 
+/** Fetches `/api/auth`, warms the header cache before redirect, and notifies mounted SessionMenu instances. */
+export async function primeHeaderSession(timeoutMs = 4000): Promise<SessionState | null> {
+  if (typeof window === "undefined") return null;
+  try {
+    const res = await fetch("/api/auth", { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return null;
+    const data = (await res.json()) as SessionState | null;
+    if (!data) return null;
+    const next: SessionState = { user: data.user ?? null, portal: data.portal ?? null };
+    writeCachedSession(next);
+    window.dispatchEvent(new CustomEvent(SESSION_CHANGED_EVENT, { detail: next }));
+    return next;
+  } catch {
+    return null;
+  }
+}
+
 function cameFromExternalOrigin(): boolean {
   if (typeof document === "undefined" || !document.referrer) return false;
   try {
@@ -86,8 +103,6 @@ export function SessionMenu({
           if (!staleGuestFromExternal && fresh) return;
         }
       }
-      setMounted(true);
-
       activeController?.abort();
       const controller = new AbortController();
       activeController = controller;
@@ -99,10 +114,21 @@ export function SessionMenu({
           setSession(next);
           writeCachedSession(next);
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => {
+          if (!controller.signal.aborted) setMounted(true);
+        });
     };
 
-    const onSessionChanged = () => loadSession(true);
+    const onSessionChanged = (event: Event) => {
+      const detail = (event as CustomEvent<SessionState | undefined>).detail;
+      if (detail) {
+        setSession({ user: detail.user ?? null, portal: detail.portal ?? null });
+        setMounted(true);
+        return;
+      }
+      loadSession(true);
+    };
     const onStorage = (event: StorageEvent) => {
       if (event.key !== SESSION_CACHE_KEY) return;
       if (!event.newValue) {
