@@ -37,7 +37,7 @@ export default async function Home() {
   const [posts, settings, portfolio, packagesLink, offersData, countries] = await Promise.all([
     blogRepo.listCards({ type: "official", status: "published", visibility: "public", limit: 3 }),
     getCachedSettings(),
-    portfolioRepo.list(true),
+    FEATURES.portfolio ? portfolioRepo.list(true) : Promise.resolve([]),
     packagesHref(),
     readOffersPage(),
     phoneCountries(),
@@ -45,6 +45,7 @@ export default async function Home() {
   const content = resolveHomepageContent(settings.homepageContent ?? DEFAULT_HOMEPAGE_CONTENT);
   const visuals = await loadPageVisuals("home", settings);
   const featuredWork = portfolio.filter(entry => entry.featured).slice(0, 3).map(publicPortfolio);
+  const reactionCounts = featuredWork.length > 0 ? await portfolioRepo.reactionCounts(featuredWork.map(entry => entry._id)) : {};
   const heroVisual = visuals["home.hero"];
   const heroVideo = heroVisual?.config.mode !== "pattern" && heroVisual?.config.frameShape === "source" && heroVisual.asset?.kind === "video" && heroVisual.asset.width > 0 && heroVisual.asset.height > 0 ? heroVisual.asset : undefined;
 
@@ -115,7 +116,7 @@ export default async function Home() {
             <Link className="text-link" href="/work">{content.work.allLabel} <span>↗</span></Link>
           </div>
           <h2 className="section-heading">{content.work.headingBefore} <em>{content.work.headingEmphasis}</em> {content.work.headingAfter}</h2>
-          <div className="portfolio-grid">{featuredWork.map(entry => <PortfolioCard key={entry._id} entry={entry} />)}</div>
+          <div className="portfolio-grid">{featuredWork.map(entry => <PortfolioCard key={entry._id} entry={entry} initialCounts={reactionCounts[entry._id]} />)}</div>
         </div>
       </section> : null}
 

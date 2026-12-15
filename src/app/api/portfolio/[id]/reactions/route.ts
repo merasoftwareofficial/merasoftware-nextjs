@@ -6,6 +6,7 @@ import { portfolioRepo } from "@/lib/portfolio/repo";
 import { isPublicPortfolio } from "@/lib/portfolio/types";
 import { requireSameOrigin } from "@/lib/portfolio/integration-auth";
 import { rateRepo } from "@/lib/repo";
+import { invalidatePublicPath } from "@/lib/public-cache";
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await context.params;
@@ -23,6 +24,10 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     if (!row || !isPublicPortfolio(row)) return NextResponse.json({ error: "Project not found." }, { status: 404 });
     if (!(await rateRepo.hit(`portfolio:${user._id}`, 30, 60_000))) return NextResponse.json({ error: "Please wait before reacting again." }, { status: 429 });
     const { reaction, active } = z.object({ reaction: z.enum(["like", "impressive"]), active: z.boolean() }).parse(await request.json());
-    return NextResponse.json(await portfolioRepo.setReaction(id, user._id, reaction, active));
+    const result = await portfolioRepo.setReaction(id, user._id, reaction, active);
+    invalidatePublicPath("/");
+    invalidatePublicPath("/work");
+    invalidatePublicPath(`/work/${row.slug}`);
+    return NextResponse.json(result);
   } catch (error) { return errorResponse(error); }
 }

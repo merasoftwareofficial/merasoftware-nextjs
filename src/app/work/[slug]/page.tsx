@@ -16,5 +16,6 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 export default async function Project({ params }: { params: Promise<{ slug: string }> }) {
   const row = await load((await params).slug); if (!row) notFound();
-  return <><SiteHeader /><main><PortfolioStory entry={row} /></main><SiteFooter /></>;
+  const reactionCounts = (await portfolioRepo.reactionCounts([row._id]))[row._id];
+  return <><SiteHeader /><main><PortfolioStory entry={row} initialCounts={reactionCounts} /></main><SiteFooter /></>;
 }

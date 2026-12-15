@@ -156,6 +156,57 @@ export const portfolioRepo = {
     if (!row || row.capture.token !== token || row.capture.status !== "running") return false;
     row.capture = capture; write(store); return true;
   },
+  async reactionCounts(ids: string[]): Promise<Record<string, Record<PortfolioReaction, number>>> {
+    const unique = [...new Set(ids.filter(Boolean))];
+    if (unique.length === 0) return {};
+    const result: Record<string, Record<PortfolioReaction, number>> = {};
+    for (const id of unique) result[id] = { like: 0, impressive: 0 };
+    if (mongo()) {
+      await ready();
+      const rows = await PortfolioReactionModel.aggregate<{ _id: { entryId: string; reaction: PortfolioReaction }; count: number }>([
+        { $match: { entryId: { $in: unique } } },
+        { $group: { _id: { entryId: "$entryId", reaction: "$reaction" }, count: { $sum: 1 } } },
+      ]);
+      for (const row of rows) {
+        const entry = result[row._id.entryId];
+        if (entry && (row._id.reaction === "like" || row._id.reaction === "impressive")) {
+          entry[row._id.reaction] = row.count;
+        }
+      }
+      return result;
+    }
+    const idSet = new Set(unique);
+    for (const row of read().reactions) {
+      if (!idSet.has(row.entryId)) continue;
+      if (row.reaction === "like" || row.reaction === "impressive") {
+        result[row.entryId][row.reaction] += 1;
+      }
+    }
+    return result;
+  },
+  async userReactions(ids: string[], userId?: string): Promise<Record<string, PortfolioReaction[]>> {
+    const unique = [...new Set(ids.filter(Boolean))];
+    if (unique.length === 0 || !userId) return {};
+    const result: Record<string, PortfolioReaction[]> = {};
+    for (const id of unique) result[id] = [];
+    if (mongo()) {
+      await ready();
+      const rows = await PortfolioReactionModel.find({ entryId: { $in: unique }, userId }).select("entryId reaction").lean();
+      for (const row of rows as unknown as Array<{ entryId: string; reaction: PortfolioReaction }>) {
+        if (result[row.entryId] && (row.reaction === "like" || row.reaction === "impressive")) {
+          result[row.entryId].push(row.reaction);
+        }
+      }
+      return result;
+    }
+    const idSet = new Set(unique);
+    for (const row of read().reactions) {
+      if (row.userId === userId && idSet.has(row.entryId) && (row.reaction === "like" || row.reaction === "impressive")) {
+        result[row.entryId].push(row.reaction);
+      }
+    }
+    return result;
+  },
   async reactions(id: string, userId?: string): Promise<{ counts: Record<PortfolioReaction, number>; mine: PortfolioReaction[] }> {
     let rows: ReactionRow[];
     if (mongo()) {

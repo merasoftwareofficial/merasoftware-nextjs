@@ -40,7 +40,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     }
     const entry = await portfolioRepo.update(id, data);
     if (!entry) return NextResponse.json({ error: "Source is unavailable or this service belongs to another project." }, { status: 409 });
-    invalidatePublicPages(`/work/${entry.slug}`);
+    invalidatePublicPages(`/work/${entry.slug}`, before.slug !== entry.slug ? `/work/${before.slug}` : "");
     return NextResponse.json({ entry, portalUpdated });
   } catch (error) { return errorResponse(error); }
 }

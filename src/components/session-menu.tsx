@@ -113,6 +113,7 @@ export function SessionMenu({
           const next = { user: data.user ?? null, portal: data.portal ?? null };
           setSession(next);
           writeCachedSession(next);
+          window.dispatchEvent(new CustomEvent(SESSION_CHANGED_EVENT, { detail: next }));
         })
         .catch(() => undefined)
         .finally(() => {

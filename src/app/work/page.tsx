@@ -10,6 +10,7 @@ export const metadata = { title: "Our Work", description: "Explore websites, app
 
 export default async function Work() {
   const entries = (await portfolioRepo.list(true)).map(publicPortfolio);
+  const reactionCounts = entries.length > 0 ? await portfolioRepo.reactionCounts(entries.map(entry => entry._id)) : {};
   const categoryCounts = new Map<string, number>();
   for (const row of entries) {
     if (row.category) categoryCounts.set(row.category, (categoryCounts.get(row.category) ?? 0) + 1);
@@ -30,7 +31,7 @@ export default async function Work() {
               <h1>Digital work for real business needs.</h1>
               <p>See the websites, apps, software and service work we create for our clients.</p>
             </header>
-            <WorkCatalogue entries={entries} categories={categories} />
+            <WorkCatalogue entries={entries} categories={categories} reactionCounts={reactionCounts} />
           </div>
         </div>
       </main>

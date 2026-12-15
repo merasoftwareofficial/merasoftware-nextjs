@@ -5,14 +5,18 @@ import { useSearchParams } from "next/navigation";
 import Link from "@/components/link";
 import { PortfolioCard } from "@/components/portfolio";
 import { PortfolioFilters, type WorkCategoryChoice } from "@/components/portfolio-filters";
-import type { PublicPortfolioEntry } from "@/lib/portfolio/types";
+import type { PortfolioReaction, PublicPortfolioEntry } from "@/lib/portfolio/types";
+
+type ReactionCountsMap = Record<string, Record<PortfolioReaction, number>>;
 
 function WorkCatalogueInner({
   entries,
   categories,
+  reactionCounts,
 }: {
   entries: PublicPortfolioEntry[];
   categories: WorkCategoryChoice[];
+  reactionCounts?: ReactionCountsMap;
 }) {
   const params = useSearchParams();
   const category = params.get("category") ?? "";
@@ -45,7 +49,7 @@ function WorkCatalogueInner({
       {filtered.length ? (
         <div className="portfolio-grid">
           {filtered.slice((page - 1) * 12, page * 12).map(entry => (
-            <PortfolioCard key={entry._id} entry={entry} />
+            <PortfolioCard key={entry._id} entry={entry} initialCounts={reactionCounts?.[entry._id]} />
           ))}
         </div>
       ) : (
@@ -67,9 +71,11 @@ function WorkCatalogueInner({
 function WorkCatalogueFallback({
   entries,
   categories,
+  reactionCounts,
 }: {
   entries: PublicPortfolioEntry[];
   categories: WorkCategoryChoice[];
+  reactionCounts?: ReactionCountsMap;
 }) {
   const pages = Math.max(1, Math.ceil(entries.length / 12));
   return (
@@ -80,7 +86,7 @@ function WorkCatalogueFallback({
       {entries.length ? (
         <div className="portfolio-grid">
           {entries.slice(0, 12).map(entry => (
-            <PortfolioCard key={entry._id} entry={entry} />
+            <PortfolioCard key={entry._id} entry={entry} initialCounts={reactionCounts?.[entry._id]} />
           ))}
         </div>
       ) : (
@@ -101,13 +107,15 @@ function WorkCatalogueFallback({
 export function WorkCatalogue({
   entries,
   categories,
+  reactionCounts,
 }: {
   entries: PublicPortfolioEntry[];
   categories: WorkCategoryChoice[];
+  reactionCounts?: ReactionCountsMap;
 }) {
   return (
-    <Suspense fallback={<WorkCatalogueFallback entries={entries} categories={categories} />}>
-      <WorkCatalogueInner entries={entries} categories={categories} />
+    <Suspense fallback={<WorkCatalogueFallback entries={entries} categories={categories} reactionCounts={reactionCounts} />}>
+      <WorkCatalogueInner entries={entries} categories={categories} reactionCounts={reactionCounts} />
     </Suspense>
   );
 }

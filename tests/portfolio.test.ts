@@ -98,6 +98,19 @@ for (const driver of ["json", "mongo"]) {
     await Promise.all(Array.from({ length: 12 }, () => portfolioRepo.setReaction(id, "user-1", "like", false)));
     const result = await portfolioRepo.reactions(id, "user-1");
     assert.equal(result.counts.like, 1); assert.equal(result.counts.impressive, 1); assert.deepEqual(result.mine, ["impressive"]);
+    const otherId = driver === "json" ? "d".repeat(24) : "e".repeat(24);
+    await portfolioRepo.setReaction(otherId, "user-1", "like", true);
+    assert.deepEqual(await portfolioRepo.reactionCounts([]), {});
+    assert.deepEqual(await portfolioRepo.reactionCounts([id, otherId]), {
+      [id]: { like: 1, impressive: 1 },
+      [otherId]: { like: 1, impressive: 0 },
+    });
+    assert.deepEqual(await portfolioRepo.userReactions([], "user-1"), {});
+    assert.deepEqual(await portfolioRepo.userReactions([id, otherId]), {});
+    assert.deepEqual(await portfolioRepo.userReactions([id, otherId], "user-1"), {
+      [id]: ["impressive"],
+      [otherId]: ["like"],
+    });
   });
   test(`${driver}: missing sources are hidden without deleting content or reactions`, async () => {
     process.env.DATA_DRIVER = driver;
