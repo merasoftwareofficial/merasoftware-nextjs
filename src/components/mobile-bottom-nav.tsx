@@ -44,7 +44,6 @@ export function MobileBottomNav({ portalApiUrl }: { portalApiUrl: string }) {
   const homeActive = pathname === "/";
   const packagesActive = matchesPrefix(pathname, ["/packages", "/package", "/plans", "/offers", "/offer"]);
   const communityActive = matchesPrefix(pathname, ["/community", "/blog", "/discussions", "/topics"]);
-  const aboutActive = matchesPrefix(pathname, ["/about", "/work", "/contact"]);
   const accountActive = matchesPrefix(pathname, ["/account", "/login", "/subscribe"]);
 
   const signOut = () =>
@@ -208,15 +207,6 @@ export function MobileBottomNav({ portalApiUrl }: { portalApiUrl: string }) {
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           </svg>
           <span>Community</span>
-        </Link>
-
-        <Link className={`mobile-nav-item${aboutActive ? " is-active" : ""}`} href="/about" aria-current={aboutActive ? "page" : undefined}>
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="10" />
-            <path d="M12 16v-4" />
-            <path d="M12 8h.01" />
-          </svg>
-          <span>About</span>
         </Link>
 
         {mounted && user ? (

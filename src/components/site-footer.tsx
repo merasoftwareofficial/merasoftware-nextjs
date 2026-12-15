@@ -11,6 +11,7 @@ import { packageMenuLinks } from "@/lib/package-pages-server";
 import { getCachedSettings } from "@/lib/cached-settings";
 import { socialLinks } from "@/lib/social-links";
 import { SocialIcon } from "@/components/social-icons";
+import { MobileFooterExpand } from "@/components/mobile-footer-expand";
 import { whatsAppChatUrl, whatsAppPageMessage } from "@/lib/whatsapp-link";
 
 /** "01 / WEBSITES & SOFTWARE" → "Websites & Software" (the service's own eyebrow, so no new copy). */
@@ -67,43 +68,45 @@ export function SiteFooter({ whatsappSubject }: { whatsappSubject?: string } = {
           <Suspense fallback={null}><SocialRow /></Suspense>
         </div>
 
-        <nav aria-label="Services">
-          <p className="footer-label">SERVICES</p>
-          {services.map(service => <Link key={service.slug} href={`/services/${service.slug}`}>{serviceLabel(service.eyebrow)}</Link>)}
-        </nav>
+        <MobileFooterExpand>
+          <nav aria-label="Services">
+            <p className="footer-label">SERVICES</p>
+            {services.map(service => <Link key={service.slug} href={`/services/${service.slug}`}>{serviceLabel(service.eyebrow)}</Link>)}
+          </nav>
 
-        <nav aria-label="Packages">
-          <p className="footer-label">PACKAGES</p>
-          <Suspense fallback={<Link href={PLANS_PAGE_PATH}>{PLANS_PAGE_TITLE}</Link>}><PackageLinks /></Suspense>
-        </nav>
+          <nav aria-label="Packages">
+            <p className="footer-label">PACKAGES</p>
+            <Suspense fallback={<Link href={PLANS_PAGE_PATH}>{PLANS_PAGE_TITLE}</Link>}><PackageLinks /></Suspense>
+          </nav>
 
-        <nav aria-label="Company">
-          <p className="footer-label">COMPANY</p>
-          <Link href="/about">About</Link>
-          {FEATURES.portfolio ? <Link href="/work">Our work</Link> : null}
-          <Link href="/offers">Offers</Link>
-          <Link href="/blog">Blog</Link>
-          <Link href="/community">Community</Link>
-          {notify ? <Link href="/subscribe">Get notified</Link> : null}
-          <Link href="/contact">Contact Us</Link>
-        </nav>
+          <nav aria-label="Company">
+            <p className="footer-label">COMPANY</p>
+            <Link href="/about">About</Link>
+            {FEATURES.portfolio ? <Link href="/work">Our work</Link> : null}
+            <Link href="/offers">Offers</Link>
+            <Link href="/blog">Blog</Link>
+            <Link href="/community">Community</Link>
+            {notify ? <Link href="/subscribe">Get notified</Link> : null}
+            <Link href="/contact">Contact Us</Link>
+          </nav>
 
-        <div>
-          <p className="footer-label">CONTACT</p>
-          <a href="mailto:contact@merasoftware.com">contact@merasoftware.com</a>
-          <address className="footer-address">{BUSINESS_LOCATION.shortAddress}</address>
-          <a href={BUSINESS_LOCATION.directionsUrl} target="_blank" rel="noopener noreferrer">View location ↗</a>
-        </div>
+          <div>
+            <p className="footer-label">CONTACT</p>
+            <a href="mailto:contact@merasoftware.com">contact@merasoftware.com</a>
+            <address className="footer-address">{BUSINESS_LOCATION.shortAddress}</address>
+            <a href={BUSINESS_LOCATION.directionsUrl} target="_blank" rel="noopener noreferrer">View location ↗</a>
+          </div>
+        </MobileFooterExpand>
       </div>
 
       <div className="container footer-bottom">
         <span>© {year} Mera Software</span>
         <Link href="/terms">Terms &amp; Conditions</Link>
         <Link href="/privacy">Privacy</Link>
-        <a className="whatsapp-float" href={chat} target="_blank" rel="noopener noreferrer" aria-label="Chat with us on WhatsApp" title="Chat on WhatsApp">
-          <SocialIcon platform="whatsapp" />
-        </a>
       </div>
+      <a className="whatsapp-float" href={chat} target="_blank" rel="noopener noreferrer" aria-label="Chat with us on WhatsApp" title="Chat on WhatsApp">
+        <SocialIcon platform="whatsapp" />
+      </a>
     </footer>
   );
 }
