@@ -2,70 +2,17 @@
 
 import Link from "@/components/link";
 import { useNavigate, useTask } from "@/components/loading/navigation";
-import { useEffect, useId, useRef, useState } from "react";
-import type { Role } from "@/lib/repo/types";
+import {
+  notifySessionChanged,
+  primeHeaderSession,
+  signOutHeaderSession,
+  useHeaderSession,
+  type PortalEntry,
+  type SessionUser,
+} from "@/lib/header-session";
+import { useId, useRef, useState } from "react";
 
-type SessionUser = { displayName: string; username: string; role: Role; badge: string };
-type PortalEntry = { label: string; href: string };
-type SessionState = { user: SessionUser | null; portal: PortalEntry | null };
-
-const SESSION_CACHE_KEY = "ms_header_session_v1";
-const SESSION_CHANGED_EVENT = "ms:session-changed";
-const SESSION_CACHE_TTL_MS = 5 * 60_000;
-
-type CachedSession = SessionState & { expiresAt?: number };
-
-function readCachedSession(): CachedSession | null {
-  try {
-    const raw = localStorage.getItem(SESSION_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CachedSession;
-    return { user: parsed.user ?? null, portal: parsed.portal ?? null, expiresAt: parsed.expiresAt };
-  } catch {
-    return null;
-  }
-}
-
-function writeCachedSession(next: SessionState) {
-  try {
-    localStorage.setItem(SESSION_CACHE_KEY, JSON.stringify({ ...next, expiresAt: Date.now() + SESSION_CACHE_TTL_MS }));
-  } catch {
-    /* ignore storage errors */
-  }
-}
-
-/** Clears cached header session and notifies mounted SessionMenu instances to re-check `/api/auth`. */
-export function notifySessionChanged() {
-  if (typeof window === "undefined") return;
-  try { localStorage.removeItem(SESSION_CACHE_KEY); } catch { /* ignore storage errors */ }
-  window.dispatchEvent(new Event(SESSION_CHANGED_EVENT));
-}
-
-/** Fetches `/api/auth`, warms the header cache before redirect, and notifies mounted SessionMenu instances. */
-export async function primeHeaderSession(timeoutMs = 4000): Promise<SessionState | null> {
-  if (typeof window === "undefined") return null;
-  try {
-    const res = await fetch("/api/auth", { cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
-    if (!res.ok) return null;
-    const data = (await res.json()) as SessionState | null;
-    if (!data) return null;
-    const next: SessionState = { user: data.user ?? null, portal: data.portal ?? null };
-    writeCachedSession(next);
-    window.dispatchEvent(new CustomEvent(SESSION_CHANGED_EVENT, { detail: next }));
-    return next;
-  } catch {
-    return null;
-  }
-}
-
-function cameFromExternalOrigin(): boolean {
-  if (typeof document === "undefined" || !document.referrer) return false;
-  try {
-    return new URL(document.referrer).origin !== window.location.origin;
-  } catch {
-    return false;
-  }
-}
+export { notifySessionChanged, primeHeaderSession };
 
 export function SessionMenu({
   user: initialUser = null,
@@ -79,77 +26,12 @@ export function SessionMenu({
   const router = useNavigate();
   const { busy, track } = useTask();
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(Boolean(initialUser));
-  const [session, setSession] = useState<SessionState>({ user: initialUser, portal: initialPortal });
+  const { mounted, session, setSession } = useHeaderSession(initialUser, initialPortal);
   const dropdownId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   // Pointer that started the last click. A mouse opens the menu by hovering,
   // so its click must not toggle it shut; touch and keyboard still toggle.
   const lastPointer = useRef("");
-
-  useEffect(() => {
-    if (initialUser) return;
-    let activeController: AbortController | null = null;
-
-    const loadSession = (forceFresh: boolean) => {
-      if (!forceFresh) {
-        const cached = readCachedSession();
-        if (cached) {
-          // Restore cached session immediately (stale-while-revalidate) so reopen never flashes "Sign in".
-          setSession({ user: cached.user ?? null, portal: cached.portal ?? null });
-          setMounted(true);
-          const staleGuestFromExternal = !cached.user && cameFromExternalOrigin();
-          const fresh = Boolean(cached.expiresAt && cached.expiresAt > Date.now());
-          if (!staleGuestFromExternal && fresh) return;
-        }
-      }
-      activeController?.abort();
-      const controller = new AbortController();
-      activeController = controller;
-      fetch("/api/auth", { cache: "no-store", signal: controller.signal })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: SessionState | null) => {
-          if (!data || controller.signal.aborted) return;
-          const next = { user: data.user ?? null, portal: data.portal ?? null };
-          setSession(next);
-          writeCachedSession(next);
-          window.dispatchEvent(new CustomEvent(SESSION_CHANGED_EVENT, { detail: next }));
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          if (!controller.signal.aborted) setMounted(true);
-        });
-    };
-
-    const onSessionChanged = (event: Event) => {
-      const detail = (event as CustomEvent<SessionState | undefined>).detail;
-      if (detail) {
-        setSession({ user: detail.user ?? null, portal: detail.portal ?? null });
-        setMounted(true);
-        return;
-      }
-      loadSession(true);
-    };
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== SESSION_CACHE_KEY) return;
-      if (!event.newValue) {
-        setSession({ user: null, portal: null });
-        return;
-      }
-      const cached = readCachedSession();
-      if (cached) setSession({ user: cached.user ?? null, portal: cached.portal ?? null });
-    };
-
-    window.addEventListener(SESSION_CHANGED_EVENT, onSessionChanged);
-    window.addEventListener("storage", onStorage);
-    loadSession(false);
-
-    return () => {
-      window.removeEventListener(SESSION_CHANGED_EVENT, onSessionChanged);
-      window.removeEventListener("storage", onStorage);
-      activeController?.abort();
-    };
-  }, [initialUser]);
 
   const { user, portal } = session;
 
@@ -167,11 +49,7 @@ export function SessionMenu({
 
   const signOut = () =>
     track(async () => {
-      // The portal owns the shared cookie, so signing out here signs out of the portal too.
-      await fetch(`${portalApiUrl}/api/userLogout`, { credentials: "include" });
-      notifySessionChanged();
-      const signedOut = { user: null, portal: null };
-      writeCachedSession(signedOut);
+      const signedOut = await signOutHeaderSession(portalApiUrl);
       setSession(signedOut);
       setOpen(false);
       router.push("/");

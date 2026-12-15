@@ -6,6 +6,7 @@ import { SectionVisual } from "@/components/section-visual";
 import { getCachedSettings } from "@/lib/cached-settings";
 import { resolveAbout, memberSlot, projectSlot } from "@/lib/page-content";
 import { ContentHeading } from "@/components/content-heading";
+import { FEATURES } from "@/lib/features";
 import { pageMetadata } from "@/lib/page-seo";
 import { loadPageVisuals } from "@/lib/section-visuals";
 import s from "./about.module.css";
@@ -26,6 +27,31 @@ export default async function About() {
         {content.hero.buttonHref && content.hero.buttonLabel ? <Link className={s.button} href={content.hero.buttonHref}>{content.hero.buttonLabel} <span aria-hidden="true">↗</span></Link> : null}
       </div><div className={`${s.frame} ${s.heroFrame}`}><SectionVisual data={visuals["about.hero"]} label="Mera Software brand visual" /></div>
     </div></section> : null}
+
+    <section className="about-quick-strip" aria-label="Explore Mera Software">
+      <div className="container">
+        <div className="hub-quick-row">
+          <Link className="hub-quick-box" href="/services">
+            <strong>Services</strong>
+            <span>Websites, SEO &amp; marketing →</span>
+          </Link>
+          <Link className="hub-quick-box" href="/packages">
+            <strong>Packages</strong>
+            <span>Compare plans &amp; pricing →</span>
+          </Link>
+          {FEATURES.portfolio ? (
+            <Link className="hub-quick-box" href="/work">
+              <strong>Our Work</strong>
+              <span>Explore client projects →</span>
+            </Link>
+          ) : null}
+          <Link className="hub-quick-box" href="/contact">
+            <strong>Contact Us</strong>
+            <span>Start a conversation →</span>
+          </Link>
+        </div>
+      </div>
+    </section>
 
     {content.purpose.enabled ? <section className={s.purpose}><div className={`container ${s.split}`}>
       <div><p className={s.eyebrow}>{content.purpose.eyebrow}</p><ContentHeading content={content.purpose} /></div>

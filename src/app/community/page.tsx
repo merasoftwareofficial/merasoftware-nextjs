@@ -59,6 +59,20 @@ export default async function Community() {
         />
         <section className="content-section section-soft">
           <div className="container">
+            <div className="hub-quick-row" aria-label="Community sections">
+              <Link className="hub-quick-box" href="/blog">
+                <strong>Blog &amp; Insights</strong>
+                <span>Official guides &amp; updates →</span>
+              </Link>
+              <Link className="hub-quick-box" href="/discussions">
+                <strong>Discussions</strong>
+                <span>Browse community topics →</span>
+              </Link>
+              <Link className="hub-quick-box" href="/community/write">
+                <strong>Write a Post</strong>
+                <span>Share your experience →</span>
+              </Link>
+            </div>
             <PostListing
               posts={items}
               variant="community"

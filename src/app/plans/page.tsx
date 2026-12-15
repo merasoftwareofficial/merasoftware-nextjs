@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BackStepLink } from "@/components/back-step-link";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { PlansCatalogue } from "@/components/plans/plans-catalogue";
@@ -24,6 +25,7 @@ export default async function Page() {
       <SiteHeader />
       <main className={c.page}>
         <div className={c.wrap}>
+          <BackStepLink href="/packages" label="Packages" />
           {catalogue ? (
             <PlansCatalogue catalogue={catalogue} />
           ) : (

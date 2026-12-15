@@ -5,6 +5,7 @@ import { OfferAnnouncement } from "@/components/campaign/offer-announcement";
 import { readOffersPage } from "@/lib/offers-page-server";
 import { portalAddresses } from "@/lib/portal";
 import { MobileMenu, type MenuEntry, type MenuLink } from "@/components/mobile-menu";
+import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { NavDropdown } from "@/components/nav-dropdown";
 import { packageMenuLinks } from "@/lib/package-pages-server";
 import { FEATURES } from "@/lib/features";
@@ -87,35 +88,39 @@ async function OfferAnnouncementSlot() {
 }
 
 export function SiteHeader({ dark = true }: { dark?: boolean }) {
+  const { apiUrl } = portalAddresses();
   return (
-    <header className={`site-header ${dark ? "header-dark" : "header-light"}`}>
-      <HeaderScroll />
-      <Suspense fallback={null}>
-        <OfferAnnouncementSlot />
-      </Suspense>
-      <div className="container header-inner">
-        <Link className="brand brand-logo" href="/">
-          {/* Static SVGs (text already converted to paths): no font needed, cached by the browser. CSS shows the version matching the header background, including while scrolling. */}
-          {/* eslint-disable-next-line @next/next/no-img-element -- next/image does not serve SVG without dangerouslyAllowSVG. */}
-          <img className="logo-on-dark" src={BRAND_LOGO.dark} alt={BRAND_LOGO.alt} width={BRAND_LOGO.width} height={BRAND_LOGO.height} />
-          {/* eslint-disable-next-line @next/next/no-img-element -- as above. */}
-          <img className="logo-on-light" src={BRAND_LOGO.light} alt={BRAND_LOGO.alt} width={BRAND_LOGO.width} height={BRAND_LOGO.height} />
-        </Link>
-        <Suspense fallback={<NavLinks entries={navEntries(null)} />}>
-          <NavSlot />
+    <>
+      <header className={`site-header ${dark ? "header-dark" : "header-light"}`}>
+        <HeaderScroll />
+        <Suspense fallback={null}>
+          <OfferAnnouncementSlot />
         </Suspense>
-        <div className="header-actions">
-          <Suspense fallback={<span className="session-link session-loading" />}>
-            <SessionSlot />
-          </Suspense>
-          <Link className="nav-cta" href="/contact">
-            Let&apos;s talk <span>↗</span>
+        <div className="container header-inner">
+          <Link className="brand brand-logo" href="/">
+            {/* Static SVGs (text already converted to paths): no font needed, cached by the browser. CSS shows the version matching the header background, including while scrolling. */}
+            {/* eslint-disable-next-line @next/next/no-img-element -- next/image does not serve SVG without dangerouslyAllowSVG. */}
+            <img className="logo-on-dark" src={BRAND_LOGO.dark} alt={BRAND_LOGO.alt} width={BRAND_LOGO.width} height={BRAND_LOGO.height} />
+            {/* eslint-disable-next-line @next/next/no-img-element -- as above. */}
+            <img className="logo-on-light" src={BRAND_LOGO.light} alt={BRAND_LOGO.alt} width={BRAND_LOGO.width} height={BRAND_LOGO.height} />
           </Link>
-          <Suspense fallback={<MobileMenu links={navEntries(null)} />}>
-            <MobileMenuSlot />
+          <Suspense fallback={<NavLinks entries={navEntries(null)} />}>
+            <NavSlot />
           </Suspense>
+          <div className="header-actions">
+            <Suspense fallback={<span className="session-link session-loading" />}>
+              <SessionSlot />
+            </Suspense>
+            <Link className="nav-cta" href="/contact">
+              Let&apos;s talk <span>↗</span>
+            </Link>
+            <Suspense fallback={<MobileMenu links={navEntries(null)} />}>
+              <MobileMenuSlot />
+            </Suspense>
+          </div>
         </div>
-      </div>
-    </header>
+      </header>
+      <MobileBottomNav portalApiUrl={apiUrl} />
+    </>
   );
 }
