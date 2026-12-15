@@ -32,6 +32,7 @@ import { articleLd, breadcrumbLd, faqLd, jsonLd, ogImageUrl, SITE_NAME, SITE_URL
 import { formatViews, viewsVisible } from "@/lib/view-rules";
 
 export const revalidate = false;
+export function generateStaticParams() { return []; }
 
 type Params = { params: Promise<{ slug: string }> };
 

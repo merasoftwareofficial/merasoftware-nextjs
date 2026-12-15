@@ -12,6 +12,7 @@ import { cloudinaryImageUrl } from "@/lib/cloudinary-url";
 import { topicLabel as label, topicMatches, topicPath } from "@/lib/topic-slug";
 
 export const revalidate = false;
+export function generateStaticParams() { return []; }
 
 type Params = { params: Promise<{ slug: string }> };
 

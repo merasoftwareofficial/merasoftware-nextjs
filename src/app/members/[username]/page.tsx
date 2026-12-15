@@ -11,6 +11,7 @@ import { cloudinaryImageUrl } from "@/lib/cloudinary-url";
 import { breadcrumbLd, jsonLd, personLd } from "@/lib/structured-data";
 
 export const revalidate = false;
+export function generateStaticParams() { return []; }
 
 type Params = { params: Promise<{ username: string }> };
 
