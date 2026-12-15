@@ -4,8 +4,6 @@ import { PageHero } from "@/components/page-hero";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { FollowTopic } from "@/components/subscribe/follow-topic";
-import { getSessionUser } from "@/lib/auth";
-import { isReadable } from "@/lib/blog-rules";
 import { movedCategory } from "@/lib/category-rules";
 import { robotsFor } from "@/lib/indexability";
 import { topicIndexable } from "@/lib/indexable-posts";
@@ -13,7 +11,7 @@ import { blogRepo, categoryRepo } from "@/lib/repo";
 import { cloudinaryImageUrl } from "@/lib/cloudinary-url";
 import { topicLabel as label, topicMatches, topicPath } from "@/lib/topic-slug";
 
-export const dynamic = "force-dynamic";
+export const revalidate = false;
 
 type Params = { params: Promise<{ slug: string }> };
 
@@ -33,23 +31,20 @@ export async function generateMetadata({ params }: Params) {
  */
 export default async function Topic({ params }: Params) {
   const { slug } = await params;
-  const [viewer, allPublished] = await Promise.all([getSessionUser(), blogRepo.listCards({ status: "published" })]);
+  const allPublished = await blogRepo.listCards({ status: "published", visibility: "public" });
 
-  const onTopic = allPublished.filter(
+  const posts = allPublished.filter(
     post =>
-      post.visibility !== "unlisted" &&
-      ((post.category && topicMatches(post.category, slug)) || post.tags.some(tag => topicMatches(tag, slug))),
+      (post.category && topicMatches(post.category, slug)) || post.tags.some(tag => topicMatches(tag, slug)),
   );
 
   // The address of a category that was renamed or merged: send old links and
   // search results to where its posts are now. Only when nothing is published
   // here any more, so a tag of the same name keeps its page.
-  if (!onTopic.length) {
+  if (!posts.length) {
     const moved = movedCategory(await categoryRepo.list(), slug);
     if (moved) permanentRedirect(topicPath(moved.name));
   }
-
-  const posts = onTopic.filter(post => isReadable(post, viewer));
 
   return (
     <>

@@ -41,7 +41,8 @@ export type PackageMode = { id: string; name: string; live: boolean; back: { hre
  * status, the same in the sticky bar. Each is confirmed in a dialog, so the card never changes its size.
  */
 export function PublicInteraction({ offer, terms, preview = false, reservation, previewReservation, pkg, back }: { offer: OfferView; terms: string[]; preview?: boolean; reservation?: ReservationConfig; previewReservation?: ReservationPreview; pkg?: PackageMode; back?: { href: string; label: string } }) {
-  const now = useServerTime();
+  const needsClock = !preview && (!pkg || pkg.live) && Number.isFinite(Date.parse(offer.endsAt));
+  const now = useServerTime(needsClock);
   const dialog = useRef<HTMLDialogElement>(null);
   const reserveDialog = useRef<HTMLDialogElement>(null);
   const startDialog = useRef<HTMLDialogElement>(null);

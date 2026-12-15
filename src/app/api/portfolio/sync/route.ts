@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { errorResponse } from "@/lib/api";
 import { requireSameOrigin } from "@/lib/portfolio/integration-auth";
+import { invalidatePublicPages } from "@/lib/public-cache";
 async function call(method: string) {
   const base = process.env.PORTAL_API_URL?.replace(/\/$/, "");
   const secret = process.env.PORTFOLIO_INTEGRATION_SECRET;
@@ -11,4 +12,4 @@ async function call(method: string) {
   return NextResponse.json(await response.json(), { headers: { "Cache-Control": "private, no-store" } });
 }
 export async function GET() { try { await requireRole("editor"); return await call("GET"); } catch (error) { return errorResponse(error); } }
-export async function POST(request: Request) { try { await requireRole("editor"); requireSameOrigin(request); return await call("POST"); } catch (error) { return errorResponse(error); } }
+export async function POST(request: Request) { try { await requireRole("editor"); requireSameOrigin(request); const res = await call("POST"); invalidatePublicPages(); return res; } catch (error) { return errorResponse(error); } }

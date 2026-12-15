@@ -4,8 +4,6 @@ import { PageHero } from "@/components/page-hero";
 import { loadPageVisuals } from "@/lib/section-visuals";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
-import { getSessionUser } from "@/lib/auth";
-import { isReadable } from "@/lib/blog-rules";
 import { robotsFor } from "@/lib/indexability";
 import { listingIndexable } from "@/lib/indexable-posts";
 import { blogRepo } from "@/lib/repo";
@@ -18,7 +16,7 @@ export async function generateMetadata() {
     robots: robotsFor(await listingIndexable("discussion")),
   };
 }
-export const dynamic = "force-dynamic";
+export const revalidate = false;
 
 function when(value?: string) {
   if (!value) return "";
@@ -30,15 +28,10 @@ function when(value?: string) {
  * a short question, so the title and who asked it are what matter.
  */
 export default async function Discussions() {
-  const [visuals, viewer, rawPosts] = await Promise.all([
+  const [visuals, posts] = await Promise.all([
     loadPageVisuals("discussions"),
-    getSessionUser(),
-    blogRepo.listCards({ type: "discussion", status: "published" }),
+    blogRepo.listCards({ type: "discussion", status: "published", visibility: "public" }),
   ]);
-
-  const posts = rawPosts.filter(
-    post => post.visibility !== "unlisted" && isReadable(post, viewer),
-  );
 
   return (
     <>

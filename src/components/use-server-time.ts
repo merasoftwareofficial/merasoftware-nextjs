@@ -30,9 +30,10 @@ async function sync() {
 function onVisible() {
   if (document.visibilityState === "visible" && Date.now() - lastSyncedAt > 5 * 60_000) void sync();
 }
-export function useServerTime() {
+export function useServerTime(enabled = true) {
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     listeners.add(setNow);
     if (listeners.size === 1) {
       void sync(); timer = setInterval(tick, 1000);
@@ -47,6 +48,6 @@ export function useServerTime() {
         controller?.abort(); controller = null; anchor = null; lastSyncedAt = 0;
       }
     };
-  }, []);
-  return now;
+  }, [enabled]);
+  return enabled ? now : null;
 }

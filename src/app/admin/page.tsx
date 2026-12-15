@@ -3,6 +3,7 @@ import { AdminHeader } from "@/components/admin-layout";
 import { atLeast, requireStaffPage } from "@/lib/auth";
 import { blogRepo, commentRepo, reportRepo } from "@/lib/repo";
 import { seoAudit } from "@/lib/seo-audit";
+import { RefreshCacheButton } from "./refresh-cache-button";
 import s from "./overview.module.css";
 
 export const metadata = { title: "Website overview" };
@@ -43,6 +44,7 @@ export default async function Admin() {
       description={canEdit ? "Review pending submissions, update website content and resolve detected SEO issues." : "Review submitted posts, moderate comments and resolve reader reports."}
       action={<div className={s.actions}>
         <Link className="admin-button" href={canEdit ? "/admin/content" : "/admin/blog/new"}>{canEdit ? "Edit website content" : "Write an article"}</Link>
+        {canEdit ? <RefreshCacheButton /> : null}
         <Link className="admin-button secondary" href="/" target="_blank" rel="noreferrer">View website ↗</Link>
       </div>} />
 

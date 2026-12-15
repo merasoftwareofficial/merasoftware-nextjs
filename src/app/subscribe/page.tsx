@@ -5,12 +5,12 @@ import { SubscribeBox } from "@/components/subscribe/subscribe-box";
 import { loadPageVisuals } from "@/lib/section-visuals";
 
 export const metadata = { title: "Get notified", description: "Get notified about new posts on the topics you choose, and offers if you want them." };
-export const revalidate = 3600;
+export const revalidate = false;
 
 export default async function Subscribe() {
   const visuals = await loadPageVisuals("newsletter");
   // Null while no channel is configured (see SubscribeBox).
-  const box = await SubscribeBox({ open: true });
+  const box = await SubscribeBox({ open: true, publicStatic: true });
   return (
     <>
       <SiteHeader />

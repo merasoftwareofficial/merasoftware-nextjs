@@ -7,7 +7,7 @@ import { readSalesCatalogue } from "@/lib/sales-catalogue-server";
 import { packageStartsOn, readPackagePages } from "@/lib/package-pages-server";
 import { pageMetadata } from "@/lib/page-seo";
 import s from "@/components/campaign/campaign.module.css";
-export const revalidate = 3600;
+export const revalidate = false;
 export async function generateStaticParams() {
   try {
     return (await readPackagePages()).map(page => ({ slug: page.slug }));

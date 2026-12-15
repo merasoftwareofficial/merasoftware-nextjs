@@ -17,8 +17,9 @@ export function OfferAnnouncement({
   showBar: boolean;
   customText?: string;
 }) {
-  const now = useServerTime();
-  if (!showBar || !cards.length) return null;
+  const hasLiveOffer = showBar && cards.some(card => !card.ended && Boolean(card.item.quote.offer));
+  const now = useServerTime(hasLiveOffer);
+  if (!hasLiveOffer) return null;
 
   const live = cards.map(card => ({
     item: card.item,

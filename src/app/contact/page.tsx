@@ -10,7 +10,7 @@ import { loadPageVisuals } from "@/lib/section-visuals";
 import { SectionVisual } from "@/components/section-visual";
 
 // Search details are editable at /admin/page-seo, so they are read per request.
-export const revalidate = 3600;
+export const revalidate = false;
 export function generateMetadata() { return pageMetadata("contact"); }
 
 export default async function Contact() {

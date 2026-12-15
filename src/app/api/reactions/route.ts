@@ -15,6 +15,7 @@ import { errorResponse } from "@/lib/api";
 import { getSessionUser, requireUser } from "@/lib/auth";
 import { isReadable } from "@/lib/blog-rules";
 import { queueStaffAlert, reactionRef } from "@/lib/notify-queue";
+import { invalidatePublicPath } from "@/lib/public-cache";
 import { blogRepo, reactionRepo } from "@/lib/repo";
 
 const schema = z.object({
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
     }
 
     // incr() returns the new total, so no second read of the post.
+    invalidatePublicPath(`/blog/${blog.slug}`);
     return NextResponse.json({ active: !existing, count: count ?? 0 });
   } catch (error) {
     return errorResponse(error);

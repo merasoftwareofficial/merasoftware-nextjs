@@ -12,7 +12,7 @@ import { getCachedSettings } from "@/lib/cached-settings";
 import { breadcrumbLd, jsonLd, organisationLd } from "@/lib/structured-data";
 import { dayKey } from "@/lib/view-rules";
 
-export const revalidate = 3600;
+export const revalidate = false;
 
 /** Indexed while it lists an indexable article. */
 export async function generateMetadata() {

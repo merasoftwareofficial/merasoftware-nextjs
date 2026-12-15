@@ -11,7 +11,8 @@ import { errorResponse } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { canDeleteComment, canModerateComment, commentPatchSchema } from "@/lib/comment-rules";
 import { portalApiRequest } from "@/lib/portal-api";
-import { commentLikeRepo, commentRepo, type CommentStatus } from "@/lib/repo";
+import { invalidatePublicPath } from "@/lib/public-cache";
+import { blogRepo, commentLikeRepo, commentRepo, type CommentStatus } from "@/lib/repo";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -44,6 +45,8 @@ export async function PATCH(request: Request, { params }: Params) {
         status: NEXT_STATUS[action],
       }).catch(() => {});
     }
+    const blog = await blogRepo.findById(comment.blogId);
+    if (blog) invalidatePublicPath(`/blog/${blog.slug}`);
     return NextResponse.json(updated);
   } catch (error) {
     return errorResponse(error);
@@ -66,6 +69,8 @@ export async function DELETE(_request: Request, { params }: Params) {
     const replies = comment.parentId ? [] : (await commentRepo.listByBlog(comment.blogId)).filter(row => row.parentId === id);
     await commentRepo.remove(id);
     await commentLikeRepo.removeByComments([id, ...replies.map(reply => reply._id)]);
+    const blog = await blogRepo.findById(comment.blogId);
+    if (blog) invalidatePublicPath(`/blog/${blog.slug}`);
     return NextResponse.json({ deleted: true });
   } catch (error) {
     return errorResponse(error);

@@ -12,7 +12,8 @@ import s from "./campaign.module.css";
  * (lib/offers-page.ts). A countdown that reaches zero turns its card into the expired card at once.
  */
 export function OffersGrid({ title, emptyMessage, cards, countries }: { title: string; emptyMessage: string; cards: OfferCard[]; countries?: PhoneCountry[] }) {
-  const now = useServerTime();
+  const hasLiveOffer = cards.some(card => !card.ended && Boolean(card.item.quote.offer));
+  const now = useServerTime(hasLiveOffer);
   const { modalOpen, autoSubscribed, checking, triggerSubscribe, closeModal } = useOfferSubscribe();
   const live = cards.map(card => ({
     item: card.item,

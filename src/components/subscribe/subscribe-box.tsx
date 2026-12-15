@@ -22,15 +22,32 @@ import { ownSubscriber } from "@/lib/subscription-actions";
  * (`preview`), so the design can be seen locally without keys; its button then
  * only says notifications are not available (owner decision, 2 Oct 2026).
  */
-export async function SubscribeBox({ category, title, open = false }: { category?: string; title?: string; open?: boolean }) {
+export async function SubscribeBox({
+  category,
+  title,
+  open = false,
+  publicStatic = false,
+}: {
+  category?: string;
+  title?: string;
+  open?: boolean;
+  /** Skip per-request cookies/session reads so public /subscribe stays CDN-cached. */
+  publicStatic?: boolean;
+}) {
   const pushKey = pushPublicKey();
   const mailOn = mailConfigured();
   const preview = !pushKey && !mailOn && process.env.NODE_ENV !== "production";
   if (!pushKey && !mailOn && !preview) return null;
 
-  const [categories, user, store] = await Promise.all([categoryRepo.list(), getSessionUser(), cookies()]);
+  const categories = await categoryRepo.list();
+  let user = null;
+  let mine = null;
+  if (!publicStatic) {
+    const [sessionUser, store] = await Promise.all([getSessionUser(), cookies()]);
+    user = sessionUser;
+    mine = await ownSubscriber(null, user, store.get(NOTIFY_COOKIE)?.value);
+  }
   const topics = topicChoices(categories);
-  const mine = await ownSubscriber(null, user, store.get(NOTIFY_COOKIE)?.value);
   const followed = mine ? topics.filter(topic => mine.categories.includes(topic._id)).length + (mine.offers ? 1 : 0) : 0;
 
   const pushShown = !!pushKey || preview;

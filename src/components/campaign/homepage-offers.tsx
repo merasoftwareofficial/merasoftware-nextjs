@@ -28,7 +28,8 @@ export function HomepageOffers({
   notifyEnabled?: boolean;
   countries?: PhoneCountry[];
 }) {
-  const now = useServerTime();
+  const hasLiveOffer = showOnHomepage && cards.some(card => !card.ended && Boolean(card.item.quote.offer));
+  const now = useServerTime(hasLiveOffer);
   const { modalOpen, autoSubscribed, checking, triggerSubscribe, closeModal } = useOfferSubscribe();
 
   if (!showOnHomepage) return null;

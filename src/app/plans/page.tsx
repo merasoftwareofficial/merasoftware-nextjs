@@ -6,7 +6,7 @@ import { pageMetadata } from "@/lib/page-seo";
 import { PLANS_PAGE_TITLE, type PublicPlanCatalogue } from "@/lib/public-plans";
 import { readPublicPlans } from "@/lib/public-plans-server";
 import c from "@/components/campaign/campaign.module.css";
-export const revalidate = 3600;
+export const revalidate = false;
 
 // The public Website Update Plans page in the "Packages" menu (docs/plan.md). Marketing only:
 // plans on sale, in one unified grid with category filter chips; each opens its own page

@@ -10,7 +10,7 @@ import { loadPageVisuals } from "@/lib/section-visuals";
 import { SectionVisual } from "@/components/section-visual";
 import s from "./services.module.css";
 
-export const revalidate = 3600;
+export const revalidate = false;
 export function generateMetadata() { return pageMetadata("services"); }
 
 export default async function ServicesPage() {

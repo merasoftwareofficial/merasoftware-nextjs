@@ -23,7 +23,7 @@ import { HomepageOffers } from "@/components/campaign/homepage-offers";
 import { notifyOffered } from "@/components/subscribe/notify-strip";
 import { jsonLd, organisationLd } from "@/lib/structured-data";
 
-export const revalidate = 3600;
+export const revalidate = false;
 
 /** How many times the moving strip's items repeat inside one copy (see the marquee below). */
 const MARQUEE_REPEAT = 3;

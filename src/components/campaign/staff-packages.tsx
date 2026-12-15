@@ -31,7 +31,8 @@ function FilterRow({ label, choices, selected, onPick }: { label: string; choice
  * offer runs. Plans are not packages and never appear here.
  */
 export function StaffPackages({ title, intro, items, categories, startsEnabled = false }: { title: string; intro: string; items: QuotedPackage[]; categories: ProjectCategory[]; startsEnabled?: boolean }) {
-  const now = useServerTime();
+  const hasLiveOffer = items.some(item => Boolean(item.quote.offer));
+  const now = useServerTime(hasLiveOffer);
   const [chosen, setChosen] = useState<PackageListOptions>(DEFAULT_PACKAGE_LIST);
   const isOffer = (item: QuotedPackage) => packageOfferRunning(item, now);
   const entries = items.map(item => publicEntry(item, isOffer(item)));

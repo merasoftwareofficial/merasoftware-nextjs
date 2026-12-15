@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse } from "@/lib/api";
 import { requireRole } from "@/lib/auth";
+import { invalidatePublicPages } from "@/lib/public-cache";
 import { userRepo } from "@/lib/repo";
 
 type Params = { params: Promise<{ id: string }> };
@@ -35,6 +36,7 @@ export async function PATCH(request: Request, { params }: Params) {
 
     const patch = userPatchSchema.parse(await request.json());
     const updated = await userRepo.update(id, patch);
+    invalidatePublicPages(`/members/${target.username}`);
     return NextResponse.json(updated);
   } catch (error) {
     return errorResponse(error);

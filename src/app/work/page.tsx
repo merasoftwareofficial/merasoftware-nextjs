@@ -5,7 +5,7 @@ import { portfolioRepo } from "@/lib/portfolio/repo";
 import { publicPortfolio } from "@/lib/portfolio/types";
 import c from "@/components/campaign/campaign.module.css";
 
-export const revalidate = 3600;
+export const revalidate = false;
 export const metadata = { title: "Our Work", description: "Explore websites, apps and software built by Mera Software." };
 
 export default async function Work() {

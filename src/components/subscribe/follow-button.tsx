@@ -60,10 +60,30 @@ export function FollowButton({
   const push = usePush(pushKey);
   const { busy, track } = useTask();
   const [choices, setChoices] = useState<Choices>(initial);
+  const [hydrated, setHydrated] = useState(initial.categories.length > 0 || initial.offers);
   const [error, setError] = useState("");
   const [promptState, setPromptState] = useState<"hidden" | "open" | "done">("hidden");
   /** Set once the visitor used the button: they have decided, so the prompt stays away. */
   const [decided, setDecided] = useState(false);
+
+  // Hydrate saved topic choices only when this browser already has push enabled.
+  useEffect(() => {
+    if (hydrated || push.state !== "on") return;
+    let active = true;
+    fetch("/api/subscriptions/me", { cache: "no-store" })
+      .then(res => (res.ok ? res.json() : null))
+      .then((data: Partial<Choices> | null) => {
+        if (!active) return;
+        setHydrated(true);
+        if (data && (Array.isArray(data.categories) || typeof data.offers === "boolean")) {
+          setChoices({ categories: data.categories ?? [], offers: Boolean(data.offers) });
+        }
+      })
+      .catch(() => {
+        if (active) setHydrated(true);
+      });
+    return () => { active = false; };
+  }, [hydrated, push.state]);
 
   const following = push.state === "on" && choices.categories.includes(category._id);
   // A browser that cannot get push is never offered the prompt.

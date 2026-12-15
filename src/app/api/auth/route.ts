@@ -5,11 +5,20 @@
  * browser (src/app/login/login-form.tsx, src/components/session-menu.tsx).
  */
 
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
-import { portalAddresses, portalEntryFor } from "@/lib/portal";
+
+const PORTAL_COOKIE = "token";
 
 export async function GET() {
+  // Fast path for guests/bots: return before loading auth/mongoose modules when no session cookie exists.
+  const token = (await cookies()).get(PORTAL_COOKIE)?.value;
+  if (!token) return NextResponse.json({ user: null, portal: null }, { headers: { "Cache-Control": "private, no-store" } });
+
+  const [{ getSession }, { portalAddresses, portalEntryFor }] = await Promise.all([
+    import("@/lib/auth"),
+    import("@/lib/portal"),
+  ]);
   const session = await getSession();
   if (!session) return NextResponse.json({ user: null, portal: null }, { headers: { "Cache-Control": "private, no-store" } });
   const { portalUrl } = portalAddresses();

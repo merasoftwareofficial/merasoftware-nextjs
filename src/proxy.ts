@@ -20,7 +20,9 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     { source: '/:path*', has: [{ type: 'host', value: '.*-preview\\.merasoftware\\.com' }] },
-    // Marketing static assets and API routes (except website-preview-runtime, which strips forged headers) bypass proxy.
-    '/((?!api/(?!website-preview-runtime)|_next/static|_next/image|favicon.ico|.*\\.[a-zA-Z0-9]+$).*)',
+    // Strip forged preview routing headers on direct hits to the preview runtime.
+    '/api/website-preview-runtime',
+    // Preserve no-trailing-slash canonical URLs without running Node.js proxy on normal pages or 404 scans.
+    '/((?!api/|_next/static|_next/image).+)/',
   ],
 };

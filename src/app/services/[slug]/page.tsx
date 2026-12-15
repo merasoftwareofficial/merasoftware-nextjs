@@ -9,7 +9,7 @@ import { loadPageVisuals } from "@/lib/section-visuals";
 import { SectionVisual } from "@/components/section-visual";
 import { sectionSlots } from "@/lib/visual-slots";
 
-export const revalidate = 3600;
+export const revalidate = false;
 export function generateStaticParams() {
   return services.map(service => ({ slug: service.slug }));
 }

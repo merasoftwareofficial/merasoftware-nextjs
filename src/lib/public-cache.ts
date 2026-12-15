@@ -31,5 +31,13 @@ export function invalidatePublicPages(...extraPaths: string[]) {
     revalidatePath("/work/[slug]", "page");
     revalidatePath("/blog/[slug]", "page");
     revalidatePath("/topics/[slug]", "page");
+    revalidatePath("/members/[username]", "page");
+  } catch { /* Outside Next.js request context (e.g. unit tests). */ }
+}
+
+/** Purges a single public path (e.g. one blog post after a comment or reaction) without touching other pages. */
+export function invalidatePublicPath(path: string) {
+  try {
+    if (path) revalidatePath(path);
   } catch { /* Outside Next.js request context (e.g. unit tests). */ }
 }

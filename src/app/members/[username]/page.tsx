@@ -4,15 +4,13 @@ import { notFound } from "next/navigation";
 import { PageHero } from "@/components/page-hero";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
-import { getSessionUser } from "@/lib/auth";
-import { isReadable } from "@/lib/blog-rules";
 import { robotsFor } from "@/lib/indexability";
 import { memberIndexable } from "@/lib/indexable-posts";
 import { blogRepo, userRepo } from "@/lib/repo";
 import { cloudinaryImageUrl } from "@/lib/cloudinary-url";
 import { breadcrumbLd, jsonLd, personLd } from "@/lib/structured-data";
 
-export const dynamic = "force-dynamic";
+export const revalidate = false;
 
 type Params = { params: Promise<{ username: string }> };
 
@@ -43,15 +41,11 @@ function when(value?: string) {
  */
 export default async function MemberProfile({ params }: Params) {
   const { username } = await params;
-  const [viewer, member] = await Promise.all([getSessionUser(), userRepo.findByUsername(username)]);
+  const member = await userRepo.findByUsername(username);
 
   if (!member || member.banned) notFound();
 
-  const posts = (await blogRepo.listCards({ authorId: member._id, status: "published" })).filter(
-    post => post.visibility !== "unlisted" && isReadable(post, viewer),
-  );
-
-  const own = viewer?._id === member._id;
+  const posts = await blogRepo.listCards({ authorId: member._id, status: "published", visibility: "public" });
 
   return (
     <>
@@ -78,18 +72,13 @@ export default async function MemberProfile({ params }: Params) {
             <p className="eyebrow">
               <i /> {posts.length === 1 ? "1 PUBLISHED POST" : `${posts.length} PUBLISHED POSTS`}
             </p>
-            {own ? (
-              <Link className="button button-dark" href="/community/write">
-                Write a post <span>→</span>
-              </Link>
-            ) : null}
           </div>
 
           {posts.length === 0 ? (
             <div className="admin-empty" style={{ marginTop: 40 }}>
               <b>Nothing published yet.</b>
               <br />
-              {own ? "Your approved posts will be listed here." : `${member.displayName} has no published posts yet.`}
+              {`${member.displayName} has no published posts yet.`}
             </div>
           ) : (
             <div className="post-grid" style={{ marginTop: 32 }}>

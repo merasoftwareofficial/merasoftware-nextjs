@@ -14,6 +14,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api";
 import { getSessionUser, requireUser } from "@/lib/auth";
+import { invalidatePublicPath } from "@/lib/public-cache";
 import { isReadable } from "@/lib/blog-rules";
 import {
   commentInputSchema,
@@ -97,6 +98,7 @@ export async function POST(request: Request) {
       }).catch(() => {});
     }
 
+    if (comment.status === "visible") invalidatePublicPath(`/blog/${blog.slug}`);
     return NextResponse.json(comment, { status: 201 });
   } catch (error) {
     return errorResponse(error);

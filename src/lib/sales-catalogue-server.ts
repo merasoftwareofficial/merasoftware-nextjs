@@ -43,7 +43,7 @@ export async function salesBackend(admin: boolean, body?: unknown, path = "sales
   const response = await fetch(`${origin.replace(/\/$/, "")}/api/${admin ? "admin" : "integration"}/${path}`, {
     method: body ? "PATCH" : "GET",
     headers,
-    ...(publicCached ? { next: { revalidate: 60, tags: [SALES_CATALOGUE_TAG] } } : { cache: "no-store" }),
+    ...(publicCached ? { cache: "force-cache" as const, next: { revalidate: false as const, tags: [SALES_CATALOGUE_TAG] } } : { cache: "no-store" as const }),
     redirect: "error",
     signal: AbortSignal.timeout(20000),
     ...(body ? { body: JSON.stringify(body) } : {}),

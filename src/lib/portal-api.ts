@@ -21,7 +21,7 @@ export async function portalApiRequest<T>(
   method = "GET",
   headers: Record<string, string> = {},
   body?: unknown,
-  options?: { revalidate?: number; timeoutMs?: number },
+  options?: { revalidate?: number | false; tags?: string[]; timeoutMs?: number },
 ): Promise<T> {
   const base = process.env.PORTAL_API_URL?.replace(/\/$/, "");
   if (!base) throw new PortalApiError(`${label} service is not configured.`);
@@ -31,7 +31,12 @@ export async function portalApiRequest<T>(
     response = await fetch(`${base}${path}`, {
       method,
       headers: { "Content-Type": "application/json", ...headers },
-      ...(useRevalidate ? { next: { revalidate: options.revalidate } } : { cache: "no-store" }),
+      ...(useRevalidate
+        ? {
+            ...(options.revalidate === false ? { cache: "force-cache" as const } : {}),
+            next: { revalidate: options.revalidate, ...(options.tags?.length ? { tags: options.tags } : {}) },
+          }
+        : { cache: "no-store" as const }),
       signal: AbortSignal.timeout(options?.timeoutMs ?? 25000),
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });

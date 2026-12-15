@@ -3,8 +3,7 @@ import Link from "@/components/link";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { Comments } from "@/components/blog/comments";
-import { Reactions } from "@/components/blog/reactions";
+import { BlogEngagement } from "@/components/blog/engagement";
 import { ArticleReader } from "@/components/blog/article-reader";
 import { ShareBar } from "@/components/blog/share-bar";
 import { TrackedLink } from "@/components/blog/tracked-link";
@@ -32,7 +31,7 @@ import { topicPath } from "@/lib/topic-slug";
 import { articleLd, breadcrumbLd, faqLd, jsonLd, ogImageUrl, SITE_NAME, SITE_URL } from "@/lib/structured-data";
 import { formatViews, viewsVisible } from "@/lib/view-rules";
 
-export const dynamic = "force-dynamic";
+export const revalidate = false;
 
 type Params = { params: Promise<{ slug: string }> };
 
@@ -79,11 +78,16 @@ function when(value?: string) {
 
 export default async function Article({ params }: Params) {
   const { slug } = await params;
-  const [viewer, post] = await Promise.all([getSessionUser(), getPost(slug)]);
+  const post = await getPost(slug);
 
   if (!post) notFound();
 
-  if (!isReadable(post, viewer)) {
+  const isPublicPublished = post.status === "published" && post.visibility === "public";
+  // Only non-public or unpublished posts read session cookies on the server;
+  // public published posts stay CDN-cached with 0 Fluid CPU for guests and crawlers.
+  const viewer = isPublicPublished ? null : await getSessionUser();
+
+  if (!isPublicPublished && !isReadable(post, viewer)) {
     // Members-only content asks for a login; everything else is simply hidden.
     if (post.visibility === "members" && post.status === "published") {
       return (
@@ -111,26 +115,47 @@ export default async function Article({ params }: Params) {
     notFound();
   }
 
-  // Everything below depends only on the post and the viewer, so it is read in
-  // one round instead of six one after another.
-  //
-  // The byline links to the author's profile. Blog rows store authorId, not the
-  // username, so the user is looked up; a deleted author just loses the link.
-  //
-  // Engagement state is read here rather than fetched by the components, so
-  // the thread is in the server HTML and the buttons render already correct.
-  const [author, candidates, settings, comments, myReactions, savedRow, cookieStore] = await Promise.all([
+  const [author, candidates, settings, comments] = await Promise.all([
     userRepo.findById(post.authorId),
-    blogRepo.listCards({ type: post.type, status: "published", visibility: "public" }),
+    blogRepo.listCards({ type: post.type, status: "published", visibility: "public", limit: 30 }),
     getCachedSettings(),
-    commentRepo.listByBlog(post._id, visibleStatuses(viewer, post)),
-    viewer ? reactionRepo.listByUser(viewer._id, [post._id]) : Promise.resolve([]),
-    viewer ? savedRepo.find(viewer._id, post._id) : Promise.resolve(null),
-    cookies(),
+    commentRepo.listByBlog(post._id, isPublicPublished ? ["visible"] : visibleStatuses(viewer, post)),
   ]);
-  // Needs the comment ids, so it follows the round above.
-  const voter = voterKey(viewer, cookieStore.get(VOTER_COOKIE)?.value);
-  const likedComments = voter && comments.length ? await commentLikeRepo.likedBy(voter, comments.map(comment => comment._id)) : [];
+
+  let serverViewer:
+    | {
+        signedIn: boolean;
+        viewerId: string | null;
+        canModerate: boolean;
+        canDeleteAny: boolean;
+        helpful: boolean;
+        insightful: boolean;
+        saved: boolean;
+        comments: typeof comments;
+        liked: string[];
+      }
+    | undefined;
+
+  if (!isPublicPublished) {
+    const [myReactions, savedRow, cookieStore] = await Promise.all([
+      viewer ? reactionRepo.listByUser(viewer._id, [post._id]) : Promise.resolve([]),
+      viewer ? savedRepo.find(viewer._id, post._id) : Promise.resolve(null),
+      cookies(),
+    ]);
+    const voter = voterKey(viewer, cookieStore.get(VOTER_COOKIE)?.value);
+    const likedComments = voter && comments.length ? await commentLikeRepo.likedBy(voter, comments.map(comment => comment._id)) : [];
+    serverViewer = {
+      signedIn: !!viewer,
+      viewerId: viewer?._id ?? null,
+      canModerate: canModerateComment(viewer),
+      canDeleteAny: canDeleteAnyComment(viewer),
+      helpful: myReactions.some(row => row.reaction === "helpful"),
+      insightful: myReactions.some(row => row.reaction === "insightful"),
+      saved: !!savedRow,
+      comments,
+      liked: likedComments,
+    };
+  }
 
   // Related posts stay within the same kind of content: an official article
   // suggests articles, a community post suggests community work.
@@ -237,27 +262,15 @@ export default async function Article({ params }: Params) {
             <ShareBar blogId={post._id} title={post.title} url={shareUrl(post)} buttons={shareButtons(post, settings)} />
           ) : null}
 
-          <Reactions
+          <BlogEngagement
             blogId={post._id}
             slug={post.slug}
-            signedIn={!!viewer}
             helpfulCount={post.helpfulCount}
             insightfulCount={post.insightfulCount}
-            initialHelpful={myReactions.some(row => row.reaction === "helpful")}
-            initialInsightful={myReactions.some(row => row.reaction === "insightful")}
-            initialSaved={!!savedRow}
-          />
-
-          <Comments
-            blogId={post._id}
-            slug={post.slug}
-            comments={comments}
-            liked={likedComments}
-            viewerId={viewer?._id ?? null}
-            canModerate={canModerateComment(viewer)}
-            canDeleteAny={canDeleteAnyComment(viewer)}
+            initialComments={comments}
             accepting={commentsAccepted(post, settings)}
             moderated={effectiveMode(post, settings) === "moderated"}
+            serverViewer={serverViewer}
           />
         </article>
 

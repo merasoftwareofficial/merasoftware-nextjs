@@ -9,7 +9,7 @@ import { robotsFor } from "@/lib/indexability";
 import { listingIndexable } from "@/lib/indexable-posts";
 import { blogRepo } from "@/lib/repo";
 
-export const revalidate = 3600;
+export const revalidate = false;
 
 /** Indexed while it lists an indexable post. */
 export async function generateMetadata() {
