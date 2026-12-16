@@ -268,9 +268,15 @@ export function OfferCampaignsPanel({
   const [testEmail, setTestEmail] = useState("");
   const [testBusy, setTestBusy] = useState(false);
 
-  // Schedule state
+  // Schedule & Repeat state
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
   const [scheduleAt, setScheduleAt] = useState("");
+  const [includeStopFooter, setIncludeStopFooter] = useState(false);
+  const [repeatEnabled, setRepeatEnabled] = useState(false);
+  const [repeatEveryDays, setRepeatEveryDays] = useState(2);
+  const [repeatLimitMode, setRepeatLimitMode] = useState<"until_stopped" | "limited">("limited");
+  const [repeatMaxTimes, setRepeatMaxTimes] = useState(3);
+  const [repeatStopOn, setRepeatStopOn] = useState<string[]>(["payment.received", "order.upi_pending", "whatsapp.reply"]);
 
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
@@ -772,6 +778,16 @@ export function OfferCampaignsPanel({
       ...comp,
       templatePurpose: "offer_campaign",
       offerSlug: selectedOfferSlug || "",
+      includeStopFooter,
+      ...(repeatEnabled ? {
+        repeat: {
+          enabled: true,
+          everyDays: repeatEveryDays,
+          limitMode: repeatLimitMode,
+          maxTimes: repeatMaxTimes,
+          stopOn: repeatStopOn,
+        },
+      } : {}),
       origin: templateId ? ("template" as const) : ("new" as const),
       ...(templateId ? { templateId } : {}),
       ...(scheduledAtIso ? { scheduledAt: scheduledAtIso } : {}),
@@ -789,6 +805,8 @@ export function OfferCampaignsPanel({
     setPreview(null);
     setScheduleEnabled(false);
     setScheduleAt("");
+    setRepeatEnabled(false);
+    setIncludeStopFooter(false);
     await loadSaved();
     if (created?.id) {
       setSelectedRunId(created.id);
@@ -1786,12 +1804,101 @@ export function OfferCampaignsPanel({
               )}
             </div>
 
+            <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e2e8f0" }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={repeatEnabled}
+                  disabled={busy}
+                  onChange={e => setRepeatEnabled(e.target.checked)}
+                />
+                Repeat campaign (auto-stop per recipient)
+              </label>
+              {repeatEnabled && (
+                <div style={{ marginTop: 10, display: "grid", gap: 10, padding: 10, borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+                  <div className={s.controls} style={{ gap: 10, flexWrap: "wrap" }}>
+                    <label style={{ fontSize: 12, fontWeight: 600, display: "grid", gap: 4 }}>
+                      Repeat every (days)
+                      <input
+                        type="number"
+                        min={1}
+                        max={90}
+                        className={s.input}
+                        style={{ width: 90 }}
+                        value={repeatEveryDays}
+                        disabled={busy}
+                        onChange={e => setRepeatEveryDays(Math.max(1, Number(e.target.value) || 1))}
+                      />
+                    </label>
+                    <label style={{ fontSize: 12, fontWeight: 600, display: "grid", gap: 4 }}>
+                      Repeat limit
+                      <select
+                        className={s.input}
+                        value={repeatLimitMode}
+                        disabled={busy}
+                        onChange={e => setRepeatLimitMode(e.target.value as "until_stopped" | "limited")}
+                      >
+                        <option value="limited">Limited sends</option>
+                        <option value="until_stopped">Until stopped</option>
+                      </select>
+                    </label>
+                    {repeatLimitMode === "limited" && (
+                      <label style={{ fontSize: 12, fontWeight: 600, display: "grid", gap: 4 }}>
+                        Max sends
+                        <input
+                          type="number"
+                          min={1}
+                          max={30}
+                          className={s.input}
+                          style={{ width: 90 }}
+                          value={repeatMaxTimes}
+                          disabled={busy}
+                          onChange={e => setRepeatMaxTimes(Math.max(1, Number(e.target.value) || 1))}
+                        />
+                      </label>
+                    )}
+                  </div>
+                  <div>
+                    <span className={s.fieldLabel} style={{ fontSize: 12 }}>Auto-stop for recipient when:</span>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
+                      {[
+                        ["payment.received", "Purchase / Payment"],
+                        ["order.upi_pending", "UPI submitted"],
+                        ["project.completed", "Project completed / cancelled"],
+                        ["whatsapp.reply", "WhatsApp reply / Stop keyword"],
+                      ].map(([key, label]) => (
+                        <label key={key} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, padding: "4px 8px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer" }}>
+                          <input
+                            type="checkbox"
+                            checked={repeatStopOn.includes(key)}
+                            disabled={busy}
+                            onChange={e => setRepeatStopOn(curr => e.target.checked ? [...new Set([...curr, key])] : curr.filter(x => x !== key))}
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className={s.stopFooterBox}>
               <div className={s.cardHead}>
                 <div>
-                  <span className={s.fieldLabel}>Opt-Out (STOP) Footer</span>
-                  <p className={s.muted} style={{ margin: 0 }}>
-                    Appended automatically: &ldquo;{optOut.whatsappText.split("{{trigger}}").join(optOut.trigger)}&rdquo;
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={includeStopFooter}
+                      disabled={busy}
+                      onChange={e => setIncludeStopFooter(e.target.checked)}
+                    />
+                    Include stop / unsubscribe instruction footer
+                  </label>
+                  <p className={s.muted} style={{ margin: "4px 0 0" }}>
+                    {includeStopFooter
+                      ? <>Will append: &ldquo;{optOut.whatsappText.split("{{trigger}}").join(optOut.trigger)}&rdquo;</>
+                      : "Unchecked — stop instruction footer will NOT be added to this campaign."}
                   </p>
                 </div>
                 <button

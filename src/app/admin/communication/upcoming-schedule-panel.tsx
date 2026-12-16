@@ -16,6 +16,7 @@ type ScheduledUserItem = {
   id: string;
   source: string;
   status: string;
+  reason?: string;
   audience?: "customer" | "admin";
   userName: string;
   phone: string;
@@ -323,7 +324,7 @@ export function UpcomingSchedulePanel({ active, onCountChange }: { active: boole
                           <th>Next Message (IST)</th>
                           <th>Channel</th>
                           <th>Message Preview</th>
-                          <th style={{ textAlign: "right" }}>Action</th>
+                          <th style={{ textAlign: "right" }}>Status / Action</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -356,7 +357,10 @@ export function UpcomingSchedulePanel({ active, onCountChange }: { active: boole
                                   {cancellingId === u.id ? "Stopping…" : "Stop"}
                                 </button>
                               ) : (
-                                <span className="status status-draft">{u.status}</span>
+                                <div style={{ display: "grid", gap: 4, justifyItems: "end" }}>
+                                  <span className="status status-draft">{u.status}</span>
+                                  {u.reason && <span className={s.schedSubText} style={{ whiteSpace: "normal", maxWidth: 220, textAlign: "right" }}>{u.reason}</span>}
+                                </div>
                               )}
                             </td>
                           </tr>

@@ -5,12 +5,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { EmailControlPanel, type EmailView } from "@/app/admin/email-control/email-control-panel";
 import { Loader } from "@/app/admin/email-control/loader";
-import { connectionLabel, type HistoryGroup, phoneLabel, WhatsappPanel } from "@/app/admin/whatsapp/whatsapp-panel";
-import { useWhatsappStatus, whatsappApi } from "@/app/admin/whatsapp/whatsapp-client";
-import { formatIndiaDate } from "@/lib/date-time";
+import { connectionLabel, type HistoryGroup, WhatsappPanel } from "@/app/admin/whatsapp/whatsapp-panel";
+import { useWhatsappStatus } from "@/app/admin/whatsapp/whatsapp-client";
+import { formatIndiaDateTime } from "@/lib/date-time";
 import { emailControlApi } from "@/lib/email-control-client";
 import type { Application, EmailSummary } from "@/lib/email-control-types";
-import type { WhatsappQueuePage, WhatsappQueueStatus } from "@/lib/whatsapp-types";
 import s from "./communication.module.css";
 import { AutoReplyPanel } from "./auto-reply-panel";
 import { FinalMessagePanel } from "./final-message-panel";
@@ -78,25 +77,21 @@ function partOf(view: View) {
   return view.tab ? `${view.panel}:${view.tab}` : view.panel;
 }
 
-// Recent activity lists: separate email and WhatsApp lists, newest first.
-type Activity = { id: string; status: string; reason?: string; actionLabel?: string; tone: "ok" | "warn" | "bad" | "muted"; subject: string; to: string; app?: string; at: string; open: HubState };
-const LIST_ROWS = 5;
-const EMAIL_STATUS: Record<string, { label: string; reason: string; action: string; tone: Activity["tone"]; tab: "review" | "outbox" | "history" }> = {
-  sent: { label: "Sent", reason: "Delivered", action: "View history →", tone: "ok", tab: "history" },
-  pending: { label: "Waiting for review", reason: "Held for admin approval", action: "Review →", tone: "warn", tab: "review" },
-  queued: { label: "Queued", reason: "Waiting in Outbox to send", action: "Open Outbox →", tone: "warn", tab: "outbox" },
-  sending: { label: "Sending", reason: "Currently being sent", action: "Open Outbox →", tone: "muted", tab: "outbox" },
-  failed: { label: "Failed", reason: "Delivery failed", action: "Retry / Review →", tone: "bad", tab: "review" },
-  skipped: { label: "Not sent", reason: "Skipped by admin or rule", action: "View history →", tone: "muted", tab: "history" },
-  expired: { label: "Expired", reason: "Expired before sending", action: "View history →", tone: "muted", tab: "history" },
+type StatusTone = "ok" | "warn" | "bad" | "muted";
+type TodayTriggerGroup = {
+  triggerKey: string;
+  triggerLabel: string;
+  trailName: string;
+  users: {
+    id: string;
+    userName: string;
+    phone: string;
+    projectOrPackage: string;
+    isDaily: boolean;
+    scheduleLabel: string;
+    nextSendAt: string;
+  }[];
 };
-const WHATSAPP_STATUS: Record<WhatsappQueueStatus, [string, Activity["tone"]]> = {
-  sent: ["Sent", "ok"], pending: ["Waiting", "muted"], paused: ["Paused", "warn"], sending: ["Sending", "muted"], failed: ["Failed", "bad"], skipped: ["Skipped", "muted"], expired: ["Expired", "muted"], cancelled: ["Cancelled", "muted"],
-};
-/** Always show date + time: "1 Dec, 4:38 pm" (IST). */
-function when(at: string) {
-  return formatIndiaDate(at, { year: undefined, hour: "numeric", minute: "2-digit", hour12: true });
-}
 
 export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initialOffers = [] }: { portalAdmin: boolean; initial: HubState; portalUrl?: string; initialOffers?: OfferPreviewItem[] }) {
   const [view, setView] = useState(() => normalize(initial, portalAdmin));
@@ -109,7 +104,7 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initial
   });
   const [summary, setSummary] = useState<Partial<Record<Application, EmailSummary>>>({});
   const [summaryFailed, setSummaryFailed] = useState(false);
-  const [whatsappRecent, setWhatsappRecent] = useState<WhatsappQueuePage | null>(null);
+  const [todayGroups, setTodayGroups] = useState<TodayTriggerGroup[] | null>(null);
   const apps: Application[] = portalAdmin ? ["website", "portal"] : ["website"];
 
   const go = useCallback((next: HubState, push = true) => {
@@ -144,21 +139,14 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initial
 
   // WhatsApp status for the boxes and warnings is managed by useWhatsappStatus above.
 
-  // Recent WhatsApp messages: the history's first page, again only when the status counts change.
-  const countsKey = JSON.stringify(status?.counts ?? null);
-  useEffect(() => {
-    if (!portalAdmin || view.panel || countsKey === "null") return;
-    const controller = new AbortController();
-    whatsappApi<WhatsappQueuePage>("queue?status=all&page=1", "GET", controller.signal)
-      .then(data => { if (!controller.signal.aborted) setWhatsappRecent(data); })
-      .catch(() => { /* the list keeps its last rows; the status line already reports trouble */ });
-    return () => controller.abort();
-  }, [portalAdmin, view.panel, countsKey]);
-
-  // Email counts refresh on authorized events or when returning to the hub.
+  // Email counts & Today's upcoming trigger summary refresh on authorized events or when returning to the hub.
   useCommunicationRefresh(signal => Promise.all((portalAdmin ? ["website", "portal"] as const : ["website"] as const).map(app => emailControlApi<EmailSummary>(app, "/summary", "GET", undefined, signal)))
     .then(rows => { if (!signal.aborted) { setSummary(Object.fromEntries(rows.map(row => [row.application, row]))); setSummaryFailed(false); } })
     .catch(() => { if (!signal.aborted) setSummaryFailed(true); }), !view.panel, 0);
+  useCommunicationRefresh(signal => fetch("/api/auto-reply/reminder-schedule?window=1d", { signal, cache: "no-store" })
+    .then(res => res.json())
+    .then(json => { if (!signal.aborted && json?.data?.groups) setTodayGroups(json.data.groups); })
+    .catch(() => { if (!signal.aborted) setTodayGroups([]); }), !view.panel, 0, "overview-today");
   // A review list that loads keeps the Email Review count current.
   const reviewCount = useCallback((app: Application, count: number) => setSummary(current => {
     const row = current[app];
@@ -172,7 +160,7 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initial
   const whatsappWaitingCount = portalAdmin && status ? status.counts.pending + status.counts.sending : 0;
   const whatsappFailedCount = portalAdmin && status ? status.counts.failed : 0;
 
-  const waState: { label: string; tone: Activity["tone"] } = !portalAdmin
+  const waState: { label: string; tone: StatusTone } = !portalAdmin
     ? { label: "Portal admin only", tone: "muted" }
     : statusError ? { label: "Unavailable", tone: "bad" }
     : !status ? { label: "Checking…", tone: "muted" }
@@ -182,26 +170,11 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initial
     : status.paused ? { label: "Paused", tone: "warn" }
     : { label: "Connected", tone: "ok" };
 
-  const emailActivity: Activity[] = apps.flatMap(app => (summary[app]?.recent ?? []).map(row => {
-    const info = EMAIL_STATUS[row.status] ?? { label: row.status, reason: "Check status", action: "Open →", tone: "muted" as const, tab: "history" as const };
-    return {
-      id: `e-${row._id}`, status: info.label, reason: info.reason, actionLabel: info.action, tone: info.tone, subject: row.subject || row.label, to: row.to.join(", "), app: row.application === "portal" ? "Portal" : "Website", at: row.at,
-      open: { panel: "email-review", tab: info.tab, app: row.application },
-    };
-  })).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, LIST_ROWS);
-
-  const whatsappActivity: Activity[] = (portalAdmin ? whatsappRecent?.rows ?? [] : []).map(row => {
-    const [label, tone] = WHATSAPP_STATUS[row.status];
-    const waitingRow = row.status === "pending" || row.status === "sending";
-    return {
-      id: `w-${row._id}`, status: label, tone, subject: row.text.split("\n")[0].replace(/\*/g, "") || "Message", to: phoneLabel(row.to), at: row.sentAt || row.createdAt,
-      open: waitingRow ? { panel: "whatsapp-queue", tab: "queue", app: null } : { panel: "whatsapp-queue", tab: "history", app: null, show: row.status === "sent" ? null : "not-sent" },
-    };
-  }).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, LIST_ROWS);
+  const todayRows = (todayGroups ?? [])
+    .flatMap(group => group.users.map(u => ({ ...u, triggerLabel: group.triggerLabel, trailName: group.trailName })))
+    .sort((a, b) => Date.parse(a.nextSendAt) - Date.parse(b.nextSendAt));
 
   const emailListReady = emailReady || summaryFailed;
-  const whatsappListReady = !portalAdmin || !!whatsappRecent || !!statusError;
-
   const open = view.panel ? PANELS[view.panel] : null;
   const current = partOf(view);
   const part = (key: string) => ({ mount: mounted.has(key), shown: !!view.panel && current === key });
@@ -229,12 +202,14 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initial
     </>;
   }
 
-  type WorkCard = { title: string; desc: string; badge?: string; tone?: Activity["tone"]; open: HubState; disabled?: boolean };
+  type WorkCard = { title: string; desc: string; badge?: string; tone?: StatusTone; open: HubState; disabled?: boolean };
   const groups: { title: string; subtitle: string; cards: WorkCard[] }[] = [
     {
-      title: "WhatsApp & Rules",
-      subtitle: "Control message pacing and automatic lead replies",
+      title: "Quick Access",
+      subtitle: "Jump directly to automation, campaigns, sending rules, and auto-replies",
       cards: [
+        { title: "Automated message system", desc: "Trails, templates, reminders, full schedule, and active follow-ups.", open: { panel: "automated-messages", tab: null, app: null } },
+        { title: "Campaigns", desc: "Send and schedule offer or group campaigns with repeat & stop rules.", open: { panel: "offer-campaigns", tab: null, app: null } },
         { title: "Sending rules", desc: "Control gap between messages, expiry window, and quiet hours.", open: { panel: "whatsapp-queue", tab: "rules", app: null }, disabled: !portalAdmin },
         { title: "Auto reply", desc: "Recognise incoming ad messages, send an auto-reply, and save new leads.", open: { panel: "auto-reply", tab: null, app: null }, disabled: !portalAdmin },
       ],
@@ -309,77 +284,48 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initial
         ))}
       </div>
 
-      {portalAdmin && (
-        <section className={s.tableSection} aria-labelledby="recent-whatsapp-title">
-          <header className={s.tableSectionHead}>
-            <h2 id="recent-whatsapp-title">Recent WhatsApp Messages</h2>
-            <button type="button" className={s.link} onClick={() => go({ panel: "whatsapp-queue", tab: "history", app: null })}>View all →</button>
-          </header>
-          {!whatsappListReady ? <Loader label="Loading recent WhatsApp messages…" /> : !whatsappActivity.length ? (
-            <div className="admin-panel"><p className={s.allGood}>No WhatsApp messages yet.</p></div>
-          ) : (
-            <div className="admin-table-wrap">
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Status</th>
-                    <th>Message</th>
-                    <th>Phone</th>
-                    <th>Date &amp; Time</th>
-                    <th style={{ textAlign: "right" }}>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {whatsappActivity.map(row => (
-                    <tr key={row.id}>
-                      <td style={{ whiteSpace: "nowrap" }}><span className={s.status} data-tone={row.tone}>{row.status}</span></td>
-                      <td><strong>{row.subject}</strong></td>
-                      <td style={{ whiteSpace: "nowrap" }}>{row.to || "—"}</td>
-                      <td style={{ whiteSpace: "nowrap" }}>{when(row.at)}</td>
-                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                        <button type="button" className={s.link} onClick={() => go(row.open)}>Open →</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      )}
-
-      <section className={s.tableSection} aria-labelledby="recent-emails-title">
+      <section className={s.tableSection} aria-labelledby="today-schedule-title">
         <header className={s.tableSectionHead}>
-          <h2 id="recent-emails-title">Recent Emails</h2>
-          <button type="button" className={s.link} onClick={() => go({ panel: "email-review", tab: "history", app: null })}>View all →</button>
+          <h2 id="today-schedule-title">Today&apos;s Upcoming Schedule</h2>
+          <button type="button" className={s.link} onClick={() => go({ panel: "automated-messages", tab: null, app: null })}>Open full schedule →</button>
         </header>
-        {!emailListReady ? <Loader label="Loading recent emails…" /> : !emailActivity.length ? (
-          <div className="admin-panel"><p className={s.allGood}>No emails yet.</p></div>
+        {todayGroups === null ? (
+          <Loader label="Loading today's upcoming schedule…" />
+        ) : !todayRows.length ? (
+          <div className="admin-panel"><p className={s.allGood}>No upcoming follow-ups remaining for today.</p></div>
         ) : (
           <div className="admin-table-wrap">
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>Status</th>
-                  <th>Subject / Message</th>
-                  <th>Recipient</th>
-                  <th>App</th>
-                  <th>Reason</th>
-                  <th>Date &amp; Time</th>
+                  <th>User</th>
+                  <th>Trigger Point</th>
+                  <th>Project / Package</th>
+                  <th>Schedule</th>
+                  <th>Send Time (IST)</th>
                   <th style={{ textAlign: "right" }}>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {emailActivity.map(row => (
+                {todayRows.map(row => (
                   <tr key={row.id}>
-                    <td style={{ whiteSpace: "nowrap" }}><span className={s.status} data-tone={row.tone}>{row.status}</span></td>
-                    <td><strong>{row.subject}</strong></td>
-                    <td>{row.to || "—"}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>{row.app || "—"}</td>
-                    <td>{row.reason || "—"}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>{when(row.at)}</td>
+                    <td>
+                      <strong>{row.userName}</strong>
+                      <div style={{ fontSize: "var(--fs-label)", color: "var(--pn-muted)" }}>{row.phone}</div>
+                    </td>
+                    <td>
+                      <strong>{row.triggerLabel}</strong>
+                      <div style={{ fontSize: "var(--fs-label)", color: "var(--pn-muted)" }}>{row.trailName}</div>
+                    </td>
+                    <td>{row.projectOrPackage}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <span className={s.status} data-tone={row.isDaily ? "ok" : "muted"}>
+                        {row.isDaily ? "Daily" : "One-time"}
+                      </span>
+                    </td>
+                    <td style={{ whiteSpace: "nowrap" }}>{formatIndiaDateTime(row.nextSendAt)}</td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                      <button type="button" className={s.link} onClick={() => go(row.open)}>{row.actionLabel || "Open →"}</button>
+                      <button type="button" className={s.link} onClick={() => go({ panel: "automated-messages", tab: null, app: null })}>View →</button>
                     </td>
                   </tr>
                 ))}

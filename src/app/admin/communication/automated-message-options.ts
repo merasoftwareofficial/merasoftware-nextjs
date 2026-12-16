@@ -201,7 +201,7 @@ export function getApplicableConditions(
     if (item.key === "not_stopped") return mode === "escalation";
     if (item.requiresFeature === "progress") return hasProgress;
     if (item.requiresFeature === "limit") return hasLimit;
-    if (item.key === "any" || item.ruleKey === "anytime") return true;
+    if (item.key === "any" || item.ruleKey === "anytime" || item.key === "skip_stop_keyword") return true;
     if (list.length > 0 && !triggerCondKeys.has(item.ruleKey || item.key) && !triggerCondKeys.has(item.key)) {
       return false;
     }
@@ -268,6 +268,7 @@ export const BASE_DATES: { id: BaseDate; label: string }[] = [
 
 export const CONDITIONS = [
   { id: "any", label: "No extra condition (always run)" },
+  { id: "skip_stop_keyword", label: "Skip if user sent stop keyword" },
   { id: "unpaid", label: "Payment is still unpaid" },
   { id: "pending_approval", label: "UPI submitted — waiting for admin approval" },
   { id: "installment_due", label: "Installment is due" },

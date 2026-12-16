@@ -16,6 +16,7 @@ import type {
   SystemActionControlDef,
 } from "./action-rule-helpers";
 import s from "./automated-message.module.css";
+import { ActiveFollowupsPanel } from "./active-followups-panel";
 import { UpcomingSchedulePanel } from "./upcoming-schedule-panel";
 import {
   buildWorkCatalog, CONDITIONS, defaultReminderTiming,
@@ -6719,7 +6720,7 @@ function FormDialog({
   </div>;
 }
 
-type ListViewTab = "trails" | "templates" | "reminders" | "upcoming";
+type ListViewTab = "trails" | "templates" | "reminders" | "upcoming" | "followups";
 
 type DerivedTemplateRow = {
   rowKey: string;
@@ -7009,9 +7010,10 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
     }
   }
 
-  // 4 View Tabs + Filters (derived SSOT from saved trails)
+  // 5 View Tabs + Filters (derived SSOT from saved trails)
   const [viewTab, setViewTab] = useState<ListViewTab>("trails");
   const [upcomingTriggerCount, setUpcomingTriggerCount] = useState<number | null>(null);
+  const [activeFollowupsCount, setActiveFollowupsCount] = useState<number | null>(null);
   const [filterQuery, setFilterQuery] = useState("");
   const [filterTrigger, setFilterTrigger] = useState("");
   const [filterScope, setFilterScope] = useState<"" | PackageScopeMode>("");
@@ -7516,10 +7518,14 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
           <span>Upcoming Schedule</span>
           {upcomingTriggerCount !== null && <span className={s.tabCount}>{upcomingTriggerCount}</span>}
         </button>
+        <button type="button" role="tab" aria-selected={viewTab === "followups"} className={s.viewTab} data-active={viewTab === "followups"} onClick={() => setViewTab("followups")}>
+          <span>Active Follow-ups</span>
+          {activeFollowupsCount !== null && <span className={s.tabCount}>{activeFollowupsCount}</span>}
+        </button>
       </div>
     </div>
 
-    {trails.length > 0 && viewTab !== "upcoming" && (
+    {trails.length > 0 && viewTab !== "upcoming" && viewTab !== "followups" && (
       <div className={s.filterBar} aria-label="Filter automated messages">
         <div className={s.filterSearchWrap}>
           <input
@@ -7799,8 +7805,10 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
           })}
         </div>
       )
-    ) : (
+    ) : viewTab === "upcoming" ? (
       <UpcomingSchedulePanel active={active && viewTab === "upcoming"} onCountChange={setUpcomingTriggerCount} />
+    ) : (
+      <ActiveFollowupsPanel active={active && viewTab === "followups"} onCountChange={setActiveFollowupsCount} />
     )}
 
     {syncState.open && (
