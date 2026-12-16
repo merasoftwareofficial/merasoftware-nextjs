@@ -5,6 +5,7 @@ import Link from "@/components/link";
 import { CapsuleSelect } from "@/components/capsule-select";
 import { useServerTime } from "@/components/use-server-time";
 import { useUnsavedGuard } from "@/components/unsaved-guard";
+import { invalidateAdminCacheDomain } from "@/lib/admin-cache";
 import { offerIsRunning, offerState, type OfferState } from "@/lib/admin-offers";
 import { formatIndiaDateTime } from "@/lib/date-time";
 import type { Offer, OfferListing } from "@/lib/offers";
@@ -76,6 +77,7 @@ export function OffersManager({
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not save.");
       done(result);
+      invalidateAdminCacheDomain("sales");
       setMessage("Saved.");
       return true;
     } catch (cause) {
@@ -191,7 +193,7 @@ export function OffersManager({
     const linkedPkg = packages.find(pkg => pkg.offerSlug === offer.slug);
     if (linkedPkg) return `/admin/packages?package=${encodeURIComponent(linkedPkg.id)}&${offerParam}`;
     if (offer.targets?.includes("service_plans") && offer.planIds?.length) {
-      return `/admin/plans?plan=${encodeURIComponent(offer.planIds[0])}&${offerParam}`;
+      return `/admin/packages?section=plans&plan=${encodeURIComponent(offer.planIds[0])}&${offerParam}`;
     }
     return "/admin/packages";
   };

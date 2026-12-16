@@ -1,4 +1,5 @@
 "use client";
+import { setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 import { useState } from "react";
 import { CapsuleSelect } from "@/components/capsule-select";
@@ -17,7 +18,7 @@ export function EmailOutbox({ application, mixedApps = false, appFilter = "all",
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
   const params = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)])).toString();
   const requestKey = `${mixedApps ? "mixed" : application}:${appFilter}:${params}:${revision}:${retry}`;
-  useCommunicationRefresh(signal => {
+  useCommunicationRefresh<{ key: string; data: EmailOutboxData; rows: TaggedOutboxRow[] }>(signal => {
     const apps: Application[] = mixedApps
       ? (appFilter === "all" ? ["website", "portal"] : [appFilter])
       : [application];
@@ -43,11 +44,20 @@ export function EmailOutbox({ application, mixedApps = false, appFilter = "all",
             sending: parts.reduce((sum, p) => sum + p.res.summary.sending, 0),
           },
         };
-        setResult({ key: requestKey, data: combined, rows: mergedRows });
+        const payload = { key: requestKey, data: combined, rows: mergedRows };
+        setAdminCache(`comm:email-outbox:${requestKey}`, payload, { domain: "email-outbox" });
+        setResult(payload);
         setError(null);
       })
       .catch(err => { if (!signal.aborted) setError({ key: requestKey, message: err instanceof Error ? err.message : "Could not load Outbox." }); });
-  }, active, 0, requestKey);
+  }, active, 0, requestKey, "", {
+    cacheKey: `comm:email-outbox:${requestKey}`,
+    domain: "email-outbox",
+    listenDomains: ["communication"],
+    onCached: cached => { setResult(cached); setError(null); },
+    onInvalidate: () => setResult(null),
+    forceSeq: retry,
+  });
 
   const data = result?.data ?? null;
   const rows = result?.rows ?? [];

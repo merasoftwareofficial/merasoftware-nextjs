@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "@/components/link";
+import { setAdminCache } from "@/lib/admin-cache";
 import { AddOnDeleteDialog, AddOnDialog, type AddOnChangeResult } from "@/components/add-on-dialog";
 import { ConfirmDialog, DeleteIconButton } from "@/components/admin-confirm-dialog";
 import { CapsuleSelect } from "@/components/capsule-select";
@@ -100,7 +101,9 @@ export function AddOnsManager({ initial }: { initial: SalesCatalogue }) {
     try {
       const response = await fetch("/api/packages", { cache: "no-store" });
       if (!response.ok) throw new Error("Could not reload add-ons.");
-      setCatalogue(await response.json() as SalesCatalogue);
+      const next = await response.json() as SalesCatalogue;
+      setAdminCache("sales:catalogue", next, { domain: "sales" });
+      setCatalogue(next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not reload add-ons.");
     } finally {

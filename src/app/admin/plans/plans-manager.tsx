@@ -4,6 +4,7 @@ import Link from "@/components/link";
 import { CapsuleSelect } from "@/components/capsule-select";
 import { DangerButton, useConfirmDialog } from "@/components/admin-confirm-dialog";
 import { UniversalTermsModal } from "@/components/universal-terms-modal";
+import { setAdminCache } from "@/lib/admin-cache";
 import { useUnsavedGuard } from "@/components/unsaved-guard";
 import { useServerTime } from "@/components/use-server-time";
 import { formatIndiaDateTime, indiaInputToUtc, toIndiaInput } from "@/lib/date-time";
@@ -104,7 +105,9 @@ export function PlansManager({ initial, initialOffers = [], initialUniversalTerm
   async function reload() {
     const response = await fetch("/api/plans", { cache: "no-store" });
     if (!response.ok) throw new Error("Could not reload plans.");
-    setCatalogue(await response.json());
+    const next = await response.json();
+    setAdminCache("sales:plans", next, { domain: "sales" });
+    setCatalogue(next);
   }
   function open(next: PlanForm | null) {
     guardUnsaved(() => {

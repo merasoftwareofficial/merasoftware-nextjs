@@ -29,6 +29,7 @@ import { InfoTip } from "@/components/info-tip";
 import { AdminModal, ConfirmDialog, DangerButton, DeleteIconButton, useConfirmDialog } from "@/components/admin-confirm-dialog";
 import { VisualTextEditor } from "@/components/visual-text-editor";
 import { mergeSupportingLineIntoDescription, visualHtmlToPlainText } from "@/lib/visual-text";
+import { setAdminCache } from "@/lib/admin-cache";
 import { useUnsavedGuard } from "@/components/unsaved-guard";
 import s from "./packages-manager.module.css";
 
@@ -662,6 +663,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
     const reload = await fetch("/api/packages", { cache: "no-store" });
     if (!reload.ok) return null;
     const next = await reload.json() as SalesCatalogue;
+    setAdminCache("sales:catalogue", next, { domain: "sales" });
     setCatalogue(next); setDrafts(next.drafts ?? []);
     return next;
   }

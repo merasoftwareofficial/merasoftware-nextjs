@@ -13,17 +13,16 @@ export async function GET(request: Request) {
   const ids = [...new Set(rawIds.split(",").map(id => id.trim()).filter(Boolean))].slice(0, 50);
   if (ids.length === 0) return NextResponse.json({ mine: {} }, { headers: HEADERS });
 
-  const [{ getSessionUser }, { portfolioRepo }, { errorResponse }] = await Promise.all([
+  const [{ getSessionUser }, { portfolioRepo }] = await Promise.all([
     import("@/lib/auth"),
     import("@/lib/portfolio/repo"),
-    import("@/lib/api"),
   ]);
   try {
     const user = await getSessionUser();
     if (!user) return NextResponse.json({ mine: {} }, { headers: HEADERS });
     const mine = await portfolioRepo.userReactions(ids, user._id);
     return NextResponse.json({ mine }, { headers: HEADERS });
-  } catch (error) {
-    return errorResponse(error);
+  } catch {
+    return NextResponse.json({ mine: {} }, { headers: HEADERS });
   }
 }

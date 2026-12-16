@@ -6,6 +6,7 @@ import { StaffAlerts } from "@/components/staff-alerts";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AdminNavLinks, AdminNavResizeControls, type AdminNavGroup, type AdminNavItem } from "@/components/admin-nav-links";
 import { COMMUNICATION_SECTIONS } from "@/app/admin/communication/communication-sections";
+import { SALES_SECTIONS } from "@/app/admin/packages/sales-sections";
 import type { PackagePage } from "@/lib/package-pages";
 
 /**
@@ -18,9 +19,7 @@ const navigation: { title?: string; items: (AdminNavItem & { minimum: Role })[] 
   { title: "Business", items: [
     { label: "Leads", href: "/admin/leads", minimum: "editor" },
     { label: "Packages", href: "/admin/packages", minimum: "admin", also: ["/admin/offers", "/admin/plans", "/admin/add-ons"], soft: true, sub: [
-      { label: "All Plans", href: "/admin/plans" },
-      { label: "Add-ons", href: "/admin/add-ons" },
-      { label: "Offers", href: "/admin/offers" },
+      ...SALES_SECTIONS.map(({ id, label, href }) => ({ label, href, salesSection: id })),
     ] },
     { label: "Communication", href: "/admin/communication", minimum: "admin", also: ["/admin/email-control", "/admin/whatsapp"], soft: true, sub: [
       { label: "Overview", href: "/admin/communication", section: null },
@@ -59,9 +58,7 @@ const SALES_PAGES = ["/admin/offers", "/admin/plans", "/admin/packages", "/admin
 export function AdminLayout({ children, role = "visitor", pushKey = null, salesAdmin = false, packagePages = [] }: { children: React.ReactNode; role?: Role; pushKey?: string | null; salesAdmin?: boolean; packagePages?: PackagePage[] }) {
   const packageSub = [
     ...packagePages.map(page => ({ label: page.title, href: `/admin/packages?page=${page.slug}`, pageSlug: page.slug })),
-    { label: "All Plans", href: "/admin/plans" },
-    { label: "Add-ons", href: "/admin/add-ons" },
-    { label: "Offers", href: "/admin/offers" },
+    ...SALES_SECTIONS.map(({ id, label, href }) => ({ label, href, salesSection: id })),
   ];
   // A group whose entries this role cannot open is dropped, heading and all.
   const visible: AdminNavGroup[] = navigation
@@ -70,6 +67,5 @@ export function AdminLayout({ children, role = "visitor", pushKey = null, salesA
   return <div className="admin-shell"><aside className="admin-nav"><div className="admin-nav-top"><Link className="brand brand-logo admin-brand" href="/"><img className="logo-on-light" src={BRAND_LOGO.light} alt={BRAND_LOGO.alt} width={BRAND_LOGO.width} height={BRAND_LOGO.height} /><img className="logo-on-dark" src={BRAND_LOGO.dark} alt={BRAND_LOGO.alt} width={BRAND_LOGO.width} height={BRAND_LOGO.height} /></Link><AdminNavResizeControls /></div><AdminNavLinks groups={visible} /><div className="admin-nav-foot"><ThemeToggle /><Link className="admin-nav-site" title="View website" href="/"><span className="admin-nav-label">View website</span><span aria-hidden="true">↗</span></Link></div></aside>{children}{pushKey ? <StaffAlerts publicKey={pushKey} /> : null}</div>;
 }
 
-export function AdminHeader({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
-  return <header className="admin-page-header"><div><p className="eyebrow"><i /> {eyebrow}</p><h1>{title}</h1><p className="admin-subtitle">{description}</p></div>{action}</header>;
-}
+import { AdminHeader } from "@/components/admin-header";
+export { AdminHeader };

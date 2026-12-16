@@ -10,7 +10,7 @@ export function offerSection(value?: string): OfferSection {
   return OFFER_SECTIONS.find(section => section.id === value)?.id ?? "details";
 }
 export function legacyOfferDestination(section?: string) {
-  return `/admin/offers?section=${offerSection(section)}`;
+  return `/admin/packages?section=offers&offerSection=${offerSection(section)}`;
 }
 export type OfferState = Offer["status"] | "active" | "expired";
 export const offerIsRunning = (offer: Offer) => offerState(offer, Date.now()) === "active";
