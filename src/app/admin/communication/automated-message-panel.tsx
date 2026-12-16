@@ -7030,6 +7030,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
   // 4 View Tabs + Filters (derived SSOT from saved trails)
   const [viewTab, setViewTab] = useState<ListViewTab>("trails");
   const [priorityMap, setPriorityMap] = useState<Record<string, PriorityEntry>>({});
+  const [filterQuery, setFilterQuery] = useState("");
   const [filterTrigger, setFilterTrigger] = useState("");
   const [filterScope, setFilterScope] = useState<"" | PackageScopeMode>("");
   const [filterAudience, setFilterAudience] = useState<"" | "client" | "admin">("");
@@ -7227,8 +7228,19 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
     return [...keys].map(k => ({ key: k, label: workLabel(k, catalog.byKey) })).sort((a, b) => a.label.localeCompare(b.label));
   }, [trails, catalog.byKey]);
 
-  const hasActiveFilter = Boolean(filterTrigger || filterScope || filterAudience || filterChannel || filterStatus);
+  const normalizedQuery = filterQuery.trim().toLowerCase();
+  const matchesSearch = useCallback((triggerKeys: string[], extraTexts: (string | undefined)[] = []) => {
+    if (!normalizedQuery) return true;
+    for (const key of triggerKeys) {
+      if (key.toLowerCase().includes(normalizedQuery)) return true;
+      if (workLabel(key, catalog.byKey).toLowerCase().includes(normalizedQuery)) return true;
+    }
+    return extraTexts.some(txt => Boolean(txt && txt.toLowerCase().includes(normalizedQuery)));
+  }, [normalizedQuery, catalog.byKey]);
+
+  const hasActiveFilter = Boolean(normalizedQuery || filterTrigger || filterScope || filterAudience || filterChannel || filterStatus);
   function clearFilters() {
+    setFilterQuery("");
     setFilterTrigger("");
     setFilterScope("");
     setFilterAudience("");
@@ -7241,7 +7253,9 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
     if (filterStatus === "active" && !isOn) return false;
     if (filterStatus === "paused" && isOn) return false;
     if (filterScope && trail.scope !== filterScope) return false;
-    if (filterTrigger && !allTrailTriggerKeys(trail).includes(filterTrigger)) return false;
+    const trailTriggers = allTrailTriggerKeys(trail);
+    if (filterTrigger && !trailTriggers.includes(filterTrigger)) return false;
+    if (normalizedQuery && !matchesSearch(trailTriggers, [buildTrailCardSummary(trail, catalog.byKey).title])) return false;
     if (filterAudience) {
       const matchesInstant = (inst: InstantBlockState) => inst.audience === filterAudience || inst.audience === "both";
       const matchesRem = (rem: Reminder) => rem.audience === filterAudience || rem.audience === "both";
@@ -7263,27 +7277,29 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
       if (!ok) return false;
     }
     return true;
-  }), [trails, filterTrigger, filterScope, filterAudience, filterChannel, filterStatus]);
+  }), [trails, filterTrigger, filterScope, filterAudience, filterChannel, filterStatus, normalizedQuery, matchesSearch, catalog.byKey]);
 
   const filteredTemplates = useMemo(() => allTemplateRows.filter(row => {
     if (filterStatus === "active" && !row.isOn) return false;
     if (filterStatus === "paused" && row.isOn) return false;
     if (filterScope && row.scope !== filterScope) return false;
     if (filterTrigger && !row.stageTriggers.includes(filterTrigger)) return false;
+    if (normalizedQuery && !matchesSearch(row.stageTriggers, [row.triggerLabel, row.trailRootLabel, row.template.name, row.template.subject])) return false;
     if (filterAudience && row.audience !== filterAudience) return false;
     if (filterChannel && row.template.channel !== filterChannel) return false;
     return true;
-  }), [allTemplateRows, filterTrigger, filterScope, filterAudience, filterChannel, filterStatus]);
+  }), [allTemplateRows, filterTrigger, filterScope, filterAudience, filterChannel, filterStatus, normalizedQuery, matchesSearch]);
 
   const filteredReminders = useMemo(() => allReminderRows.filter(row => {
     if (filterStatus === "active" && !row.isOn) return false;
     if (filterStatus === "paused" && row.isOn) return false;
     if (filterScope && row.scope !== filterScope) return false;
     if (filterTrigger && !row.stageTriggers.includes(filterTrigger)) return false;
+    if (normalizedQuery && !matchesSearch(row.stageTriggers, [row.triggerLabel, row.trailRootLabel, row.timingSummary])) return false;
     if (filterAudience && row.reminder.audience !== filterAudience && row.reminder.audience !== "both") return false;
     if (filterChannel && !row.channels.includes(filterChannel)) return false;
     return true;
-  }), [allReminderRows, filterTrigger, filterScope, filterAudience, filterChannel, filterStatus]);
+  }), [allReminderRows, filterTrigger, filterScope, filterAudience, filterChannel, filterStatus, normalizedQuery, matchesSearch]);
 
   // Derived Sending Priority list (auto-sending Default Instant Templates + Reminders)
   const filteredPriorityRows = useMemo<DerivedPriorityRow[]>(() => {
@@ -7603,6 +7619,21 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
 
     {trails.length > 0 && (
       <div className={s.filterBar} aria-label="Filter automated messages">
+        <div className={s.filterSearchWrap}>
+          <input
+            type="search"
+            className={`${s.textInput} ${s.filterSearchInput}`}
+            value={filterQuery}
+            onChange={e => setFilterQuery(e.target.value)}
+            placeholder="Search by trigger point or trail name..."
+            aria-label="Search automated messages by trigger point or trail name"
+          />
+          {filterQuery && (
+            <button type="button" className={s.filterSearchClear} onClick={() => setFilterQuery("")} aria-label="Clear search">
+              ×
+            </button>
+          )}
+        </div>
         <CapsuleSelect className={s.filterSelect} ariaLabel="Filter by trigger point" value={filterTrigger} onChange={setFilterTrigger} options={[{ value: "", label: "All trigger points" }, ...filterTriggerOptions.map(opt => ({ value: opt.key, label: opt.label }))]} />
         <CapsuleSelect className={s.filterSelect} ariaLabel="Filter by package scope" value={filterScope} onChange={value => setFilterScope(value as "" | PackageScopeMode)} options={[{ value: "", label: "All package scopes" }, ...PACKAGE_SCOPES.map(item => ({ value: item.id, label: item.label }))]} />
         <CapsuleSelect className={s.filterSelect} ariaLabel="Filter by audience" value={filterAudience} onChange={value => setFilterAudience(value as "" | "client" | "admin")} options={[{ value: "", label: "All audiences" }, { value: "client", label: "Client" }, { value: "admin", label: "Admin / Team" }]} />

@@ -843,6 +843,32 @@
   grid-column: 1 / -1;
   justify-self: end;
 }
+.filterSearchWrap {
+  grid-column: 1 / -1;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.filterSearchInput {
+  padding-right: 34px;
+  background: var(--pn-surface);
+}
+.filterSearchClear {
+  position: absolute;
+  right: 8px;
+  border: none;
+  background: transparent;
+  color: var(--pn-muted);
+  font-size: 16px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.filterSearchClear:hover {
+  color: var(--pn-text);
+  background: var(--pn-hover);
+}
 .filterSelect {
   width: 100%;
   min-width: 0;
