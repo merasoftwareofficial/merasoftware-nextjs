@@ -21,9 +21,10 @@ import Link from "@/components/link";
 import { leavePage } from "@/components/loading/navigation";
 import { usePathname, useSearchParams } from "next/navigation";
 import { communicationSectionOf } from "@/app/admin/communication/communication-sections";
+import { contentTabOf, type ContentTabId } from "@/app/admin/content/content-sections";
 import { salesSectionOf, type SalesSectionId } from "@/app/admin/packages/sales-sections";
 
-export type AdminNavSub = { label: string; href: string; section?: string | null; pageSlug?: string; salesSection?: SalesSectionId };
+export type AdminNavSub = { label: string; href: string; section?: string | null; pageSlug?: string; salesSection?: SalesSectionId; contentTab?: ContentTabId };
 export type AdminNavItem = { label: string; href: string; also?: string[]; sub?: AdminNavSub[]; soft?: boolean };
 export type AdminNavGroup = { title?: string; items: AdminNavItem[] };
 
@@ -89,6 +90,7 @@ export function AdminNavLinks({ groups }: { groups: AdminNavGroup[] }) {
   const tab = params?.get("tab") ?? null;
   const pageSlug = params?.get("page") ?? null;
   const salesSection = salesSectionOf(params?.get("section"));
+  const activeContentTab = contentTabOf(tab);
   const [openOverride, setOpenOverride] = useState<{ path: string; key: string | null } | null>(null);
   const activeGroupHref = groups.flatMap(group => group.items).find(item => item.sub?.length && [item.href, ...(item.also ?? [])].some(path => under(pathname, path)))?.href ?? null;
   const openKey = openOverride && openOverride.path === pathname ? openOverride.key : activeGroupHref;
@@ -109,6 +111,7 @@ export function AdminNavLinks({ groups }: { groups: AdminNavGroup[] }) {
               const activePageSlug = pageSlug ?? sub.find(entry => entry.pageSlug !== undefined)?.pageSlug ?? null;
               const childActive = child.section !== undefined ? pathOf(child.href) === pathname && communicationSectionOf(panel, tab) === child.section
                 : child.salesSection !== undefined ? pathOf(child.href) === pathname && salesSection === child.salesSection
+                : child.contentTab !== undefined ? pathOf(child.href) === pathname && activeContentTab === child.contentTab
                 : child.pageSlug !== undefined ? pathOf(child.href) === pathname && !salesSection && activePageSlug === child.pageSlug
                 : under(pathname, pathOf(child.href));
               return <NavRow key={child.href} href={child.href} label={child.label} active={childActive} soft={soft} pathname={pathname} sub />;

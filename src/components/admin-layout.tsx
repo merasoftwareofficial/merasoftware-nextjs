@@ -6,6 +6,7 @@ import { StaffAlerts } from "@/components/staff-alerts";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AdminNavLinks, AdminNavResizeControls, type AdminNavGroup, type AdminNavItem } from "@/components/admin-nav-links";
 import { COMMUNICATION_SECTIONS } from "@/app/admin/communication/communication-sections";
+import { CONTENT_TABS } from "@/app/admin/content/content-sections";
 import { SALES_SECTIONS } from "@/app/admin/packages/sales-sections";
 import type { PackagePage } from "@/lib/package-pages";
 
@@ -27,12 +28,8 @@ const navigation: { title?: string; items: (AdminNavItem & { minimum: Role })[] 
     ] },
   ] },
   { title: "Website", items: [
-    { label: "Content Management", href: "/admin/content", minimum: "editor", also: ["/admin/homepage-variants", "/admin/visuals", "/admin/portfolio", "/admin/media"], sub: [
-      { label: "Page content", href: "/admin/content" },
-      { label: "Homepage variants", href: "/admin/homepage-variants" },
-      { label: "Section visuals", href: "/admin/visuals" },
-      { label: "Portfolio", href: "/admin/portfolio" },
-      { label: "Media library", href: "/admin/media" },
+    { label: "Content Management", href: "/admin/content", minimum: "editor", also: ["/admin/homepage-variants", "/admin/visuals", "/admin/portfolio", "/admin/media"], soft: true, sub: [
+      ...CONTENT_TABS.map(({ id, label, href }) => ({ label, href, contentTab: id })),
     ] },
   ] },
   { title: "Blog", items: [{ label: "Blog Management", href: "/admin/blog-management", minimum: "moderator", also: ["/admin/blog", "/admin/comments", "/admin/categories", "/admin/users"] }] },

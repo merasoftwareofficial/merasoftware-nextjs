@@ -3,6 +3,11 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Preview origins must preserve directory URLs. proxy.ts retains marketing canonical URLs.
   skipTrailingSlashRedirect: true,
+  experimental: {
+    staleTimes: {
+      dynamic: 60,
+    },
+  },
   distDir: process.env.NEXT_BUILD_DIR || '.next',
   outputFileTracingExcludes: {
     '*': ['./tests/**', './test-results/**', './docs/**', './.next-build/**', './.next-plans-check/**', './work41-offers-*/**'],

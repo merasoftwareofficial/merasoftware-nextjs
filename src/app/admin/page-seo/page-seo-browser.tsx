@@ -7,7 +7,7 @@ import { STATUS_LABEL, type PageStatus } from "./page-seo-groups";
 export type PageCardItem = { key: string; name: string; path: string; status: PageStatus; group: string };
 
 /** One group's pages as cards, with a search box. Each card opens the page's editor. */
-export function PageSeoBrowser({ items, group }: { items: PageCardItem[]; group: string }) {
+export function PageSeoBrowser({ items, group, onOpenPage }: { items: PageCardItem[]; group: string; onOpenPage?: (key: string) => void }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const visible = q ? items.filter(item => item.name.toLowerCase().includes(q) || item.path.toLowerCase().includes(q)) : items;
@@ -29,7 +29,16 @@ export function PageSeoBrowser({ items, group }: { items: PageCardItem[]; group:
       {visible.length ? (
         <div className="seo-cards">
           {visible.map(item => (
-            <Link key={item.key} href={`/admin/page-seo?page=${encodeURIComponent(item.key)}`} className="seo-card">
+            <Link
+              key={item.key}
+              href={`/admin/page-seo?page=${encodeURIComponent(item.key)}`}
+              className="seo-card"
+              onClick={event => {
+                if (!onOpenPage || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                onOpenPage(item.key);
+              }}
+            >
               <span className={`seo-status seo-status-${item.status}`}>{STATUS_LABEL[item.status]}</span>
               <strong>{item.name}</strong>
               <span className="seo-path">{item.path}</span>
