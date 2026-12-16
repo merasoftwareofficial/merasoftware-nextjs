@@ -142,11 +142,11 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initial
   // Email counts & Today's upcoming trigger summary refresh on authorized events or when returning to the hub.
   useCommunicationRefresh(signal => Promise.all((portalAdmin ? ["website", "portal"] as const : ["website"] as const).map(app => emailControlApi<EmailSummary>(app, "/summary", "GET", undefined, signal)))
     .then(rows => { if (!signal.aborted) { setSummary(Object.fromEntries(rows.map(row => [row.application, row]))); setSummaryFailed(false); } })
-    .catch(() => { if (!signal.aborted) setSummaryFailed(true); }), !view.panel, 0);
+    .catch(() => { if (!signal.aborted) setSummaryFailed(true); }), !view.panel, 0, "", "");
   useCommunicationRefresh(signal => fetch("/api/auto-reply/reminder-schedule?window=1d", { signal, cache: "no-store" })
     .then(res => res.json())
     .then(json => { if (!signal.aborted && json?.data?.groups) setTodayGroups(json.data.groups); })
-    .catch(() => { if (!signal.aborted) setTodayGroups([]); }), !view.panel, 0, "overview-today");
+    .catch(() => { if (!signal.aborted) setTodayGroups([]); }), !view.panel, 0, "overview-today", "");
   // A review list that loads keeps the Email Review count current.
   const reviewCount = useCallback((app: Application, count: number) => setSummary(current => {
     const row = current[app];

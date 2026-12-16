@@ -39,7 +39,7 @@ export function FinalMessagePanel({ active = true }: { active?: boolean }) {
     const next = await api<Status>("final-message", "GET", undefined, signal);
     if (!signal?.aborted) { setStatus(next); setLoadError(""); }
   }, []);
-  useCommunicationRefresh(signal => refresh(signal).catch(failure => { if (!signal.aborted) setLoadError(errorText(failure)); }), active);
+  useCommunicationRefresh(signal => refresh(signal).catch(failure => { if (!signal.aborted) setLoadError(errorText(failure)); }), active, 0, "", "");
   async function action(work: () => Promise<string>) {
     setBusy(true); setError(""); setNotice("");
     try { const done = await work(); await refresh(); setNotice(done); } catch (failure) { setError(errorText(failure)); }

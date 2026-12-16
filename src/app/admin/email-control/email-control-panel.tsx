@@ -109,7 +109,7 @@ export function EmailControlPanel({ initialApplication, canManagePortal, active 
     catch (err) { if (!signal?.aborted && current === generation.current) setError(reason(err)); }
     finally { if (current === generation.current) setLoading(false); }
   }, [application, canManagePortal, mixedApps, requestFor]);
-  useCommunicationRefresh(signal => load(signal, { silent: true }), active, 0, application);
+  useCommunicationRefresh(signal => load(signal, { silent: true }), active, 0, application, "");
   function changeTab(next: Application) {
     // The open tab again: nothing to change (clearing the data here would never reload it).
     if (busy || next === application || (next === "portal" && !canManagePortal)) return;

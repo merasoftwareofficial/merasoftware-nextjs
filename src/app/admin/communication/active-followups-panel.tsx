@@ -55,7 +55,7 @@ export function ActiveFollowupsPanel({ active, onCountChange }: { active: boolea
     }
   }, []);
 
-  useCommunicationRefresh(load, active, 0);
+  useCommunicationRefresh(load, active, 0, "", "");
 
   useEffect(() => {
     if (rows && onCountChange) onCountChange(rows.length);

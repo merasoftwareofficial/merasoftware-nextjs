@@ -52,7 +52,7 @@ export function AutoReplyPanel({ active = true, onOpenActions }: { active?: bool
     const next = await api<Status>("status", "GET", undefined, signal);
     if (!signal?.aborted) { setStatus(next); setLoadError(""); }
   }, []);
-  useCommunicationRefresh(signal => refresh(signal).catch(failure => { if (!signal.aborted) setLoadError(errorText(failure)); }), active);
+  useCommunicationRefresh(signal => refresh(signal).catch(failure => { if (!signal.aborted) setLoadError(errorText(failure)); }), active, 0, "", "");
   async function action(work: () => Promise<void>) {
     setBusy(true); setError(""); setNotice("");
     try { await work(); await refresh(); } catch (failure) { setError(errorText(failure)); }

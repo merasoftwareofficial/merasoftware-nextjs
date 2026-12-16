@@ -374,7 +374,7 @@ export function OfferCampaignsPanel({
     liveActive,
     0,
     `${channel}:${selectedKey}`,
-    "communication,leads,clients,users"
+    ""
   );
 
   useCommunicationRefresh(
@@ -385,7 +385,7 @@ export function OfferCampaignsPanel({
     liveActive,
     0,
     "",
-    "communication"
+    ""
   );
 
   const loadRecipients = useCallback(async (runId: string, page = 1) => {
@@ -408,7 +408,10 @@ export function OfferCampaignsPanel({
         await loadRecipients(selectedRunId, recipientResults?.page || 1);
       }
     },
-    liveActive && subView === "history" && Boolean(selectedRunId)
+    liveActive && subView === "history" && Boolean(selectedRunId),
+    0,
+    "",
+    ""
   );
 
   const selectedOffer = useMemo(

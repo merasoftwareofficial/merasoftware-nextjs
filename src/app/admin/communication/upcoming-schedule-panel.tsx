@@ -76,7 +76,7 @@ export function UpcomingSchedulePanel({ active, onCountChange }: { active: boole
     }
   }, [rangeMode]);
 
-  useCommunicationRefresh(load, active, 0, rangeMode);
+  useCommunicationRefresh(load, active, 0, rangeMode, "");
 
   const rawGroups = useMemo(() => data?.groups ?? [], [data]);
 

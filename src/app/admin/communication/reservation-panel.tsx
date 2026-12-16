@@ -133,7 +133,7 @@ export function ReservationPanel({ active = true, portalUrl = "", openAction }: 
     if (!signal?.aborted) { setData(next); setError(""); }
   }, []);
 
-  useCommunicationRefresh(signal => refresh(signal).catch(failure => { if (!signal.aborted) setError(failure instanceof Error ? failure.message : "Request failed."); }), active);
+  useCommunicationRefresh(signal => refresh(signal).catch(failure => { if (!signal.aborted) setError(failure instanceof Error ? failure.message : "Request failed."); }), active, 0, "", "");
 
   async function openPaidProjects(row: Running) {
     setBusyId(row.id); setError(""); setPaidPreview(null); setPaidOrder(""); setPaidReason(""); setPaidSlug(""); setAckMismatch(false);
