@@ -4,7 +4,7 @@ import { requireStaffPage } from "@/lib/auth";
 import { requireSalesAdmin } from "@/lib/sales-catalogue-server";
 import { readPlanCatalogue } from "@/lib/service-plans-server";
 import type { PlanCatalogue } from "@/lib/service-plans";
-import { settingsRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
 import { DEFAULT_UNIVERSAL_TERMS, resolvedOffers } from "@/lib/offers";
 import { PlansManager } from "./plans-manager";
 export const metadata = { title: "Plans — Admin" };
@@ -18,7 +18,7 @@ export default async function AdminPlans({ searchParams }: { searchParams: Promi
       data => ({ data, failure: "" }),
       error => ({ data: undefined as PlanCatalogue | undefined, failure: error instanceof Error ? error.message : "Could not connect to the portal." }),
     ),
-    settingsRepo.get(),
+    getCachedSettings(),
     searchParams,
   ]);
   const initial = catalogueResult.data;

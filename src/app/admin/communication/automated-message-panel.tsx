@@ -16,6 +16,7 @@ import type {
   SystemActionControlDef,
 } from "./action-rule-helpers";
 import s from "./automated-message.module.css";
+import { invalidateAdminCacheDomain } from "@/lib/admin-cache";
 import { ActiveFollowupsPanel } from "./active-followups-panel";
 import { UpcomingSchedulePanel } from "./upcoming-schedule-panel";
 import {
@@ -6806,9 +6807,10 @@ const automatedCache: {
   libraryItems: LibraryItem[] | null;
 } = { actionsData: null, actionsAt: 0, trails: null, trailsAt: 0, libraryItems: null };
 
-function syncTrailsCache(nextTrails: TrailForm[]) {
+function syncTrailsCache(nextTrails: TrailForm[], invalidateSchedule = true) {
   automatedCache.trails = nextTrails;
   automatedCache.trailsAt = Date.now();
+  if (invalidateSchedule) invalidateAdminCacheDomain("trails", "schedule", "followups");
 }
 
 function seedLibraryFromTrails(trails: TrailForm[]): LibraryItem[] {
@@ -7000,6 +7002,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || "Could not sync active orders.");
+      if (!dryRun) invalidateAdminCacheDomain("schedule", "followups");
       setSyncState(curr => ({ open: true, busy: false, error: "", selectedKeys: dryRun ? {} : curr.selectedKeys, report: json?.data || null }));
     } catch (err) {
       setSyncState(curr => ({
@@ -7012,6 +7015,12 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
 
   // 5 View Tabs + Filters (derived SSOT from saved trails)
   const [viewTab, setViewTab] = useState<ListViewTab>("trails");
+  const [mountedSchedTabs, setMountedSchedTabs] = useState<{ upcoming: boolean; followups: boolean }>({ upcoming: false, followups: false });
+  useEffect(() => {
+    if (viewTab === "upcoming" || viewTab === "followups") {
+      setMountedSchedTabs(curr => (curr[viewTab] ? curr : { ...curr, [viewTab]: true }));
+    }
+  }, [viewTab]);
   const [upcomingTriggerCount, setUpcomingTriggerCount] = useState<number | null>(null);
   const [activeFollowupsCount, setActiveFollowupsCount] = useState<number | null>(null);
   const [filterQuery, setFilterQuery] = useState("");
@@ -7056,7 +7065,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
         }
         if (trailsRes?.ok && Array.isArray(trailsJson?.data)) {
           const nextTrails = trailsJson.data.map(normalizeTrail);
-          syncTrailsCache(nextTrails);
+          syncTrailsCache(nextTrails, false);
           setTrails(nextTrails);
           setPanelError("");
         } else if (trailsRes && !trailsRes.ok) {
@@ -7805,10 +7814,17 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
           })}
         </div>
       )
-    ) : viewTab === "upcoming" ? (
-      <UpcomingSchedulePanel active={active && viewTab === "upcoming"} onCountChange={setUpcomingTriggerCount} />
-    ) : (
-      <ActiveFollowupsPanel active={active && viewTab === "followups"} onCountChange={setActiveFollowupsCount} />
+    ) : null}
+
+    {mountedSchedTabs.upcoming && (
+      <div hidden={viewTab !== "upcoming"}>
+        <UpcomingSchedulePanel active={active && viewTab === "upcoming"} onCountChange={setUpcomingTriggerCount} />
+      </div>
+    )}
+    {mountedSchedTabs.followups && (
+      <div hidden={viewTab !== "followups"}>
+        <ActiveFollowupsPanel active={active && viewTab === "followups"} onCountChange={setActiveFollowupsCount} />
+      </div>
     )}
 
     {syncState.open && (

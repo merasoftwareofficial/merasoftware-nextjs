@@ -3,6 +3,7 @@
 import { CapsuleSelect } from "@/components/capsule-select";
 import { useCallback, useMemo, useState } from "react";
 import { useConfirmDialog } from "@/components/admin-confirm-dialog";
+import { setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 import { formatIndiaDateTime } from "@/lib/date-time";
 import { Loader } from "@/app/admin/email-control/loader";
@@ -29,15 +30,26 @@ export function ReminderHistory({ active, source, compact = false }: { active: b
   const [retrying, setRetrying] = useState("");
   const [cancelling, setCancelling] = useState("");
 
+  const cacheKey = `comm:reminder-history:${source ?? "all"}:${page}:${view}`;
   const load = useCallback(async (signal: AbortSignal) => {
     try {
       const response = await fetch(`/api/auto-reply/reminder-runs?page=${page}&view=${view}${source ? `&source=${source}` : ""}`, { signal, cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not load reminder activity.");
-      if (!signal.aborted) { setData(result.data); setError(""); }
+      if (!signal.aborted) {
+        setAdminCache(cacheKey, result.data as Reply, { domain: "schedule" });
+        setData(result.data);
+        setError("");
+      }
     } catch (failure) { if (!signal.aborted) setError(failure instanceof Error ? failure.message : "Could not load reminder activity."); }
-  }, [page, view, source]);
-  useCommunicationRefresh(load, active, 0, `${page}:${view}`, "");
+  }, [page, view, source, cacheKey]);
+  useCommunicationRefresh<Reply>(load, active, 0, `${page}:${view}`, "", {
+    cacheKey,
+    domain: "schedule",
+    listenDomains: ["schedule"],
+    onCached: cached => { setData(cached); setError(""); },
+    onInvalidate: () => setData(null),
+  });
 
   async function retry(id: string) {
     setRetrying(id); setError("");

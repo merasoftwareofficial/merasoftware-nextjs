@@ -9,6 +9,7 @@ import { OfferTargetsModal } from "@/app/admin/offers/targets/offer-targets-moda
 import { useConfirmDialog } from "@/components/admin-confirm-dialog";
 import { ImageChooser } from "@/components/image-chooser";
 import { VisualText, VisualTextEditor, type VisualTextEditorHandle } from "@/components/visual-text-editor";
+import { setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 import { formatIndiaDate } from "@/lib/date-time";
 import type { MediaAsset } from "@/lib/repo/types";
@@ -298,6 +299,7 @@ export function OfferCampaignsPanel({
         if (offerSub) setGroups([offerSub.id]);
       }
       setCatalog(next);
+      setAdminCache(`comm:campaigns:audiences:${channel}:${selectedKey}`, next, { domain: "campaigns" });
     },
     [channel, selectedKey]
   );
@@ -364,9 +366,16 @@ export function OfferCampaignsPanel({
     setOptOut(nextOptOut);
     setOptIn(nextOptIn);
     setSelectedRunId(current => current || nextRuns[0]?.id || "");
+    setAdminCache("comm:campaigns:saved", {
+      templates: nextTemplates.filter(t => t.purpose === "offer_campaign"),
+      runs: nextRuns,
+      autoPublish: nextAutoPublish,
+      optOut: nextOptOut,
+      optIn: nextOptIn,
+    }, { domain: "campaigns" });
   }, []);
 
-  useCommunicationRefresh(
+  useCommunicationRefresh<BroadcastCatalog>(
     signal =>
       loadAudiences(signal).catch(err => {
         if (!signal.aborted) setError(broadcastErrorText(err));
@@ -374,10 +383,23 @@ export function OfferCampaignsPanel({
     liveActive,
     0,
     `${channel}:${selectedKey}`,
-    ""
+    "",
+    {
+      cacheKey: `comm:campaigns:audiences:${channel}:${selectedKey}`,
+      domain: "campaigns",
+      listenDomains: ["communication", "leads"],
+      onCached: cached => setCatalog(cached),
+      onInvalidate: () => setCatalog(null),
+    }
   );
 
-  useCommunicationRefresh(
+  useCommunicationRefresh<{
+    templates: BroadcastTemplate[];
+    runs: BroadcastRun[];
+    autoPublish: AutoPublishSettings;
+    optOut: OptOutSettings;
+    optIn: OptInSettings;
+  }>(
     signal =>
       loadSaved(signal).catch(err => {
         if (!signal.aborted) setError(broadcastErrorText(err));
@@ -385,7 +407,20 @@ export function OfferCampaignsPanel({
     liveActive,
     0,
     "",
-    ""
+    "",
+    {
+      cacheKey: "comm:campaigns:saved",
+      domain: "campaigns",
+      listenDomains: ["communication"],
+      onCached: cached => {
+        setTemplates(cached.templates);
+        setRuns(cached.runs);
+        setAutoPublish(cached.autoPublish);
+        setOptOut(cached.optOut);
+        setOptIn(cached.optIn);
+        setSelectedRunId(current => current || cached.runs[0]?.id || "");
+      },
+    }
   );
 
   const loadRecipients = useCallback(async (runId: string, page = 1) => {
@@ -395,6 +430,7 @@ export function OfferCampaignsPanel({
     try {
       const data = await broadcastApi<BroadcastRecipientResults>(`history/${runId}/recipients?page=${page}`);
       setRecipientResults(data);
+      setAdminCache(`comm:campaigns:recipients:${runId}:${page}`, data, { domain: "campaigns" });
     } catch (err) {
       setRecipientsError(broadcastErrorText(err));
     } finally {
@@ -402,7 +438,7 @@ export function OfferCampaignsPanel({
     }
   }, []);
 
-  useCommunicationRefresh(
+  useCommunicationRefresh<BroadcastRecipientResults>(
     async () => {
       if (subView === "history" && selectedRunId) {
         await loadRecipients(selectedRunId, recipientResults?.page || 1);
@@ -410,8 +446,15 @@ export function OfferCampaignsPanel({
     },
     liveActive && subView === "history" && Boolean(selectedRunId),
     0,
+    `${selectedRunId}:${recipientResults?.page || 1}`,
     "",
-    ""
+    {
+      cacheKey: `comm:campaigns:recipients:${selectedRunId}:${recipientResults?.page || 1}`,
+      domain: "campaigns",
+      listenDomains: ["communication"],
+      onCached: cached => setRecipientResults(cached),
+      onInvalidate: () => setRecipientResults(null),
+    }
   );
 
   const selectedOffer = useMemo(

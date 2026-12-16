@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConfirmDialog } from "@/components/admin-confirm-dialog";
 import { CapsuleSelect } from "@/components/capsule-select";
 import { Loader } from "@/app/admin/email-control/loader";
+import { invalidateAdminCacheDomain, setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 import { formatIndiaDateTime } from "@/lib/date-time";
 import s from "./automated-message.module.css";
@@ -51,6 +52,7 @@ export function UpcomingSchedulePanel({ active, onCountChange }: { active: boole
   const [rangeMode, setRangeMode] = useState<RangeMode>("2d");
   const [data, setData] = useState<ScheduleReply | null>(null);
   const [error, setError] = useState("");
+  const [forceSeq, setForceSeq] = useState(0);
   const [triggerFilter, setTriggerFilter] = useState("");
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("");
   const [freqFilter, setFreqFilter] = useState<FrequencyFilter>("");
@@ -59,6 +61,8 @@ export function UpcomingSchedulePanel({ active, onCountChange }: { active: boole
   const [cancellingId, setCancellingId] = useState("");
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
 
+  const cacheKey = `comm:upcoming:${rangeMode}`;
+
   const load = useCallback(async (signal: AbortSignal) => {
     setError("");
     try {
@@ -66,7 +70,16 @@ export function UpcomingSchedulePanel({ active, onCountChange }: { active: boole
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not load upcoming schedule.");
       if (!signal.aborted) {
-        setData(result.data);
+        const reply = result.data as ScheduleReply;
+        let earliestMs: number | null = null;
+        for (const g of reply?.groups ?? []) {
+          for (const u of g.users) {
+            const ms = Date.parse(u.nextSendAt);
+            if (Number.isFinite(ms) && (earliestMs === null || ms < earliestMs)) earliestMs = ms;
+          }
+        }
+        setAdminCache(cacheKey, reply, { domain: "schedule", validUntil: earliestMs });
+        setData(reply);
         setError("");
       }
     } catch (failure) {
@@ -74,9 +87,25 @@ export function UpcomingSchedulePanel({ active, onCountChange }: { active: boole
         setError(failure instanceof Error ? failure.message : "Could not load upcoming schedule.");
       }
     }
-  }, [rangeMode]);
+  }, [rangeMode, cacheKey]);
 
-  useCommunicationRefresh(load, active, 0, rangeMode, "");
+  const handleCached = useCallback((cached: ScheduleReply) => {
+    setData(cached);
+    setError("");
+  }, []);
+
+  const handleInvalidate = useCallback(() => {
+    setData(null);
+  }, []);
+
+  useCommunicationRefresh<ScheduleReply>(load, active, 0, rangeMode, "", {
+    cacheKey,
+    domain: "schedule",
+    listenDomains: ["schedule", "trails"],
+    onCached: handleCached,
+    onInvalidate: handleInvalidate,
+    forceSeq,
+  });
 
   const rawGroups = useMemo(() => data?.groups ?? [], [data]);
 
@@ -146,7 +175,8 @@ export function UpcomingSchedulePanel({ active, onCountChange }: { active: boole
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not stop scheduled message.");
-      await load(new AbortController().signal);
+      invalidateAdminCacheDomain("schedule", "followups");
+      setForceSeq(v => v + 1);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not stop scheduled message.");
     } finally {
@@ -178,7 +208,7 @@ export function UpcomingSchedulePanel({ active, onCountChange }: { active: boole
             </button>
           ))}
         </div>
-        <button type="button" className="admin-action" onClick={() => load(new AbortController().signal)}>
+        <button type="button" className="admin-action" onClick={() => setForceSeq(v => v + 1)}>
           Refresh
         </button>
       </div>

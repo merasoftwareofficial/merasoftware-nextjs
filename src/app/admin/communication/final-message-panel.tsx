@@ -1,4 +1,5 @@
 "use client";
+import { setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 
 import { useCallback, useState } from "react";
@@ -37,9 +38,23 @@ export function FinalMessagePanel({ active = true }: { active?: boolean }) {
   const [loadError, setLoadError] = useState("");
   const refresh = useCallback(async (signal?: AbortSignal) => {
     const next = await api<Status>("final-message", "GET", undefined, signal);
-    if (!signal?.aborted) { setStatus(next); setLoadError(""); }
+    if (!signal?.aborted) {
+      setAdminCache("comm:final-message", next, { domain: "final-message" });
+      setStatus(next);
+      setLoadError("");
+    }
   }, []);
-  useCommunicationRefresh(signal => refresh(signal).catch(failure => { if (!signal.aborted) setLoadError(errorText(failure)); }), active, 0, "", "");
+  useCommunicationRefresh<Status>(
+    signal => refresh(signal).catch(failure => { if (!signal.aborted) setLoadError(errorText(failure)); }),
+    active, 0, "", "",
+    {
+      cacheKey: "comm:final-message",
+      domain: "final-message",
+      listenDomains: ["leads", "communication"],
+      onCached: cached => { setStatus(cached); setLoadError(""); },
+      onInvalidate: () => setStatus(null),
+    },
+  );
   async function action(work: () => Promise<string>) {
     setBusy(true); setError(""); setNotice("");
     try { const done = await work(); await refresh(); setNotice(done); } catch (failure) { setError(errorText(failure)); }

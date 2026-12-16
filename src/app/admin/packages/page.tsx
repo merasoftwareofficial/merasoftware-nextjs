@@ -6,7 +6,7 @@ import { PackagesManager } from "./packages-manager";
 import type { SalesCatalogue } from "@/lib/sales-packages";
 import { readPackagePages } from "@/lib/package-pages-server";
 import { packagePagePath } from "@/lib/package-pages";
-import { settingsRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
 import { resolvedOffers, DEFAULT_UNIVERSAL_TERMS } from "@/lib/offers";
 export const metadata = { title: "Packages — Admin" };
 // The one package form (src/docs/package-offers.md): packages, their page design and their offers.
@@ -19,7 +19,7 @@ export default async function AdminPackages({ searchParams }: { searchParams: Pr
       error => ({ data: undefined as SalesCatalogue | undefined, failure: error instanceof Error ? error.message : "Could not connect to the portal." }),
     ),
     readPackagePages(),
-    settingsRepo.get(),
+    getCachedSettings(),
     searchParams,
   ]);
   const initial = catalogueResult.data;

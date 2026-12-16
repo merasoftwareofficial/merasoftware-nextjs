@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { invalidateBackendOffersCache, requireSalesAdmin, salesBackend } from "@/lib/sales-catalogue-server";
+import { invalidateBackendOffersCache, invalidateSalesCatalogueCache, requireSalesAdmin, salesBackend } from "@/lib/sales-catalogue-server";
 import { invalidatePublicPages } from "@/lib/public-cache";
 import { requireSameOrigin } from "@/lib/portfolio/integration-auth";
 import { errorResponse } from "@/lib/api";
@@ -49,8 +49,9 @@ export async function PATCH(request: Request) {
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
       return NextResponse.json(result.offer);
     }
-    if (data.kind === "terms") { await settingsRepo.update({ offerUniversalTerms: data.terms }); invalidatePublicPages(); void invalidateBackendOffersCache(); return NextResponse.json(data.terms); }
+    if (data.kind === "terms") { await settingsRepo.update({ offerUniversalTerms: data.terms }); invalidateSalesCatalogueCache(); invalidatePublicPages(); void invalidateBackendOffersCache(); return NextResponse.json(data.terms); }
     await settingsRepo.update({ offerListing: data.listing });
+    invalidateSalesCatalogueCache();
     invalidatePublicPages();
     return NextResponse.json(data.listing);
   } catch (error) { return errorResponse(error); }
@@ -71,6 +72,7 @@ export async function DELETE(request: Request) {
     }
     const result = await saveOfferRecord({ ...saved, status: "archived" }, false);
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    invalidateSalesCatalogueCache();
     let draftCleared = false;
     if (saved.packageId) {
       try {

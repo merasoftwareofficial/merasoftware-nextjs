@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CapsuleSelect } from "@/components/capsule-select";
 import { Loader } from "@/app/admin/email-control/loader";
+import { setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 import { formatIndiaDateTime } from "@/lib/date-time";
 import s from "./automated-message.module.css";
@@ -35,6 +36,7 @@ const CHANNEL_LABEL: Record<ActiveFollowUpItem["channel"], string> = {
 export function ActiveFollowupsPanel({ active, onCountChange }: { active: boolean; onCountChange?: (count: number) => void }) {
   const [rows, setRows] = useState<ActiveFollowUpItem[] | null>(null);
   const [error, setError] = useState("");
+  const [forceSeq, setForceSeq] = useState(0);
   const [query, setQuery] = useState("");
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("");
   const [targetFilter, setTargetFilter] = useState<TargetFilter>("");
@@ -46,7 +48,14 @@ export function ActiveFollowupsPanel({ active, onCountChange }: { active: boolea
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not load active follow-ups.");
       if (!signal.aborted) {
-        setRows(result.data?.rows || []);
+        const nextRows = (result.data?.rows || []) as ActiveFollowUpItem[];
+        let earliestMs: number | null = null;
+        for (const item of nextRows) {
+          const ms = Date.parse(item.nextSendAt);
+          if (Number.isFinite(ms) && (earliestMs === null || ms < earliestMs)) earliestMs = ms;
+        }
+        setAdminCache("comm:followups", nextRows, { domain: "followups", validUntil: earliestMs });
+        setRows(nextRows);
       }
     } catch (failure) {
       if (!signal.aborted) {
@@ -55,7 +64,23 @@ export function ActiveFollowupsPanel({ active, onCountChange }: { active: boolea
     }
   }, []);
 
-  useCommunicationRefresh(load, active, 0, "", "");
+  const handleCached = useCallback((cached: ActiveFollowUpItem[]) => {
+    setRows(cached);
+    setError("");
+  }, []);
+
+  const handleInvalidate = useCallback(() => {
+    setRows(null);
+  }, []);
+
+  useCommunicationRefresh<ActiveFollowUpItem[]>(load, active, 0, "", "", {
+    cacheKey: "comm:followups",
+    domain: "followups",
+    listenDomains: ["followups", "schedule"],
+    onCached: handleCached,
+    onInvalidate: handleInvalidate,
+    forceSeq,
+  });
 
   useEffect(() => {
     if (rows && onCountChange) onCountChange(rows.length);
@@ -85,7 +110,7 @@ export function ActiveFollowupsPanel({ active, onCountChange }: { active: boolea
             Live database view of all single-client and lead repeat follow-ups currently scheduled.
           </div>
         </div>
-        <button type="button" className="admin-action" onClick={() => load(new AbortController().signal)}>
+        <button type="button" className="admin-action" onClick={() => setForceSeq(v => v + 1)}>
           Refresh
         </button>
       </div>

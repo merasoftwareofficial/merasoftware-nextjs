@@ -4,6 +4,7 @@ import { CapsuleSelect } from "@/components/capsule-select";
 
 import { Fragment, useCallback, useMemo, useState } from "react";
 import { useConfirmDialog } from "@/components/admin-confirm-dialog";
+import { setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 import { Loader } from "@/app/admin/email-control/loader";
 import { phoneLabel } from "@/app/admin/whatsapp/whatsapp-panel";
@@ -130,10 +131,24 @@ export function ReservationPanel({ active = true, portalUrl = "", openAction }: 
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     const next = await loadOverview(signal);
-    if (!signal?.aborted) { setData(next); setError(""); }
+    if (!signal?.aborted) {
+      setAdminCache("comm:reservations", next, { domain: "reservations" });
+      setData(next);
+      setError("");
+    }
   }, []);
 
-  useCommunicationRefresh(signal => refresh(signal).catch(failure => { if (!signal.aborted) setError(failure instanceof Error ? failure.message : "Request failed."); }), active, 0, "", "");
+  useCommunicationRefresh<Overview>(
+    signal => refresh(signal).catch(failure => { if (!signal.aborted) setError(failure instanceof Error ? failure.message : "Request failed."); }),
+    active, 0, "", "",
+    {
+      cacheKey: "comm:reservations",
+      domain: "reservations",
+      listenDomains: ["offers", "orders"],
+      onCached: cached => { setData(cached); setError(""); },
+      onInvalidate: () => setData(null),
+    },
+  );
 
   async function openPaidProjects(row: Running) {
     setBusyId(row.id); setError(""); setPaidPreview(null); setPaidOrder(""); setPaidReason(""); setPaidSlug(""); setAckMismatch(false);

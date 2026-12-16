@@ -1,4 +1,5 @@
 "use client";
+import { setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 
 import { useCallback, useEffect, useState } from "react";
@@ -139,14 +140,53 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initial
 
   // WhatsApp status for the boxes and warnings is managed by useWhatsappStatus above.
 
-  // Email counts & Today's upcoming trigger summary refresh on authorized events or when returning to the hub.
-  useCommunicationRefresh(signal => Promise.all((portalAdmin ? ["website", "portal"] as const : ["website"] as const).map(app => emailControlApi<EmailSummary>(app, "/summary", "GET", undefined, signal)))
-    .then(rows => { if (!signal.aborted) { setSummary(Object.fromEntries(rows.map(row => [row.application, row]))); setSummaryFailed(false); } })
-    .catch(() => { if (!signal.aborted) setSummaryFailed(true); }), !view.panel, 0, "", "");
-  useCommunicationRefresh(signal => fetch("/api/auto-reply/reminder-schedule?window=1d", { signal, cache: "no-store" })
-    .then(res => res.json())
-    .then(json => { if (!signal.aborted && json?.data?.groups) setTodayGroups(json.data.groups); })
-    .catch(() => { if (!signal.aborted) setTodayGroups([]); }), !view.panel, 0, "overview-today", "");
+  // Email counts & Today's upcoming trigger summary use SSOT zero-blink cache + SSE soft invalidation.
+  useCommunicationRefresh<Partial<Record<Application, EmailSummary>>>(
+    signal => Promise.all((portalAdmin ? ["website", "portal"] as const : ["website"] as const).map(app => emailControlApi<EmailSummary>(app, "/summary", "GET", undefined, signal)))
+      .then(rows => {
+        if (!signal.aborted) {
+          const next = Object.fromEntries(rows.map(row => [row.application, row])) as Partial<Record<Application, EmailSummary>>;
+          setAdminCache("comm:hub:email-summary", next, { domain: "communication" });
+          setSummary(next);
+          setSummaryFailed(false);
+        }
+      })
+      .catch(() => { if (!signal.aborted) setSummaryFailed(true); }),
+    !view.panel, 0, "", "",
+    {
+      cacheKey: "comm:hub:email-summary",
+      domain: "communication",
+      listenDomains: ["communication"],
+      onCached: cached => { setSummary(cached); setSummaryFailed(false); },
+    },
+  );
+  useCommunicationRefresh<TodayTriggerGroup[]>(
+    signal => fetch("/api/auto-reply/reminder-schedule?window=1d", { signal, cache: "no-store" })
+      .then(res => res.json())
+      .then(json => {
+        if (!signal.aborted && json?.data?.groups) {
+          const groups = json.data.groups as TodayTriggerGroup[];
+          let earliestMs: number | null = null;
+          for (const g of groups) {
+            for (const u of g.users) {
+              const ms = Date.parse(u.nextSendAt);
+              if (Number.isFinite(ms) && (earliestMs === null || ms < earliestMs)) earliestMs = ms;
+            }
+          }
+          setAdminCache("comm:hub:today", groups, { domain: "schedule", validUntil: earliestMs });
+          setTodayGroups(groups);
+        }
+      })
+      .catch(() => { if (!signal.aborted) setTodayGroups([]); }),
+    !view.panel, 0, "overview-today", "",
+    {
+      cacheKey: "comm:hub:today",
+      domain: "schedule",
+      listenDomains: ["schedule", "trails"],
+      onCached: cached => setTodayGroups(cached),
+      onInvalidate: () => setTodayGroups(null),
+    },
+  );
   // A review list that loads keeps the Email Review count current.
   const reviewCount = useCallback((app: Application, count: number) => setSummary(current => {
     const row = current[app];

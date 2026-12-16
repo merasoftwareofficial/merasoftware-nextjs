@@ -3,7 +3,7 @@ import Link from "@/components/link";
 import { AdminHeader } from "@/components/admin-layout";
 import { requireStaffPage } from "@/lib/auth";
 import { readSalesCatalogue, requireSalesAdmin } from "@/lib/sales-catalogue-server";
-import { settingsRepo } from "@/lib/repo";
+import { getCachedSettings } from "@/lib/cached-settings";
 import { resolvedOffers, DEFAULT_UNIVERSAL_TERMS, DEFAULT_OFFER_LISTING } from "@/lib/offers";
 import { OFFER_SECTIONS, offerSection } from "@/lib/admin-offers";
 import { portalAddresses } from "@/lib/portal";
@@ -19,7 +19,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
   }
   const query = await searchParams;
   const section = offerSection(query.section);
-  const [settings, catalogue] = await Promise.all([settingsRepo.get(), readSalesCatalogue(true).catch(() => null)]);
+  const [settings, catalogue] = await Promise.all([getCachedSettings(), readSalesCatalogue(true).catch(() => null)]);
   const offers = resolvedOffers(settings.offers);
   if (query.new === "1") redirect("/admin/packages");
   const targetOffer = query.offer ? offers.find(offer => offer.slug === query.offer) : undefined;

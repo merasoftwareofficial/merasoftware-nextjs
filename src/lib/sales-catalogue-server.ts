@@ -1,13 +1,17 @@
 import "server-only";
-import { revalidateTag } from "next/cache";
+import { revalidateTag, unstable_cache } from "next/cache";
 import { cookies } from "next/headers";
 import { AuthError, requirePortalAdmin } from "@/lib/auth";
 import type { SalesCatalogue } from "./sales-packages";
 
 export const SALES_CATALOGUE_TAG = "sales-catalogue";
+export const ADMIN_SALES_CATALOGUE_TAG = "admin-sales-catalogue";
 
 export function invalidateSalesCatalogueCache() {
-  try { revalidateTag(SALES_CATALOGUE_TAG, { expire: 0 }); } catch { /* Outside Next.js request context (e.g. unit tests). */ }
+  try {
+    revalidateTag(SALES_CATALOGUE_TAG, { expire: 0 });
+    revalidateTag(ADMIN_SALES_CATALOGUE_TAG, { expire: 0 });
+  } catch { /* Outside Next.js request context (e.g. unit tests). */ }
 }
 
 /** Notify the portal backend to drop its in-memory `/api/offers/live` cache after an offer or page change. */
@@ -27,13 +31,34 @@ export async function invalidateBackendOffersCache() {
 export async function requireSalesAdmin() {
   await requirePortalAdmin("manage prices and packages");
 }
+const fetchAdminSalesCatalogueCached = unstable_cache(
+  async (origin: string, token: string, path: string): Promise<SalesCatalogue | unknown> => {
+    const response = await fetch(`${origin.replace(/\/$/, "")}/api/admin/${path}`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json", cookie: `token=${token}` },
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(20000),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.success) throw new AuthError(result.message || "The portal is unavailable. Please try again.", response.status >= 400 ? response.status : 503);
+    return result.data;
+  },
+  ["admin-sales-backend"],
+  { revalidate: false, tags: [ADMIN_SALES_CATALOGUE_TAG] },
+);
+
 export async function salesBackend(admin: boolean, body?: unknown, path = "sales-packages"): Promise<SalesCatalogue | unknown> {
   const origin = process.env.PORTAL_API_URL;
   if (!origin) throw new AuthError("Portal API is not configured.", 503);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (admin) {
     await requireSalesAdmin();
-    headers.cookie = `token=${(await cookies()).get("token")?.value ?? ""}`;
+    const token = (await cookies()).get("token")?.value ?? "";
+    if (!body && (path === "sales-packages" || path === "plan-catalogue")) {
+      return await fetchAdminSalesCatalogueCached(origin, token, path);
+    }
+    headers.cookie = `token=${token}`;
   } else {
     const secret = process.env.PORTFOLIO_INTEGRATION_SECRET ?? "";
     if (secret.length < 32) throw new AuthError("Sales integration is not configured.", 503);

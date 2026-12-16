@@ -1,4 +1,5 @@
 "use client";
+import { setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 
 import { useCallback, useState } from "react";
@@ -50,9 +51,23 @@ export function AutoReplyPanel({ active = true, onOpenActions }: { active?: bool
   const [loadError, setLoadError] = useState(""); // clears on the next good refresh; an action's error stays until the next action
   const refresh = useCallback(async (signal?: AbortSignal) => {
     const next = await api<Status>("status", "GET", undefined, signal);
-    if (!signal?.aborted) { setStatus(next); setLoadError(""); }
+    if (!signal?.aborted) {
+      setAdminCache("comm:auto-reply", next, { domain: "auto-reply" });
+      setStatus(next);
+      setLoadError("");
+    }
   }, []);
-  useCommunicationRefresh(signal => refresh(signal).catch(failure => { if (!signal.aborted) setLoadError(errorText(failure)); }), active, 0, "", "");
+  useCommunicationRefresh<Status>(
+    signal => refresh(signal).catch(failure => { if (!signal.aborted) setLoadError(errorText(failure)); }),
+    active, 0, "", "",
+    {
+      cacheKey: "comm:auto-reply",
+      domain: "auto-reply",
+      listenDomains: ["communication"],
+      onCached: cached => { setStatus(cached); setLoadError(""); },
+      onInvalidate: () => setStatus(null),
+    },
+  );
   async function action(work: () => Promise<void>) {
     setBusy(true); setError(""); setNotice("");
     try { await work(); await refresh(); } catch (failure) { setError(errorText(failure)); }

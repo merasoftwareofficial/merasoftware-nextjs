@@ -1,6 +1,7 @@
 "use client";
 import { CapsuleSelect } from "@/components/capsule-select";
 import { AdminModal, ModalCloseButton, useConfirmDialog } from "@/components/admin-confirm-dialog";
+import { setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 
 import { formatIndiaDateTime } from "@/lib/date-time";
@@ -99,6 +100,7 @@ export function EmailControlPanel({ initialApplication, canManagePortal, active 
       if (current === generation.current) {
         hasDataRef.current = true;
         lastLoadedAt.current = Date.now();
+        setAdminCache(`comm:email-control:${mixedApps ? "mixed" : application}`, { website: websiteRes, portal: portalRes }, { domain: "email-control" });
         setData(websiteRes);
         if (useMixed) setPortalData(portalRes);
         setObservedAt(websiteRes.serverNow);
@@ -109,7 +111,28 @@ export function EmailControlPanel({ initialApplication, canManagePortal, active 
     catch (err) { if (!signal?.aborted && current === generation.current) setError(reason(err)); }
     finally { if (current === generation.current) setLoading(false); }
   }, [application, canManagePortal, mixedApps, requestFor]);
-  useCommunicationRefresh(signal => load(signal, { silent: true }), active, 0, application, "");
+  useCommunicationRefresh<{ website: EmailControlData; portal: EmailControlData | null }>(
+    signal => load(signal, { silent: true }),
+    active, 0, application, "",
+    {
+      cacheKey: `comm:email-control:${mixedApps ? "mixed" : application}`,
+      domain: "email-control",
+      listenDomains: ["communication"],
+      onCached: cached => {
+        hasDataRef.current = true;
+        setData(cached.website);
+        if (mixedApps) setPortalData(cached.portal);
+        setObservedAt(cached.website.serverNow);
+        setLoading(false);
+        setError("");
+      },
+      onInvalidate: () => {
+        hasDataRef.current = false;
+        setData(null);
+        setLoading(true);
+      },
+    },
+  );
   function changeTab(next: Application) {
     // The open tab again: nothing to change (clearing the data here would never reload it).
     if (busy || next === application || (next === "portal" && !canManagePortal)) return;
