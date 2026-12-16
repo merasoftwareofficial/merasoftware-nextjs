@@ -62,13 +62,15 @@ export function SalesShell({
   const [catalogueLoading, setCatalogueLoading] = useState(false);
   const [catalogueError, setCatalogueError] = useState("");
 
+  const activeCatalogue = (isAdminCacheValid(SALES_CATALOGUE_CACHE_KEY)
+    ? getAdminCache<SalesCatalogue>(SALES_CATALOGUE_CACHE_KEY)?.data
+    : null) ?? catalogue;
+  const activePlanCatalogue = (isAdminCacheValid(SALES_PLANS_CACHE_KEY)
+    ? getAdminCache<PlanCatalogue>(SALES_PLANS_CACHE_KEY)?.data
+    : null) ?? planCatalogue;
+
   useEffect(() => {
-    if (section !== "plans") return;
-    if (isAdminCacheValid(SALES_PLANS_CACHE_KEY)) {
-      const cached = getAdminCache<PlanCatalogue>(SALES_PLANS_CACHE_KEY)?.data;
-      if (cached) setPlanCatalogue(cached);
-      return;
-    }
+    if (section !== "plans" || isAdminCacheValid(SALES_PLANS_CACHE_KEY)) return;
     let cancelled = false;
     setPlansLoading(true);
     setPlansError("");
@@ -96,12 +98,7 @@ export function SalesShell({
   }, [section]);
 
   useEffect(() => {
-    if (section === "plans") return;
-    if (isAdminCacheValid(SALES_CATALOGUE_CACHE_KEY)) {
-      const cached = getAdminCache<SalesCatalogue>(SALES_CATALOGUE_CACHE_KEY)?.data;
-      if (cached) setCatalogue(cached);
-      return;
-    }
+    if (section === "plans" || isAdminCacheValid(SALES_CATALOGUE_CACHE_KEY)) return;
     let cancelled = false;
     setCatalogueLoading(true);
     setCatalogueError("");
@@ -142,12 +139,12 @@ export function SalesShell({
         />
         {plansError ? (
           <p role="alert" className="form-error">{plansError}</p>
-        ) : plansLoading || !planCatalogue ? (
+        ) : plansLoading || !activePlanCatalogue ? (
           <p className="admin-subtitle">Loading plans...</p>
         ) : (
           <PlansManager
             key={`${planId || "list"}:${offerSlug || ""}`}
-            initial={planCatalogue}
+            initial={activePlanCatalogue}
             initialOffers={initialOffers}
             initialUniversalTerms={initialTerms}
             openPlanId={planId}
@@ -171,14 +168,14 @@ export function SalesShell({
         ) : catalogueLoading ? (
           <p className="admin-subtitle">Refreshing add-ons...</p>
         ) : (
-          <AddOnsManager initial={catalogue} />
+          <AddOnsManager initial={activeCatalogue} />
         )}
       </main>
     );
   }
 
   if (section === "offers") {
-    const activeOffers = catalogue.offers ?? initialOffers;
+    const activeOffers = activeCatalogue.offers ?? initialOffers;
     return (
       <main className="admin-main">
         <AdminHeader
@@ -222,8 +219,8 @@ export function SalesShell({
             initialOffers={activeOffers}
             initialTerms={initialTerms}
             initialListing={initialListing}
-            packages={catalogue.packages}
-            plans={catalogue.plans ?? []}
+            packages={activeCatalogue.packages}
+            plans={activeCatalogue.plans ?? []}
             portalUrl={portalUrl}
           />
         )}
@@ -246,9 +243,9 @@ export function SalesShell({
       ) : (
         <PackagesManager
           key={`${packageId || "list"}:${offerSlug || ""}`}
-          initial={catalogue}
+          initial={activeCatalogue}
           initialPages={initialPages}
-          initialOffers={catalogue.offers ?? initialOffers}
+          initialOffers={activeCatalogue.offers ?? initialOffers}
           universalTerms={initialTerms}
           openPackageId={packageId}
           openOfferSlug={offerSlug}

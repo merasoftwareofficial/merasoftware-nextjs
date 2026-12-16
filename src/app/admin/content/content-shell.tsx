@@ -60,13 +60,12 @@ export function ContentShell({
   const [mediaLoading, setMediaLoading] = useState(false);
   const [mediaError, setMediaError] = useState("");
 
+  const activeMediaItems = (isAdminCacheValid(MEDIA_ITEMS_CACHE_KEY)
+    ? getAdminCache<MediaUsageItem[]>(MEDIA_ITEMS_CACHE_KEY)?.data
+    : null) ?? mediaItems;
+
   useEffect(() => {
-    if (tab !== "media") return;
-    if (isAdminCacheValid(MEDIA_ITEMS_CACHE_KEY)) {
-      const cached = getAdminCache<MediaUsageItem[]>(MEDIA_ITEMS_CACHE_KEY)?.data;
-      if (cached) setMediaItems(cached);
-      return;
-    }
+    if (tab !== "media" || isAdminCacheValid(MEDIA_ITEMS_CACHE_KEY)) return;
     let cancelled = false;
     setMediaLoading(true);
     setMediaError("");
@@ -153,10 +152,10 @@ export function ContentShell({
         />
         {mediaError ? (
           <p role="alert" className="form-error">{mediaError}</p>
-        ) : mediaLoading || !mediaItems ? (
+        ) : mediaLoading || !activeMediaItems ? (
           <p className="admin-subtitle">Loading media library...</p>
         ) : (
-          <MediaUploader items={mediaItems} canDelete={canDeleteMedia} focusId={focusAssetId} />
+          <MediaUploader items={activeMediaItems} canDelete={canDeleteMedia} focusId={focusAssetId} />
         )}
       </main>
     );

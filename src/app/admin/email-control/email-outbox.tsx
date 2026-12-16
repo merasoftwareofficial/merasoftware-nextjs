@@ -53,7 +53,7 @@ export function EmailOutbox({ application, mixedApps = false, appFilter = "all",
   }, active, 0, requestKey, "", {
     cacheKey: `comm:email-outbox:${requestKey}`,
     domain: "email-outbox",
-    listenDomains: ["communication"],
+    listenDomains: [],
     onCached: cached => { setResult(cached); setError(null); },
     onInvalidate: () => setResult(null),
     forceSeq: retry,
