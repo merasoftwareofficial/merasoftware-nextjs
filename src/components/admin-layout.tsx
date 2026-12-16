@@ -6,6 +6,7 @@ import { StaffAlerts } from "@/components/staff-alerts";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AdminNavLinks, AdminNavResizeControls, type AdminNavGroup, type AdminNavItem } from "@/components/admin-nav-links";
 import { COMMUNICATION_SECTIONS } from "@/app/admin/communication/communication-sections";
+import type { PackagePage } from "@/lib/package-pages";
 
 /**
  * Every nav entry, grouped so related work sits together, with the lowest role
@@ -16,8 +17,7 @@ const navigation: { title?: string; items: (AdminNavItem & { minimum: Role })[] 
   { items: [{ label: "Overview", href: "/admin", minimum: "moderator" }] },
   { title: "Business", items: [
     { label: "Leads", href: "/admin/leads", minimum: "editor" },
-    { label: "Packages", href: "/admin/packages", minimum: "admin", also: ["/admin/offers", "/admin/plans", "/admin/add-ons"], sub: [
-      { label: "All Packages", href: "/admin/packages" },
+    { label: "Packages", href: "/admin/packages", minimum: "admin", also: ["/admin/offers", "/admin/plans", "/admin/add-ons"], soft: true, sub: [
       { label: "All Plans", href: "/admin/plans" },
       { label: "Add-ons", href: "/admin/add-ons" },
       { label: "Offers", href: "/admin/offers" },
@@ -56,10 +56,16 @@ const SALES_PAGES = ["/admin/offers", "/admin/plans", "/admin/packages", "/admin
  * configured: then the admin-alert card asks this browser for permission
  * (owner decision, 3 Oct 2026: alerts go to admins only).
  */
-export function AdminLayout({ children, role = "visitor", pushKey = null, salesAdmin = false }: { children: React.ReactNode; role?: Role; pushKey?: string | null; salesAdmin?: boolean }) {
+export function AdminLayout({ children, role = "visitor", pushKey = null, salesAdmin = false, packagePages = [] }: { children: React.ReactNode; role?: Role; pushKey?: string | null; salesAdmin?: boolean; packagePages?: PackagePage[] }) {
+  const packageSub = [
+    ...packagePages.map(page => ({ label: page.title, href: `/admin/packages?page=${page.slug}`, pageSlug: page.slug })),
+    { label: "All Plans", href: "/admin/plans" },
+    { label: "Add-ons", href: "/admin/add-ons" },
+    { label: "Offers", href: "/admin/offers" },
+  ];
   // A group whose entries this role cannot open is dropped, heading and all.
   const visible: AdminNavGroup[] = navigation
-    .map(({ title, items }) => ({ title, items: items.filter(({ href, minimum }) => atLeast(role, minimum) && (!SALES_PAGES.includes(href) || salesAdmin)).map(({ label, href, also, sub, soft }) => ({ label, href, also, sub, soft })) }))
+    .map(({ title, items }) => ({ title, items: items.filter(({ href, minimum }) => atLeast(role, minimum) && (!SALES_PAGES.includes(href) || salesAdmin)).map(({ label, href, also, sub, soft }) => ({ label, href, also, sub: href === "/admin/packages" ? packageSub : sub, soft })) }))
     .filter(group => group.items.length);
   return <div className="admin-shell"><aside className="admin-nav"><div className="admin-nav-top"><Link className="brand brand-logo admin-brand" href="/"><img className="logo-on-light" src={BRAND_LOGO.light} alt={BRAND_LOGO.alt} width={BRAND_LOGO.width} height={BRAND_LOGO.height} /><img className="logo-on-dark" src={BRAND_LOGO.dark} alt={BRAND_LOGO.alt} width={BRAND_LOGO.width} height={BRAND_LOGO.height} /></Link><AdminNavResizeControls /></div><AdminNavLinks groups={visible} /><div className="admin-nav-foot"><ThemeToggle /><Link className="admin-nav-site" title="View website" href="/"><span className="admin-nav-label">View website</span><span aria-hidden="true">↗</span></Link></div></aside>{children}{pushKey ? <StaffAlerts publicKey={pushKey} /> : null}</div>;
 }

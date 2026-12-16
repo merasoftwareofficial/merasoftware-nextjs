@@ -22,7 +22,7 @@ import { leavePage } from "@/components/loading/navigation";
 import { usePathname, useSearchParams } from "next/navigation";
 import { communicationSectionOf } from "@/app/admin/communication/communication-sections";
 
-export type AdminNavSub = { label: string; href: string; section?: string | null };
+export type AdminNavSub = { label: string; href: string; section?: string | null; pageSlug?: string };
 export type AdminNavItem = { label: string; href: string; also?: string[]; sub?: AdminNavSub[]; soft?: boolean };
 export type AdminNavGroup = { title?: string; items: AdminNavItem[] };
 
@@ -86,6 +86,7 @@ export function AdminNavLinks({ groups }: { groups: AdminNavGroup[] }) {
   const params = useSearchParams();
   const panel = params?.get("panel") ?? null;
   const tab = params?.get("tab") ?? null;
+  const pageSlug = params?.get("page") ?? null;
   const [openOverride, setOpenOverride] = useState<{ path: string; key: string | null } | null>(null);
   const activeGroupHref = groups.flatMap(group => group.items).find(item => item.sub?.length && [item.href, ...(item.also ?? [])].some(path => under(pathname, path)))?.href ?? null;
   const openKey = openOverride && openOverride.path === pathname ? openOverride.key : activeGroupHref;
@@ -103,7 +104,10 @@ export function AdminNavLinks({ groups }: { groups: AdminNavGroup[] }) {
           <NavRow href={href} label={label} active={active} soft={soft} pathname={pathname} hasSub={hasSub} expanded={expanded} onToggle={hasSub ? () => toggleGroup(href) : undefined} />
           {sub && expanded && <div className="admin-nav-sublist">
             {sub.map(child => {
-              const childActive = child.section !== undefined ? pathOf(child.href) === pathname && communicationSectionOf(panel, tab) === child.section : under(pathname, pathOf(child.href));
+              const activePageSlug = pageSlug ?? sub.find(entry => entry.pageSlug !== undefined)?.pageSlug ?? null;
+              const childActive = child.section !== undefined ? pathOf(child.href) === pathname && communicationSectionOf(panel, tab) === child.section
+                : child.pageSlug !== undefined ? pathOf(child.href) === pathname && activePageSlug === child.pageSlug
+                : under(pathname, pathOf(child.href));
               return <NavRow key={child.href} href={child.href} label={child.label} active={childActive} soft={soft} pathname={pathname} sub />;
             })}
           </div>}

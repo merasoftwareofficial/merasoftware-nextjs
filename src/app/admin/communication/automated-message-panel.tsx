@@ -16,6 +16,7 @@ import type {
   SystemActionControlDef,
 } from "./action-rule-helpers";
 import s from "./automated-message.module.css";
+import { UpcomingSchedulePanel } from "./upcoming-schedule-panel";
 import {
   buildWorkCatalog, CONDITIONS, defaultReminderTiming,
   formatPlaceholdersReference,
@@ -1045,6 +1046,8 @@ const SAMPLE_PREVIEW_VALUES: Record<string, string> = {
   reason: "UTR number did not match bank statement",
   deactivationDays: "3",
   deactivationDate: "25 Dec 2026",
+  startDate: "1 Nov 2026",
+  inactiveDays: "45",
   invoiceLink: "https://merasoftware.com/invoice/sample",
   portalLink: "https://merasoftware.com/portal",
   planLink: "https://merasoftware.com/plan/sample",
@@ -6716,28 +6719,7 @@ function FormDialog({
   </div>;
 }
 
-type ListViewTab = "trails" | "templates" | "reminders" | "priority";
-type SendingPriorityLevel = "high" | "normal" | "low";
-type PriorityEntry = { priority: SendingPriorityLevel; order: number };
-
-type DerivedPriorityRow = {
-  rowKey: string;
-  kind: "instant" | "reminder";
-  title: string;
-  triggerLabel: string;
-  trailRootLabel: string;
-  stageNum: number;
-  stageIndex: number;
-  audienceLabel: string;
-  channels: Channel[];
-  scopeLabel: string;
-  isOn: boolean;
-  summary: string;
-  trail: TrailForm;
-  focusMode: "template" | "reminder";
-};
-
-const PRIORITY_RANK: Record<SendingPriorityLevel, number> = { high: 0, normal: 1, low: 2 };
+type ListViewTab = "trails" | "templates" | "reminders" | "upcoming";
 
 type DerivedTemplateRow = {
   rowKey: string;
@@ -7029,7 +7011,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
 
   // 4 View Tabs + Filters (derived SSOT from saved trails)
   const [viewTab, setViewTab] = useState<ListViewTab>("trails");
-  const [priorityMap, setPriorityMap] = useState<Record<string, PriorityEntry>>({});
+  const [upcomingTriggerCount, setUpcomingTriggerCount] = useState<number | null>(null);
   const [filterQuery, setFilterQuery] = useState("");
   const [filterTrigger, setFilterTrigger] = useState("");
   const [filterScope, setFilterScope] = useState<"" | PackageScopeMode>("");
@@ -7301,86 +7283,6 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
     return true;
   }), [allReminderRows, filterTrigger, filterScope, filterAudience, filterChannel, filterStatus, normalizedQuery, matchesSearch]);
 
-  // Derived Sending Priority list (auto-sending Default Instant Templates + Reminders)
-  const filteredPriorityRows = useMemo<DerivedPriorityRow[]>(() => {
-    const rows: DerivedPriorityRow[] = [];
-    for (const row of filteredTemplates) {
-      if (!row.template.isDefault) continue;
-      rows.push({
-        rowKey: `tpl:${row.rowKey}`,
-        kind: "instant",
-        title: row.template.name || "Default template",
-        triggerLabel: row.triggerLabel,
-        trailRootLabel: row.trailRootLabel,
-        stageNum: row.stageNum,
-        stageIndex: row.stageIndex,
-        audienceLabel: row.audience === "admin" ? "Admin" : "Client",
-        channels: [row.template.channel],
-        scopeLabel: row.scopeLabel,
-        isOn: row.isOn,
-        summary: row.template.subject ? `${row.template.subject} — ${row.template.text}` : row.template.text,
-        trail: row.trail,
-        focusMode: "template",
-      });
-    }
-    for (const row of filteredReminders) {
-      rows.push({
-        rowKey: `rem:${row.rowKey}`,
-        kind: "reminder",
-        title: row.timingSummary,
-        triggerLabel: row.triggerLabel,
-        trailRootLabel: row.trailRootLabel,
-        stageNum: row.stageNum,
-        stageIndex: row.stageIndex,
-        audienceLabel: audienceShort(row.reminder.audience),
-        channels: row.channels,
-        scopeLabel: row.scopeLabel,
-        isOn: row.isOn,
-        summary: [row.repeatLabel, row.conditionLabel ? `Only when: ${row.conditionLabel}` : "", row.stopLabel ? `Stop: ${row.stopLabel}` : ""].filter(Boolean).join(" · "),
-        trail: row.trail,
-        focusMode: "reminder",
-      });
-    }
-    return rows
-      .map((item, idx) => ({ item, idx, entry: priorityMap[item.rowKey] }))
-      .sort((a, b) => {
-        const pa = PRIORITY_RANK[a.entry?.priority || "normal"];
-        const pb = PRIORITY_RANK[b.entry?.priority || "normal"];
-        if (pa !== pb) return pa - pb;
-        const oa = a.entry?.order ?? a.idx + 1;
-        const ob = b.entry?.order ?? b.idx + 1;
-        if (oa !== ob) return oa - ob;
-        return a.idx - b.idx;
-      })
-      .map(x => x.item);
-  }, [filteredTemplates, filteredReminders, priorityMap]);
-
-  function setRowPriority(rowKey: string, priority: SendingPriorityLevel) {
-    setPriorityMap(curr => {
-      const idx = filteredPriorityRows.findIndex(r => r.rowKey === rowKey);
-      const existing = curr[rowKey];
-      return { ...curr, [rowKey]: { priority, order: existing?.order ?? (idx >= 0 ? idx + 1 : 999) } };
-    });
-  }
-
-  function movePriorityRow(rowKey: string, dir: -1 | 1) {
-    const idx = filteredPriorityRows.findIndex(r => r.rowKey === rowKey);
-    const swapIdx = idx + dir;
-    if (idx < 0 || swapIdx < 0 || swapIdx >= filteredPriorityRows.length) return;
-    const otherKey = filteredPriorityRows[swapIdx].rowKey;
-    setPriorityMap(curr => {
-      const next = { ...curr };
-      filteredPriorityRows.forEach((r, i) => {
-        if (!next[r.rowKey]) next[r.rowKey] = { priority: "normal", order: i + 1 };
-      });
-      const a = next[rowKey];
-      const b = next[otherKey];
-      next[rowKey] = { ...a, order: b.order };
-      next[otherKey] = { ...b, order: a.order };
-      return next;
-    });
-  }
-
   const templateCards = useMemo(() => {
     const map = new Map<string, {
       cardKey: string;
@@ -7610,14 +7512,14 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
           <span>Reminders</span>
           <span className={s.tabCount}>{filteredReminders.length}</span>
         </button>
-        <button type="button" role="tab" aria-selected={viewTab === "priority"} className={s.viewTab} data-active={viewTab === "priority"} onClick={() => setViewTab("priority")}>
-          <span>Sending Priority</span>
-          <span className={s.tabCount}>{filteredPriorityRows.length}</span>
+        <button type="button" role="tab" aria-selected={viewTab === "upcoming"} className={s.viewTab} data-active={viewTab === "upcoming"} onClick={() => setViewTab("upcoming")}>
+          <span>Upcoming Schedule</span>
+          {upcomingTriggerCount !== null && <span className={s.tabCount}>{upcomingTriggerCount}</span>}
         </button>
       </div>
     </div>
 
-    {trails.length > 0 && (
+    {trails.length > 0 && viewTab !== "upcoming" && (
       <div className={s.filterBar} aria-label="Filter automated messages">
         <div className={s.filterSearchWrap}>
           <input
@@ -7898,107 +7800,7 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
         </div>
       )
     ) : (
-      filteredPriorityRows.length === 0 ? (
-        <div className={s.empty}>
-          <strong>No matching auto-sending messages</strong>
-          <span>Default Instant templates and follow-up reminders from your saved trails appear here for sending priority.</span>
-        </div>
-      ) : (
-        <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Message / Template</th>
-                <th>Type</th>
-                <th>Trigger Point</th>
-                <th>Audience</th>
-                <th>Channel</th>
-                <th>Package Scope</th>
-                <th>Status</th>
-                <th>Priority</th>
-                <th style={{ textAlign: "right" }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredPriorityRows.map((row, idx) => {
-                const prio: SendingPriorityLevel = priorityMap[row.rowKey]?.priority || "normal";
-                const prevPrio = idx > 0 ? (priorityMap[filteredPriorityRows[idx - 1].rowKey]?.priority || "normal") : null;
-                const nextPrio = idx < filteredPriorityRows.length - 1 ? (priorityMap[filteredPriorityRows[idx + 1].rowKey]?.priority || "normal") : null;
-                return (
-                  <tr key={row.rowKey}>
-                    <td style={{ whiteSpace: "nowrap", fontWeight: 600 }}>{idx + 1}</td>
-                    <td>
-                      <strong style={{ color: "var(--pn-text)" }}>{row.title}</strong>
-                      {row.stageNum > 1 && (
-                        <div style={{ fontSize: "var(--fs-label)", color: "var(--pn-muted)" }}>
-                          From: {row.trailRootLabel} · Stage {row.stageNum}
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ whiteSpace: "nowrap" }}>{row.kind === "instant" ? "Instant" : "Reminder"}</td>
-                    <td>{row.triggerLabel}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>{row.audienceLabel}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>{row.channels.map(channelLabel).join(", ")}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>{row.scopeLabel || "All"}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      <span className={`status ${row.isOn ? "status-live" : "status-draft"}`}>
-                        {row.isOn ? "Active" : "Paused"}
-                      </span>
-                    </td>
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      <CapsuleSelect
-                        ariaLabel={`Priority for ${row.title}`}
-                        value={prio}
-                        onChange={val => setRowPriority(row.rowKey, val as SendingPriorityLevel)}
-                        options={[
-                          { value: "high", label: "High" },
-                          { value: "normal", label: "Normal" },
-                          { value: "low", label: "Low" },
-                        ]}
-                      />
-                    </td>
-                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                      <div style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
-                        <button
-                          type="button"
-                          className="admin-action"
-                          disabled={idx === 0 || prevPrio !== prio}
-                          onClick={() => movePriorityRow(row.rowKey, -1)}
-                          aria-label={`Move ${row.title} up`}
-                          title="Move up"
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          className="admin-action"
-                          disabled={idx === filteredPriorityRows.length - 1 || nextPrio !== prio}
-                          onClick={() => movePriorityRow(row.rowKey, 1)}
-                          aria-label={`Move ${row.title} down`}
-                          title="Move down"
-                        >
-                          ↓
-                        </button>
-                        <button
-                          type="button"
-                          className="admin-action"
-                          onClick={() => {
-                            setSaveError("");
-                            setEditing({ trail: row.trail, focus: { mode: row.focusMode, stageIndex: row.stageIndex } });
-                          }}
-                        >
-                          Edit
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )
+      <UpcomingSchedulePanel active={active && viewTab === "upcoming"} onCountChange={setUpcomingTriggerCount} />
     )}
 
     {syncState.open && (

@@ -2257,3 +2257,91 @@
   border-color: var(--pn-accent);
   color: var(--pn-accent);
 }
+
+/* Upcoming Schedule / Active Trigger Points Tab */
+.schedWrap { display: grid; gap: 12px; }
+.schedTopBar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+.schedRangeGroup { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.schedRangeBtn {
+  padding: 6px 12px;
+  border: 1px solid var(--pn-line);
+  border-radius: 8px;
+  background: var(--pn-card);
+  color: var(--pn-muted);
+  font: inherit;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  cursor: pointer;
+}
+.schedRangeBtn:hover { background: var(--pn-raised); color: var(--pn-text); }
+.schedRangeBtn[data-active="true"] {
+  background: var(--pn-accent);
+  border-color: var(--pn-accent);
+  color: var(--brand-white, #fff);
+}
+.schedPreviewTag {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--pn-line);
+  background: var(--pn-raised);
+  color: var(--pn-muted);
+  font-size: var(--fs-tag);
+  font-weight: 600;
+}
+.schedSummary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.schedStat {
+  padding: 10px 12px;
+  border: 1px solid var(--pn-line);
+  border-radius: 10px;
+  background: var(--pn-card);
+  display: grid;
+  gap: 4px;
+}
+.schedStat span { font-size: var(--fs-label); color: var(--pn-muted); }
+.schedStat strong { font-size: 16px; color: var(--pn-text); }
+.schedGroups { display: grid; gap: 10px; }
+.schedCard {
+  border: 1px solid var(--pn-line);
+  border-radius: 12px;
+  background: var(--pn-card);
+  overflow: hidden;
+}
+.schedCardHead {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 0;
+  background: var(--pn-card);
+  color: var(--pn-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.schedCardHead:hover { background: var(--pn-raised); }
+.schedCardTitleWrap { display: flex; align-items: center; gap: 10px; }
+.schedChevron { font-size: 14px; color: var(--pn-muted); width: 14px; }
+.schedCardTitle { display: block; font-size: var(--fs-ui); color: var(--pn-text); }
+.schedCardSub { display: block; font-size: var(--fs-label); color: var(--pn-muted); }
+.schedCardMeta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.schedCountPill, .schedDailyPill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: var(--fs-tag);
+  font-weight: 700;
+}
+.schedCountPill { background: var(--pn-raised); border: 1px solid var(--pn-line); color: var(--pn-text); }
+.schedDailyPill { background: color-mix(in srgb, var(--pn-accent) 14%, transparent); color: var(--pn-accent); }
+.schedNextLabel { font-size: var(--fs-label); color: var(--pn-muted); font-weight: 600; }
+.schedSubText { font-size: var(--fs-label); color: var(--pn-muted); }
+.schedPreviewCell { max-width: 280px; color: var(--pn-muted); font-size: var(--fs-label); }
+@media (max-width: 720px) {
+  .schedSummary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

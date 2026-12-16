@@ -147,6 +147,7 @@ export function buildWorkCatalog(data: ActionsData | null): {
 }
 
 const DEACTIVATION_DATE_TRIGGERS = new Set([
+  "plan.started",
   "project.created",
   "payment.received",
   "project.step_updated",
@@ -297,6 +298,8 @@ export const PLACEHOLDERS: { token: string; label: string; description: string; 
   { token: "{{rejectionReason}}", label: "Rejection reason", description: "Inserts the reason entered by admin when a payment, UPI submission, or request was rejected.", example: "Invalid UTR / Screenshot unclear" },
   { token: "{{deactivationDays}}", label: "Deactivation days left", description: "Inserts the number of days left (number only) before active deactivation countdown or inactivity auto-deactivation ends.", example: "3" },
   { token: "{{deactivationDate}}", label: "Deactivation date", description: "Inserts the exact date (IST) when auto-deactivation or deactivation countdown will end.", example: "18 Dec 2026" },
+  { token: "{{startDate}}", label: "Project / Plan start date", description: "Inserts the date (IST) when the project, package, or current plan cycle started.", example: "1 Nov 2026" },
+  { token: "{{inactiveDays}}", label: "Days since project start (number)", description: "Inserts the number of days passed since the project or plan started (number only, without 'days').", example: "45" },
   { token: "{{remainingDays}}", label: "Remaining days", description: "Inserts remaining days (with 'day'/'days' unit) until deactivation end, open due date (or grace cutoff if overdue), or plan end date.", example: "3 days" },
   { token: "{{elapsedDays}}", label: "Elapsed days", description: "Inserts days passed (with 'day'/'days' unit) since due date if overdue, otherwise since current cycle start, approval, or creation.", example: "2 days" },
   { token: "{{invoiceLink}}", label: "Invoice link", description: "Inserts a direct portal link to the invoice details page (falls back to plan/project details link if no invoice).", example: "https://.../invoice-detail/..." },

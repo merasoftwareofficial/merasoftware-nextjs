@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useSearchParams } from "next/navigation";
+import { useNavigate } from "@/components/loading/navigation";
 import Link from "@/components/link";
 import { categoryChoices, categoryLabel, PACKAGE_PAYMENT_OPTIONS, priceUnit, type AddOn, type GraceUploadRule, type InactivityCondition, type OneTimePaymentMode, type OneTimePaymentRule, type PackageCycle, type PackageDraft, type PackageMonthly, type SalesCatalogue, type SalesPackage } from "@/lib/sales-packages";
 import { addOnLine, addOnOffered, buildInclusionEntries, buildTermEntries, choicesForCategory, isAddOnLine, moveArrayItem, moveInclusionWithOptionalTerms, previewPrice, syncInclusionLines, type SavedPricing } from "@/lib/package-pricing";
@@ -16,7 +18,7 @@ import { offerDiscountPercent, resolvedTerms, type Offer } from "@/lib/offers";
 import { offerRunning } from "@/lib/offer-packages";
 import { defaultPackageDesign, inheritedDesign, offerView, packageDesignSchema, packageView, type PackageDesign } from "@/lib/package-design";
 import { indiaInputToUtc, toIndiaInput, formatIndiaDateTime, formatIndiaDate } from "@/lib/date-time";
-import { adminEntry, arrangePackages, draftEntry, pageFilterChoices, usableOptions, type Entry, type PackageSort } from "@/lib/package-list";
+import { adminEntry, arrangePackages, draftEntry, type Entry, type PackageSort } from "@/lib/package-list";
 import { ADMIN_DEFAULT_SORT, readAdminSort, rememberAdminSort } from "@/lib/package-sort-memory";
 import { PublicInteraction, type ReservationPreview } from "@/components/campaign/public-interaction/page-content";
 import { ProjectCategoryDialog } from "@/components/project-category-dialog";
@@ -349,20 +351,9 @@ function PriorityControl({ name, order, disabled, title, onCommit }: { name: str
   </label>;
 }
 
-/** One filter as compact pill buttons: "All …" first, then what the open tab has, each with its count. */
-function FilterPills({ label, allLabel, allCount, choices, selected, onPick }: { label: string; allLabel: string; allCount: number; choices: { value: string; label: string; count: number }[]; selected: string; onPick: (value: string) => void }) {
-  const options = [{ value: "all", label: allLabel, count: allCount }, ...choices];
-  return <div className={s.filterPills} role="group" aria-label={`Filter by ${label}`}>
-    {options.map(choice => {
-      const active = selected === choice.value;
-      return <button key={choice.value} type="button" className={active ? s.filterPillOn : s.filterPill} aria-pressed={active} onClick={() => onPick(choice.value)}>
-        {choice.label} <span className={s.filterCount}>{choice.count}</span>
-      </button>;
-    })}
-  </div>;
-}
-
 export function PackagesManager({ initial, initialPages, initialOffers, universalTerms: initialUniversalTerms, openPackageId, openOfferSlug }: { initial: SalesCatalogue; initialPages: PackagePage[]; initialOffers: Offer[]; universalTerms: string[]; openPackageId?: string; openOfferSlug?: string }) {
+  const router = useNavigate();
+  const searchParams = useSearchParams();
   const [catalogue, setCatalogue] = useState(initial);
   const [offers, setOffers] = useState(initialOffers);
   const [universalTerms, setUniversalTerms] = useState(initialUniversalTerms);
@@ -370,7 +361,8 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   const [linkInclusionTerms, setLinkInclusionTerms] = useState(false);
   const [pages, setPages] = useState(initialPages);
   const [listTab, setListTab] = useState<"live" | "drafts" | "archived">("live");
-  const [listPage, setListPage] = useState<string>("all");
+  const urlPage = searchParams?.get("page") ?? "";
+  const selectedPageSlug = pages.some(page => page.slug === urlPage) ? urlPage : (pages[0]?.slug ?? "");
   // The sort the admin picked this visit wins; before a pick, the one remembered in this browser (server and first paint use the default).
   const rememberedSort = useSyncExternalStore(noSubscription, () => readAdminSort(), () => ADMIN_DEFAULT_SORT);
   const [pickedSort, setPickedSort] = useState<PackageSort | null>(null);
@@ -749,6 +741,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
       const created = (result as PackagePage[]).find(page => !pages.some(old => old.slug === page.slug));
       setPages(result); setPageDraft(null);
       if (created) setItem(current => current ? { ...current, pages: [...(current.pages || []), created.slug] } : current);
+      router.refresh();
     } catch (cause) { setPageError(cause instanceof Error ? cause.message : "Could not create the page."); }
     finally { setPageBusy(false); }
   }
@@ -770,6 +763,7 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
       setItem(current => current ? drop(current) : current);
       setBaseline(current => { if (!current) return current; const saved = JSON.parse(current); return JSON.stringify({ ...saved, next: saved.next ? drop(saved.next) : saved.next }); });
       await reloadCatalogue();
+      router.refresh();
     } catch (cause) { setPageError(cause instanceof Error ? cause.message : "Could not delete the page."); }
     finally { setPageBusy(false); }
   }
@@ -1008,11 +1002,16 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   // The list (owner, 9 Nov 2026): three tabs, Live / Drafts / Archived, one line per package so the admin barely
   // scrolls. Every package has at most one draft (unique packageId in the backend); its line says so and opens
   // that draft, never a new copy.
-  const liveRows = catalogue.packages.filter(row => row.status === "published");
-  const hiddenRows = catalogue.packages.filter(row => row.status === "draft"); // older hidden packages; one with a draft shows it on its line
-  const archivedRows = catalogue.packages.filter(row => row.status === "archived");
-  const newDrafts = drafts.filter(draft => !catalogue.packages.some(row => row.id === draft.packageId));
-  const changeDrafts = drafts.filter(draft => catalogue.packages.some(row => row.id === draft.packageId && row.status !== "draft"));
+  const onSelectedPage = (row: SalesPackage) => !selectedPageSlug || shownOn(row).includes(selectedPageSlug);
+  const draftOnSelectedPage = (draft: PackageDraft) => !selectedPageSlug || (Array.isArray(draft.data.item?.pages) && draft.data.item.pages.includes(selectedPageSlug));
+  const liveRows = catalogue.packages.filter(row => row.status === "published" && onSelectedPage(row));
+  const hiddenRows = catalogue.packages.filter(row => row.status === "draft" && onSelectedPage(row)); // older hidden packages; one with a draft shows it on its line
+  const archivedRows = catalogue.packages.filter(row => row.status === "archived" && onSelectedPage(row));
+  const newDrafts = drafts.filter(draft => !catalogue.packages.some(row => row.id === draft.packageId) && draftOnSelectedPage(draft));
+  const changeDrafts = drafts.filter(draft => {
+    const row = catalogue.packages.find(entry => entry.id === draft.packageId);
+    return !!row && row.status !== "draft" && onSelectedPage(row);
+  });
   const draftCount = newDrafts.length + hiddenRows.length + changeDrafts.length;
   const savedAt = (draft: PackageDraft) => draft.updatedAt ? `saved ${formatIndiaDateTime(draft.updatedAt)}` : "";
   const packageRow = (row: SalesPackage, copyLine = false) => {
@@ -1081,34 +1080,27 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
     </td>
   </tr>;
   const tabs = [["live", "Live", liveRows.length], ["drafts", "Drafts", draftCount], ["archived", "Archived", archivedRows.length]] as const;
-  // The lines of the open tab, with the facts the filter and sort need. A tab keeps its own counts above; the filter only narrows what is listed.
+  // The lines of the open tab, with the facts the sort needs.
   const packageLineEntry = (row: SalesPackage, copyLine = false): Entry<ListLine> => adminEntry<ListLine>({ row, copyLine }, row, shownOn(row));
   const tabLines: Entry<ListLine>[] = listTab === "live" ? liveRows.map(row => packageLineEntry(row))
     : listTab === "archived" ? archivedRows.map(row => packageLineEntry(row))
     : [...newDrafts.map(draft => draftEntry<ListLine>({ draft }, draft, pages.map(page => page.slug))),
       ...changeDrafts.map(draft => packageLineEntry(catalogue.packages.find(row => row.id === draft.packageId)!, true)),
       ...hiddenRows.map(row => packageLineEntry(row))];
-  const listOptions = usableOptions({ type: "all", category: "all", page: listPage, sort: listSort, offersOnly: false }, tabLines);
-  const shownLines = arrangePackages(tabLines, listOptions);
-  const pageChoicesNow = pageFilterChoices(tabLines, pages);
+  const shownLines = arrangePackages(tabLines, { type: "all", category: "all", page: "all", sort: listSort, offersOnly: false });
 
   if (!item) return <div style={{ display: "grid", gap: 14 }}>
     <div className={s.listTop}><p>Each package has its own page with 2 prices; an offer adds a third price and a countdown. A package has only one draft, and editing it always opens that draft.</p>
       <button className="admin-button" onClick={() => { const manual = readPriceMode() === "manual"; const fresh: SalesPackage = { ...blank, status: "published", order: catalogue.packages.length, services: manual ? undefined : [] }; choose(manual ? withTypedCategory(fresh) : fresh, true); }}>New package +</button></div>
     {message && <p role="status">{message}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    <div className={s.tabs} role="tablist" aria-label="Packages">{tabs.map(([key, label, count]) => <button key={key} type="button" role="tab" aria-selected={listTab === key} className={listTab === key ? s.tabOn : s.tab} onClick={() => setListTab(key)}>{label} <span className={s.count}>{count}</span></button>)}</div>
-    {tabLines.length > 0 && <div className={s.toolbar}>
-      <div className={s.filterGroup}>
-        {pageChoicesNow.length > 1 && <FilterPills label="page" allLabel="All" allCount={tabLines.length} choices={pageChoicesNow} selected={listOptions.page} onPick={setListPage} />}
-      </div>
-      <CapsuleSelect className={s.sortSelect} ariaLabel="Sort packages" prefix="Sort:" align="right" options={ADMIN_SORTS} value={listSort} onChange={pickSort} />
-    </div>}
+    <div className={s.tabsBar}>
+      <div className={s.tabs} role="tablist" aria-label="Packages">{tabs.map(([key, label, count]) => <button key={key} type="button" role="tab" aria-selected={listTab === key} className={listTab === key ? s.tabOn : s.tab} onClick={() => setListTab(key)}>{label} <span className={s.count}>{count}</span></button>)}</div>
+      {tabLines.length > 0 && <CapsuleSelect className={s.sortSelect} ariaLabel="Sort packages" prefix="Sort:" align="right" options={ADMIN_SORTS} value={listSort} onChange={pickSort} />}
+    </div>
     <div role="tabpanel" aria-label={tabs.find(([key]) => key === listTab)?.[1]}>
       {!tabLines.length ? (
         <div className="admin-panel"><p>{listTab === "live" ? "No package is live." : listTab === "drafts" ? "No drafts." : "No archived packages."}</p></div>
-      ) : !shownLines.length ? (
-        <div className="admin-panel"><p>No packages match this filter. <button type="button" className="admin-action" onClick={() => setListPage("all")}>Show all</button></p></div>
       ) : (
         <div className="admin-table-wrap">
           <table className="admin-table">
