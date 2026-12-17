@@ -78,6 +78,16 @@ export async function salesBackend(admin: boolean, body?: unknown, path = "sales
   if (admin && body) invalidateSalesCatalogueCache();
   return result.data;
 }
+const fetchPublicQuoteCached = unstable_cache(
+  async (path: string, bodyJson: string): Promise<unknown> => salesBackend(false, JSON.parse(bodyJson), path),
+  ["public-sales-quote"],
+  { revalidate: false, tags: [SALES_CATALOGUE_TAG] },
+);
+
+export async function readCachedPublicQuote<T>(path: string, body: unknown): Promise<T> {
+  return await fetchPublicQuoteCached(path, JSON.stringify(body)) as T;
+}
+
 export async function readSalesCatalogue(admin = false) { return await salesBackend(admin) as SalesCatalogue; }
 
 // The portal's add-on service (Additional Features / Upgrades) routes are plain POST / DELETE on /api, not PATCH under

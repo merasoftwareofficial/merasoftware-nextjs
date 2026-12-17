@@ -8,7 +8,8 @@ import { pageMetadata } from "@/lib/page-seo";
 import { phoneCountries } from "@/lib/phone-countries";
 import { portalAddresses } from "@/lib/portal";
 import { initialChoice, planIdFromSegment, plainText, PLANS_PAGE_PATH, quoteRequest, type PlanQuote } from "@/lib/public-plans";
-import { quotePublicPlan, readPublicPlans } from "@/lib/public-plans-server";
+import { readPublicPlans } from "@/lib/public-plans-server";
+import { readCachedPublicQuote } from "@/lib/sales-catalogue-server";
 import c from "@/components/campaign/campaign.module.css";
 import s from "@/components/plans/plans.module.css";
 export const revalidate = false;
@@ -53,7 +54,7 @@ export default async function Page({ params }: Props) {
   let initialQuote: { quote: PlanQuote; quoteKey: string } | null = null;
   if (initial) {
     try {
-      const quoted = await quotePublicPlan(quoteRequest(plan, initial));
+      const quoted = await readCachedPublicQuote<{ quote?: PlanQuote; quoteKey?: string }>("plan-catalogue/quote", quoteRequest(plan, initial));
       if (quoted?.quote) initialQuote = { quote: quoted.quote, quoteKey: String(quoted.quoteKey || "") };
     } catch { /* Client falls back to /api/plan-quote if backend quote fails during build. */ }
   }

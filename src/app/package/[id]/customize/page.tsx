@@ -10,7 +10,7 @@ import { pageMetadata } from "@/lib/page-seo";
 import { phoneCountries } from "@/lib/phone-countries";
 import { cleanPackageChoice, initialPackageChoice } from "@/lib/package-choice";
 import { packageCustomizePath, packagePath, readCustomizablePackages } from "@/lib/package-pages-server";
-import { salesBackend } from "@/lib/sales-catalogue-server";
+import { readCachedPublicQuote } from "@/lib/sales-catalogue-server";
 import { billingLabel, type PackageChoiceQuote } from "@/lib/sales-packages";
 import { getCachedSettings } from "@/lib/cached-settings";
 import { DEFAULT_UNIVERSAL_TERMS } from "@/lib/offers";
@@ -43,7 +43,7 @@ export default async function Page({ params }: Props) {
   let initialQuote: PackageChoiceQuote | null = null;
   if (initial) {
     try {
-      const quoted = await salesBackend(false, { packageId: item.id, choice: cleanPackageChoice(item, initial) }, "sales-packages/quote") as { quote?: PackageChoiceQuote } | null;
+      const quoted = await readCachedPublicQuote<{ quote?: PackageChoiceQuote }>("sales-packages/quote", { packageId: item.id, choice: cleanPackageChoice(item, initial) });
       if (quoted?.quote) initialQuote = quoted.quote;
     } catch { /* Client falls back to /api/package-quote if backend quote fails during build. */ }
   }
