@@ -32,9 +32,10 @@ export async function GET() {
   }
   const { portalUrl } = portalAddresses();
   const user = session.user;
-  const badge = user.role !== "admin" && session.portalRoles.includes("customer") ? "customer" : user.role;
+  const isClient = session.portalRoles.includes("customer");
+  const badge = user.role !== "admin" && isClient ? "customer" : user.role;
   const res = NextResponse.json({
-    user: badge ? { displayName: user.displayName, username: user.username, role: user.role, badge } : null,
+    user: badge ? { displayName: user.displayName, username: user.username, role: user.role, badge, isClient } : null,
     portal: portalEntryFor(session.portalActiveRole, portalUrl),
   }, { headers: { "Cache-Control": "private, no-store" } });
   if (badge) res.cookies.set(SESSION_HINT_COOKIE, "1", { path: "/", sameSite: "lax", httpOnly: false });

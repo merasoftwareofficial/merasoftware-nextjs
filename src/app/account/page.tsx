@@ -1,7 +1,8 @@
 import { Suspense } from "react";
+import Link from "@/components/link";
+import { accountHref, accountNavItems, accountOverviewCards } from "@/app/account/account-sections";
 import { AccountShell } from "@/components/account-shell";
 import styles from "@/components/account-navigation.module.css";
-import { InlineLoader } from "@/components/loading/navigation";
 import { PageHero } from "@/components/page-hero";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
@@ -11,6 +12,8 @@ export const revalidate = false;
 export const metadata = { title: "My Account", robots: { index: false, follow: false } };
 
 function AccountFallback() {
+  const navItems = accountNavItems(false);
+  const cards = accountOverviewCards(false);
   return (
     <main className={styles.page}>
       <PageHero
@@ -20,10 +23,28 @@ function AccountFallback() {
       />
       <section className="content-section section-soft">
         <div className="container">
-          <p className="admin-empty" role="status">
-            <InlineLoader />
-            Loading your account…
-          </p>
+          <nav className={styles.navigation} aria-label="My Account">
+            {navItems.map(item => (
+              <Link
+                key={item.id}
+                href={accountHref(item.id)}
+                aria-current={item.id === "overview" ? "page" : undefined}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+          <div className={styles.grid}>
+            {cards.map(item => (
+              <Link className={styles.card} key={item.id} href={accountHref(item.id)}>
+                <h2>
+                  <span>{item.label}</span>
+                  <span className={styles.cardArrow} aria-hidden="true">→</span>
+                </h2>
+                <p>{item.description}</p>
+              </Link>
+            ))}
+          </div>
         </div>
       </section>
     </main>

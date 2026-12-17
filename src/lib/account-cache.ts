@@ -200,55 +200,20 @@ function dedupe<T>(key: string, work: () => Promise<T>): Promise<T> {
   return run;
 }
 
-export async function loadAccountOverview(options?: {
-  includeLive?: boolean;
-  force?: boolean;
-}): Promise<AccountOverviewResponse> {
+export async function loadAccountOverview(force = false): Promise<AccountSessionPayload> {
   bindSessionListeners();
-  const includeLive = Boolean(options?.includeLive);
-  const force = Boolean(options?.force);
-
-  const sessionCached = !force ? getAccountCache<AccountSessionPayload>(ACCOUNT_SESSION_KEY) : null;
-  if (sessionCached && !includeLive) {
-    return sessionCached;
+  if (!force) {
+    const sessionCached = getAccountCache<AccountSessionPayload>(ACCOUNT_SESSION_KEY);
+    if (sessionCached) return sessionCached;
   }
-  if (sessionCached && includeLive) {
-    const purchasesReady = !sessionCached.isClient || isClientCacheValid(ACCOUNT_PURCHASES_KEY);
-    const offersReady = isClientCacheValid(ACCOUNT_OFFERS_KEY);
-    if (purchasesReady && offersReady) {
-      const purchases = sessionCached.isClient ? getAccountCache<Purchase[]>(ACCOUNT_PURCHASES_KEY) ?? [] : [];
-      const offers = getAccountCache<AccountOffersPayload>(ACCOUNT_OFFERS_KEY);
-      return {
-        ...sessionCached,
-        purchases,
-        reservations: offers?.reservations ?? [],
-        serverNow: offers?.serverNow,
-      };
-    }
-  }
-
-  const inflightKey = includeLive ? "overview:live" : "overview:lite";
-  return dedupe(inflightKey, async () => {
-    const url = includeLive ? "/api/account/overview?include=live" : "/api/account/overview";
-    const data = await fetchJson<AccountOverviewResponse>(url, "Could not load your account.");
+  return dedupe(ACCOUNT_SESSION_KEY, async () => {
+    const data = await fetchJson<AccountSessionPayload>("/api/account/overview", "Could not load your account.");
     ensureAccountCacheOwner(data.user.username);
     setClientCache<AccountSessionPayload>(
       ACCOUNT_SESSION_KEY,
       { user: data.user, isClient: data.isClient },
       { domain: "account:session" },
     );
-    if (includeLive) {
-      if (data.isClient && Array.isArray(data.purchases) && !data.purchasesError) {
-        setClientCache<Purchase[]>(ACCOUNT_PURCHASES_KEY, data.purchases, { domain: "account:purchases" });
-      }
-      if (Array.isArray(data.reservations) && data.serverNow && !data.offersError) {
-        setClientCache<AccountOffersPayload>(
-          ACCOUNT_OFFERS_KEY,
-          { reservations: data.reservations, serverNow: data.serverNow },
-          { domain: "account:offers" },
-        );
-      }
-    }
     return data;
   });
 }

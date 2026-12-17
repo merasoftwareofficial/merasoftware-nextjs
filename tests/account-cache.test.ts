@@ -52,33 +52,55 @@ describe("account-cache SSOT", () => {
     clearClientCache();
   });
 
-  it("warms session, purchases, and offers in a single overview request with zero repeat fetches", async () => {
-    let calls = 0;
-    globalThis.fetch = (async () => {
-      calls++;
+  it("caches session, purchases, and offers independently with zero repeat fetches", async () => {
+    let overviewCalls = 0;
+    let purchaseCalls = 0;
+    let offerCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/account/overview")) {
+        overviewCalls++;
+        return new Response(
+          JSON.stringify({
+            user: { _id: "u1", username: "sandeep", displayName: "Sandeep", email: "s@example.com", role: "member" },
+            isClient: true,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api/my-purchases")) {
+        purchaseCalls++;
+        return new Response(
+          JSON.stringify({
+            purchases: [{ id: "o1", kind: "plan", name: "SEO", status: "Active", code: "plan_active", tone: "active", boughtAt: null, href: "/p" }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      offerCalls++;
       return new Response(
-        JSON.stringify({
-          user: { _id: "u1", username: "sandeep", displayName: "Sandeep", email: "s@example.com", role: "member" },
-          isClient: true,
-          purchases: [{ id: "o1", kind: "plan", name: "SEO", status: "Active", code: "plan_active", tone: "active", boughtAt: null, href: "/p" }],
-          reservations: [],
-          serverNow: "2026-12-18T00:00:00.000Z",
-        }),
+        JSON.stringify({ reservations: [], serverNow: "2026-12-18T00:00:00.000Z" }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }) as typeof fetch;
 
-    await loadAccountOverview({ includeLive: true });
-    assert.equal(calls, 1);
-
+    const overview = await loadAccountOverview();
     const purchases = await loadAccountPurchases();
     const offers = await loadAccountOffers();
-    const overviewAgain = await loadAccountOverview({ includeLive: true });
 
-    assert.equal(purchases.length, 1);
-    assert.equal(offers.reservations.length, 0);
+    const overviewAgain = await loadAccountOverview();
+    const purchasesAgain = await loadAccountPurchases();
+    const offersAgain = await loadAccountOffers();
+
+    assert.equal(overview.user.username, "sandeep");
     assert.equal(overviewAgain.user.username, "sandeep");
-    assert.equal(calls, 1);
+    assert.equal(purchases.length, 1);
+    assert.equal(purchasesAgain.length, 1);
+    assert.equal(offers.reservations.length, 0);
+    assert.equal(offersAgain.reservations.length, 0);
+    assert.equal(overviewCalls, 1);
+    assert.equal(purchaseCalls, 1);
+    assert.equal(offerCalls, 1);
   });
 
   it("invalidates only the mutated section without flashing stale entries", async () => {

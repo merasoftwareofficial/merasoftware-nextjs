@@ -80,6 +80,13 @@ export function AccountShell({ portalApiUrl }: { portalApiUrl: string }) {
   const [notificationsError, setNotificationsError] = useState("");
   const authProbeRef = useRef(false);
 
+  const headerUser = mounted ? session.user : null;
+  const user = sessionCached?.user ?? null;
+  const isClient = Boolean(
+    sessionCached?.isClient ?? headerUser?.isClient ?? (headerUser?.badge === "customer"),
+  );
+  const staff = Boolean(headerUser && headerUser.role !== "member");
+
   const handleAuthError = useCallback(() => {
     clearAccountCache();
     notifySessionChanged();
@@ -115,12 +122,11 @@ export function AccountShell({ portalApiUrl }: { portalApiUrl: string }) {
     return () => { active = false; };
   }, [mounted, session.user, router]);
 
-  // Load account session (and live overview lines when opening overview cold).
+  // Load full profile details only when profile needs email/bio/createdAt and is not yet cached.
   useEffect(() => {
-    if (!mounted || !session.user || sessionCached) return;
-    const includeLive = section === "overview";
+    if (!mounted || !headerUser || sessionCached || section !== "profile") return;
     let active = true;
-    void loadAccountOverview({ includeLive }).then(
+    void loadAccountOverview(false).then(
       () => { if (active) setSessionError(""); },
       err => {
         if (!active) return;
@@ -128,18 +134,18 @@ export function AccountShell({ portalApiUrl }: { portalApiUrl: string }) {
           handleAuthError();
           return;
         }
-        setSessionError(err instanceof Error ? err.message : "Could not load your account.");
+        setSessionError(err instanceof Error ? err.message : "Could not load your profile.");
       },
     );
     return () => { active = false; };
-  }, [mounted, session.user, section, sessionCached, handleAuthError]);
+  }, [mounted, headerUser, sessionCached, section, handleAuthError]);
 
   // Non-customers cannot open My purchases.
   useEffect(() => {
-    if (section === "purchases" && sessionCached && !sessionCached.isClient) {
+    if (section === "purchases" && mounted && headerUser && !isClient) {
       window.history.replaceState(null, "", "/account");
     }
-  }, [section, sessionCached]);
+  }, [section, mounted, headerUser, isClient]);
 
   const reloadPosts = useCallback(async (force = false) => {
     try {
@@ -182,7 +188,7 @@ export function AccountShell({ portalApiUrl }: { portalApiUrl: string }) {
 
   // Load section data lazily when opened and not yet cached.
   useEffect(() => {
-    if (!mounted || !session.user || !sessionCached) return;
+    if (!mounted || !headerUser) return;
     let active = true;
     if (section === "posts" && !postsCached) {
       void loadAccountPosts(false).then(
@@ -213,324 +219,333 @@ export function AccountShell({ portalApiUrl }: { portalApiUrl: string }) {
       );
     }
     return () => { active = false; };
-  }, [mounted, session.user, sessionCached, section, postsCached, savedCached, notificationsCached, handleAuthError]);
+  }, [mounted, headerUser, section, postsCached, savedCached, notificationsCached, handleAuthError]);
 
-  const user = sessionCached?.user ?? null;
-  const isClient = Boolean(sessionCached?.isClient);
-  const staff = Boolean(user && user.role !== "member");
+  const navItems = accountNavItems(isClient);
+  const overviewCards = accountOverviewCards(isClient);
+  const displayUser = user ?? (headerUser ? {
+    _id: "",
+    username: headerUser.username,
+    displayName: headerUser.displayName,
+    email: "",
+    role: headerUser.role,
+    bio: undefined,
+    createdAt: undefined,
+  } : null);
 
   return (
     <main className={styles.page}>
       <PageHero eyebrow={meta.hero.eyebrow} title={meta.hero.title} text={meta.hero.text} />
       <section className="content-section section-soft">
         <div className="container">
-          {!mounted || !session.user || (!user && !sessionError) ? (
+          <nav className={styles.navigation} aria-label="My Account">
+            {navItems.map(item => {
+              const href = accountHref(item.id);
+              return (
+                <Link
+                  key={item.id}
+                  href={href}
+                  aria-current={section === item.id ? "page" : undefined}
+                  onClick={event => softNavigate(event, href)}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+
+          {section !== "overview" ? (
+            <div className={`back-step-bar ${styles.mobileBackBar}`}>
+              <Link
+                className="back-step-link"
+                href="/account"
+                onClick={event => softNavigate(event, "/account")}
+              >
+                <span aria-hidden="true">←</span> Back to Account
+              </Link>
+            </div>
+          ) : null}
+
+          {section === "overview" ? (
+            <>
+              {staff ? (
+                <div className={`${styles.actions} ${styles.mobileOnly}`}>
+                  <Link className={styles.outlineButton} href="/admin">
+                    Control Panel <span aria-hidden="true">→</span>
+                  </Link>
+                </div>
+              ) : null}
+
+              <div className={styles.grid}>
+                {overviewCards.map(item => {
+                  const href = accountHref(item.id);
+                  return (
+                    <Link
+                      className={styles.card}
+                      key={item.id}
+                      href={href}
+                      onClick={event => softNavigate(event, href)}
+                    >
+                      <h2>
+                        <span>{item.label}</span>
+                        <span className={styles.cardArrow} aria-hidden="true">→</span>
+                      </h2>
+                      <p>{item.description}</p>
+                      {headerUser && item.liveKind ? <AccountLiveLine kind={item.liveKind} /> : null}
+                    </Link>
+                  );
+                })}
+              </div>
+
+              {headerUser ? (
+                <div className={styles.mobileSignOutWrap}>
+                  <AccountSignOutButton
+                    portalApiUrl={portalApiUrl}
+                    className={styles.signOutButton}
+                  />
+                </div>
+              ) : null}
+            </>
+          ) : !headerUser ? (
             <p className="admin-empty" role="status">
               <InlineLoader />
               Loading your account…
             </p>
-          ) : sessionError && !user ? (
-            <p role="alert" className="admin-empty">
-              {sessionError}{" "}
-              <button
-                type="button"
-                className="text-link"
-                onClick={() => {
-                  setSessionError("");
-                  void loadAccountOverview({ includeLive: section === "overview", force: true }).catch(err => {
-                    if (err instanceof Error && err.name === "AccountAuthError") handleAuthError();
-                    else setSessionError(err instanceof Error ? err.message : "Could not load your account.");
-                  });
-                }}
-              >
-                Retry
-              </button>
-            </p>
-          ) : user ? (
+          ) : null}
+
+          {headerUser && section === "purchases" && isClient ? (
+            <MyPurchases newOrderId={newOrderId} onAuthError={handleAuthError} />
+          ) : null}
+
+          {headerUser && section === "profile" && displayUser ? (
             <>
-              <nav className={styles.navigation} aria-label="My Account">
-                {accountNavItems(isClient).map(item => {
-                  const href = accountHref(item.id);
-                  return (
-                    <Link
-                      key={item.id}
-                      href={href}
-                      aria-current={section === item.id ? "page" : undefined}
-                      onClick={event => softNavigate(event, href)}
-                    >
-                      {item.label}
-                    </Link>
-                  );
-                })}
-              </nav>
-
-              {section !== "overview" ? (
-                <div className={`back-step-bar ${styles.mobileBackBar}`}>
-                  <Link
-                    className="back-step-link"
-                    href="/account"
-                    onClick={event => softNavigate(event, "/account")}
-                  >
-                    <span aria-hidden="true">←</span> Back to Account
-                  </Link>
-                </div>
-              ) : null}
-
-              {section === "overview" ? (
-                <>
-                  {staff ? (
-                    <div className={`${styles.actions} ${styles.mobileOnly}`}>
-                      <Link className={styles.outlineButton} href="/admin">
-                        Control Panel <span aria-hidden="true">→</span>
-                      </Link>
-                    </div>
-                  ) : null}
-
-                  <div className={styles.grid}>
-                    {accountOverviewCards(isClient).map(item => {
-                      const href = accountHref(item.id);
-                      return (
-                        <Link
-                          className={styles.card}
-                          key={item.id}
-                          href={href}
-                          onClick={event => softNavigate(event, href)}
-                        >
-                          <h2>
-                            <span>{item.label}</span>
-                            <span className={styles.cardArrow} aria-hidden="true">→</span>
-                          </h2>
-                          <p>{item.description}</p>
-                          {item.liveKind ? <AccountLiveLine kind={item.liveKind} /> : null}
-                        </Link>
-                      );
-                    })}
-                  </div>
-
-                  <div className={styles.mobileSignOutWrap}>
-                    <AccountSignOutButton
-                      portalApiUrl={portalApiUrl}
-                      className={styles.signOutButton}
-                    />
-                  </div>
-                </>
-              ) : null}
-
-              {section === "purchases" && isClient ? (
-                <MyPurchases newOrderId={newOrderId} onAuthError={handleAuthError} />
-              ) : null}
-
-              {section === "profile" ? (
-                <div className={styles.grid}>
-                  <div className={styles.card}>
-                    <h2>{user.displayName}</h2>
-                    <p>@{user.username}</p>
-                  </div>
-                  {user.email ? (
-                    <div className={styles.card}>
-                      <h2>Email</h2>
-                      <p>{user.email}</p>
-                    </div>
-                  ) : null}
-                  <div className={styles.card}>
-                    <h2>Role</h2>
-                    <p style={{ textTransform: "capitalize" }}>{user.role}</p>
-                  </div>
-                  {user.createdAt ? (
-                    <div className={styles.card}>
-                      <h2>Member since</h2>
-                      <p>{formatIndiaDate(user.createdAt, { day: "numeric", month: "short", year: "numeric" })}</p>
-                    </div>
-                  ) : null}
-                  {user.bio ? (
-                    <div className={styles.card}>
-                      <h2>Bio</h2>
-                      <p>{user.bio}</p>
-                    </div>
-                  ) : null}
-                  <Link className={styles.card} href={`/members/${user.username}`}>
-                    <h2>
-                      <span>Public profile</span>
-                      <span className={styles.cardArrow} aria-hidden="true">↗</span>
-                    </h2>
-                    <p>See how your profile and published posts appear to visitors.</p>
-                  </Link>
-                </div>
-              ) : null}
-
-              {section === "posts" ? (
-                <>
-                  <div className={styles.actions}>
-                    <Link className="button button-dark" href="/community/write">
-                      Write a post <span aria-hidden="true">→</span>
-                    </Link>
-                  </div>
-                  {postsError ? (
-                    <p role="alert" className="admin-empty">
-                      {postsError}{" "}
-                      <button type="button" className="text-link" onClick={() => void reloadPosts(true)}>
-                        Retry
-                      </button>
-                    </p>
-                  ) : !postsCached ? (
-                    <p className="admin-empty" role="status">
-                      <InlineLoader />
-                      Loading your posts…
-                    </p>
-                  ) : postsCached.length === 0 ? (
-                    <div className="admin-empty">
-                      <b>No posts yet.</b>
-                      <br />
-                      Write for the community and your drafts and submissions will appear here.
-                    </div>
-                  ) : (
-                    <div className="my-posts">
-                      {postsCached.map(post => (
-                        <article className="my-post" key={post._id}>
-                          <div className="my-post-meta">
-                            <span className={`status ${post.status === "published" ? "status-live" : "status-draft"}`}>
-                              {STATUS_LABEL[post.status]}
-                            </span>
-                            <small>
-                              {post.type} · updated{" "}
-                              {post.updatedAt
-                                ? formatIndiaDate(post.updatedAt, { day: "numeric", month: "short", year: "numeric" })
-                                : ""}
-                            </small>
-                          </div>
-                          <h3>{post.title}</h3>
-                          <p>{post.excerpt}</p>
-                          {post.reviewNote && post.status !== "published" ? (
-                            <p className="my-post-note">
-                              <b>Moderator note:</b> {post.reviewNote}
-                            </p>
-                          ) : null}
-                          <div className="my-post-actions">
-                            {post.status === "published" ? (
-                              <Link className="text-link" href={`/blog/${post.slug}`}>
-                                View <span>→</span>
-                              </Link>
-                            ) : null}
-                            {post.canEdit ? (
-                              <Link className="text-link" href={postEditHref(post)}>
-                                Edit <span>→</span>
-                              </Link>
-                            ) : null}
-                            {post.canDelete ? (
-                              <DeleteDraft
-                                id={post._id}
-                                onDeleted={() => {
-                                  invalidateAccountSection("posts");
-                                  void reloadPosts(true);
-                                }}
-                              />
-                            ) : null}
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </>
-              ) : null}
-
-              {section === "offers" ? <MyOffers onAuthError={handleAuthError} /> : null}
-
-              {section === "saved" ? (
-                savedError ? (
-                  <p role="alert" className="admin-empty">
-                    {savedError}{" "}
-                    <button type="button" className="text-link" onClick={() => void reloadSaved(true)}>
-                      Retry
-                    </button>
-                  </p>
-                ) : !savedCached ? (
-                  <p className="admin-empty" role="status">
-                    <InlineLoader />
-                    Loading saved posts…
-                  </p>
-                ) : savedCached.length === 0 ? (
-                  <div className="admin-empty">
-                    <b>Nothing saved yet.</b>
-                    <br />
-                    Use the Save button on any article and it will wait for you here.{" "}
-                    <Link className="text-link" href="/blog">
-                      Browse the blog <span>→</span>
-                    </Link>
-                  </div>
-                ) : (
-                  <div className="post-grid">
-                    {savedCached.map(post => (
-                      <Link className="post-card" href={`/blog/${post.slug}`} key={post._id}>
-                        <div className="post-copy">
-                          <span>{post.category ?? "Insights"}</span>
-                          <h3>{post.title}</h3>
-                          <p>{post.excerpt}</p>
-                        </div>
-                      </Link>
-                    ))}
-                  </div>
-                )
-              ) : null}
-
-              {section === "notifications" ? (
-                notificationsError ? (
-                  <p role="alert" className="admin-empty">
-                    {notificationsError}{" "}
-                    <button type="button" className="text-link" onClick={() => void reloadNotifications(true)}>
-                      Retry
-                    </button>
-                  </p>
-                ) : !notificationsCached ? (
-                  <p className="admin-empty" role="status">
-                    <InlineLoader />
-                    Loading notification settings…
-                  </p>
-                ) : notificationsCached.subscriber ? (
-                  <PreferencesForm
-                    key={`${notificationsCached.subscriber.emailStatus}:${notificationsCached.subscriber.categories.join(",")}:${notificationsCached.subscriber.offers}`}
-                    topics={notificationsCached.topics}
-                    email={notificationsCached.subscriber.email}
-                    emailStatus={notificationsCached.subscriber.emailStatus}
-                    categories={notificationsCached.subscriber.categories}
-                    offers={notificationsCached.subscriber.offers}
-                    pushKey={notificationsCached.pushKey}
-                    onChanged={() => {
-                      invalidateAccountSection("notifications");
-                      void reloadNotifications(true);
+              {sessionError && !user ? (
+                <p role="alert" className="admin-empty">
+                  {sessionError}{" "}
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() => {
+                      setSessionError("");
+                      void loadAccountOverview(true).catch(err => {
+                        if (err instanceof Error && err.name === "AccountAuthError") handleAuthError();
+                        else setSessionError(err instanceof Error ? err.message : "Could not load your profile.");
+                      });
                     }}
-                  />
-                ) : notificationsCached.pushKey || notificationsCached.mailOn || notificationsCached.preview ? (
-                  <section className="subscribe-box subscribe-compact" aria-labelledby="subscribe-title">
-                    <div className="subscribe-head">
-                      <div>
-                        <h2 id="subscribe-title">You have no notifications yet</h2>
-                        <p className="subscribe-lead">
-                          {notificationsCached.pushKey || notificationsCached.preview
-                            ? "Pick the topics you like. We notify you only when a post on those goes live."
-                            : "Choose topics for your email request. Our team reviews requests before sending a confirmation link."}
-                        </p>
-                      </div>
-                    </div>
-                    <SubscribeForm
-                      topics={notificationsCached.topics}
-                      email={user.email}
-                      pushKey={notificationsCached.pushKey}
-                      mailOn={notificationsCached.mailOn}
-                      preview={notificationsCached.preview}
-                      open
-                      onChanged={() => {
-                        invalidateAccountSection("notifications");
-                        void reloadNotifications(true);
-                      }}
-                    />
-                  </section>
-                ) : (
-                  <div className="admin-empty">
-                    <b>Notifications are not available yet.</b>
-                  </div>
-                )
+                  >
+                    Retry
+                  </button>
+                </p>
               ) : null}
+              <div className={styles.grid}>
+                <div className={styles.card}>
+                  <h2>{displayUser.displayName}</h2>
+                  <p>@{displayUser.username}</p>
+                </div>
+                {displayUser.email ? (
+                  <div className={styles.card}>
+                    <h2>Email</h2>
+                    <p>{displayUser.email}</p>
+                  </div>
+                ) : null}
+                <div className={styles.card}>
+                  <h2>Role</h2>
+                  <p style={{ textTransform: "capitalize" }}>{displayUser.role}</p>
+                </div>
+                {displayUser.createdAt ? (
+                  <div className={styles.card}>
+                    <h2>Member since</h2>
+                    <p>{formatIndiaDate(displayUser.createdAt, { day: "numeric", month: "short", year: "numeric" })}</p>
+                  </div>
+                ) : null}
+                {displayUser.bio ? (
+                  <div className={styles.card}>
+                    <h2>Bio</h2>
+                    <p>{displayUser.bio}</p>
+                  </div>
+                ) : null}
+                <Link className={styles.card} href={`/members/${displayUser.username}`}>
+                  <h2>
+                    <span>Public profile</span>
+                    <span className={styles.cardArrow} aria-hidden="true">↗</span>
+                  </h2>
+                  <p>See how your profile and published posts appear to visitors.</p>
+                </Link>
+              </div>
             </>
+          ) : null}
+
+          {headerUser && section === "posts" ? (
+            <>
+              <div className={styles.actions}>
+                <Link className="button button-dark" href="/community/write">
+                  Write a post <span aria-hidden="true">→</span>
+                </Link>
+              </div>
+              {postsError ? (
+                <p role="alert" className="admin-empty">
+                  {postsError}{" "}
+                  <button type="button" className="text-link" onClick={() => void reloadPosts(true)}>
+                    Retry
+                  </button>
+                </p>
+              ) : !postsCached ? (
+                <p className="admin-empty" role="status">
+                  <InlineLoader />
+                  Loading your posts…
+                </p>
+              ) : postsCached.length === 0 ? (
+                <div className="admin-empty">
+                  <b>No posts yet.</b>
+                  <br />
+                  Write for the community and your drafts and submissions will appear here.
+                </div>
+              ) : (
+                <div className="my-posts">
+                  {postsCached.map(post => (
+                    <article className="my-post" key={post._id}>
+                      <div className="my-post-meta">
+                        <span className={`status ${post.status === "published" ? "status-live" : "status-draft"}`}>
+                          {STATUS_LABEL[post.status]}
+                        </span>
+                        <small>
+                          {post.type} · updated{" "}
+                          {post.updatedAt
+                            ? formatIndiaDate(post.updatedAt, { day: "numeric", month: "short", year: "numeric" })
+                            : ""}
+                        </small>
+                      </div>
+                      <h3>{post.title}</h3>
+                      <p>{post.excerpt}</p>
+                      {post.reviewNote && post.status !== "published" ? (
+                        <p className="my-post-note">
+                          <b>Moderator note:</b> {post.reviewNote}
+                        </p>
+                      ) : null}
+                      <div className="my-post-actions">
+                        {post.status === "published" ? (
+                          <Link className="text-link" href={`/blog/${post.slug}`}>
+                            View <span>→</span>
+                          </Link>
+                        ) : null}
+                        {post.canEdit ? (
+                          <Link className="text-link" href={postEditHref(post)}>
+                            Edit <span>→</span>
+                          </Link>
+                        ) : null}
+                        {post.canDelete ? (
+                          <DeleteDraft
+                            id={post._id}
+                            onDeleted={() => {
+                              invalidateAccountSection("posts");
+                              void reloadPosts(true);
+                            }}
+                          />
+                        ) : null}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : null}
+
+          {headerUser && section === "offers" ? <MyOffers onAuthError={handleAuthError} /> : null}
+
+          {headerUser && section === "saved" ? (
+            savedError ? (
+              <p role="alert" className="admin-empty">
+                {savedError}{" "}
+                <button type="button" className="text-link" onClick={() => void reloadSaved(true)}>
+                  Retry
+                </button>
+              </p>
+            ) : !savedCached ? (
+              <p className="admin-empty" role="status">
+                <InlineLoader />
+                Loading saved posts…
+              </p>
+            ) : savedCached.length === 0 ? (
+              <div className="admin-empty">
+                <b>Nothing saved yet.</b>
+                <br />
+                Use the Save button on any article and it will wait for you here.{" "}
+                <Link className="text-link" href="/blog">
+                  Browse the blog <span>→</span>
+                </Link>
+              </div>
+            ) : (
+              <div className="post-grid">
+                {savedCached.map(post => (
+                  <Link className="post-card" href={`/blog/${post.slug}`} key={post._id}>
+                    <div className="post-copy">
+                      <span>{post.category ?? "Insights"}</span>
+                      <h3>{post.title}</h3>
+                      <p>{post.excerpt}</p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )
+          ) : null}
+
+          {headerUser && section === "notifications" ? (
+            notificationsError ? (
+              <p role="alert" className="admin-empty">
+                {notificationsError}{" "}
+                <button type="button" className="text-link" onClick={() => void reloadNotifications(true)}>
+                  Retry
+                </button>
+              </p>
+            ) : !notificationsCached ? (
+              <p className="admin-empty" role="status">
+                <InlineLoader />
+                Loading notification settings…
+              </p>
+            ) : notificationsCached.subscriber ? (
+              <PreferencesForm
+                key={`${notificationsCached.subscriber.emailStatus}:${notificationsCached.subscriber.categories.join(",")}:${notificationsCached.subscriber.offers}`}
+                topics={notificationsCached.topics}
+                email={notificationsCached.subscriber.email}
+                emailStatus={notificationsCached.subscriber.emailStatus}
+                categories={notificationsCached.subscriber.categories}
+                offers={notificationsCached.subscriber.offers}
+                pushKey={notificationsCached.pushKey}
+                onChanged={() => {
+                  invalidateAccountSection("notifications");
+                  void reloadNotifications(true);
+                }}
+              />
+            ) : notificationsCached.pushKey || notificationsCached.mailOn || notificationsCached.preview ? (
+              <section className="subscribe-box subscribe-compact" aria-labelledby="subscribe-title">
+                <div className="subscribe-head">
+                  <div>
+                    <h2 id="subscribe-title">You have no notifications yet</h2>
+                    <p className="subscribe-lead">
+                      {notificationsCached.pushKey || notificationsCached.preview
+                        ? "Pick the topics you like. We notify you only when a post on those goes live."
+                        : "Choose topics for your email request. Our team reviews requests before sending a confirmation link."}
+                    </p>
+                  </div>
+                </div>
+                <SubscribeForm
+                  topics={notificationsCached.topics}
+                  email={displayUser?.email || ""}
+                  pushKey={notificationsCached.pushKey}
+                  mailOn={notificationsCached.mailOn}
+                  preview={notificationsCached.preview}
+                  open
+                  onChanged={() => {
+                    invalidateAccountSection("notifications");
+                    void reloadNotifications(true);
+                  }}
+                />
+              </section>
+            ) : (
+              <div className="admin-empty">
+                <b>Notifications are not available yet.</b>
+              </div>
+            )
           ) : null}
         </div>
       </section>
