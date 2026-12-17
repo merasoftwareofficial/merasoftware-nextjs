@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BuyerBlockReason } from "@/lib/auth";
+import { useHeaderSession } from "@/lib/header-session";
 import { PhoneField, type PhoneCountry, type PhoneValue } from "@/components/phone-field";
 import { InlineLoader, onLeaveClick } from "@/components/loading/navigation";
 import {
@@ -19,7 +20,7 @@ import {
 } from "@/components/packages/package-payment";
 import { projectHref, PurchasedDialog } from "@/components/packages/package-purchase-dialogs";
 import {
-  BUY_WORDS, canChooseRelease, choiceQuery, choiceSummary, CYCLE_MONTHS, fileChoices, filePresets, formatMoney, lengthChoices,
+  BUY_WORDS, canChooseRelease, choiceQuery, choiceSummary, CYCLE_MONTHS, fileChoices, filePresets, formatMoney, initialChoice, lengthChoices,
   PERIOD_WORDS, planPagePath, purchaseChoices, PURCHASE_LABELS, quoteRequest, slabRows, tenureLabel, updateChoices,
   type BillingCycle, type PlanChoice, type PlanQuote, type PublicPlan,
 } from "@/lib/public-plans";
@@ -102,30 +103,61 @@ function QuoteBill({ plan, quote, loading, error }: { plan: PublicPlan; quote: P
   );
 }
 
-export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = null, countries }: {
-  plan: PublicPlan; initial: PlanChoice; viewer: PlanViewer; portalUrl: string; buyerBlocked?: BuyerBlockReason | null; countries: PhoneCountry[];
+export function PlanBuilder({ plan, initial, initialQuote = null, viewer, portalUrl, buyerBlocked = null, countries }: {
+  plan: PublicPlan; initial: PlanChoice; initialQuote?: { quote: PlanQuote; quoteKey: string } | null; viewer: PlanViewer; portalUrl: string; buyerBlocked?: BuyerBlockReason | null; countries: PhoneCountry[];
 }) {
   const flexible = plan.pricingMode === "flexible";
-  const signedIn = viewer !== "visitor";
-  const blocked = Boolean(buyerBlocked);
+  const { session } = useHeaderSession(viewer !== "visitor" ? { displayName: "", username: "", role: "member", badge: "" } : null);
+  const [resolvedViewer, setResolvedViewer] = useState<PlanViewer>(viewer);
+  const [resolvedBlocked, setResolvedBlocked] = useState<BuyerBlockReason | null>(buyerBlocked);
+  const signedIn = resolvedViewer !== "visitor";
+  const blocked = Boolean(resolvedBlocked);
   const purchases = useMemo(() => purchaseChoices(plan), [plan]);
   const files = useMemo(() => fileChoices(plan), [plan]);
   const updates = useMemo(() => updateChoices(plan), [plan]);
   const presets = useMemo(() => filePresets(plan), [plan]);
   const slabs = useMemo(() => slabRows(plan), [plan]);
   const [choice, setChoice] = useState<PlanChoice>(initial);
+  useEffect(() => {
+    if (!window.location.search) return;
+    const search = Object.fromEntries(new URLSearchParams(window.location.search).entries());
+    const fromUrl = initialChoice(plan, search);
+    if (fromUrl) setChoice(fromUrl);
+  }, [plan]);
+  useEffect(() => {
+    if (viewer !== "visitor") return;
+    if (!session.user) {
+      setResolvedViewer("visitor");
+      setResolvedBlocked(null);
+      return;
+    }
+    let active = true;
+    fetch("/api/plans/viewer", { cache: "no-store" })
+      .then(res => (res.ok ? res.json() : null))
+      .then((data: { viewer?: PlanViewer; buyerBlocked?: BuyerBlockReason | null } | null) => {
+        if (!active || !data) return;
+        setResolvedViewer(data.viewer ?? "member");
+        setResolvedBlocked(data.buyerBlocked ?? null);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [viewer, session.user]);
   const oneTime = choice.purchase === "one_time";
   const cycleMonths = oneTime ? null : CYCLE_MONTHS[choice.purchase as BillingCycle];
   const lengths = useMemo(() => lengthChoices(plan, cycleMonths), [plan, cycleMonths]);
   const releaseChoice = canChooseRelease(plan, cycleMonths);
   const set = (part: Partial<PlanChoice>) => setChoice(current => ({ ...current, ...part }));
 
+  const initialRequest = useMemo(() => JSON.stringify(quoteRequest(plan, initial)), [plan, initial]);
   const request = useMemo(() => JSON.stringify(quoteRequest(plan, choice)), [plan, choice]);
-  const [answer, setAnswer] = useState<{ request: string; error: string; quote: PlanQuote | null; quoteKey: string }>({
-    request: "", error: "", quote: null, quoteKey: "",
-  });
+  const [answer, setAnswer] = useState<{ request: string; error: string; quote: PlanQuote | null; quoteKey: string }>(() =>
+    initialQuote
+      ? { request: initialRequest, error: "", quote: initialQuote.quote, quoteKey: initialQuote.quoteKey }
+      : { request: "", error: "", quote: null, quoteKey: "" },
+  );
   const ticket = useRef(0);
   useEffect(() => {
+    if (request === initialRequest && initialQuote) return;
     const mine = ++ticket.current;
     const timer = setTimeout(async () => {
       try {
@@ -140,7 +172,7 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = n
       }
     }, 250);
     return () => clearTimeout(timer);
-  }, [request]);
+  }, [request, initialRequest, initialQuote]);
   const loading = answer.request !== request;
   const error = loading ? "" : answer.error;
   const quote = answer.quote;
@@ -156,6 +188,7 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = n
 
   // On-site SSOT payment state (same Wallet + UPI split pattern as PackageBuilder).
   const [info, setInfo] = useState<PayInfo | null>(null);
+  const [infoReady, setInfoReady] = useState(false);
   const [step, setStep] = useState<"review" | "upi">("review");
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
@@ -173,9 +206,13 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = n
   }, [signature]);
 
   useEffect(() => {
-    if (!signedIn || blocked) return;
+    if (!signedIn || blocked) { setInfoReady(true); return; }
     let active = true;
-    readPayInfo("/api/plan-purchase").then(value => { if (active) setInfo(value); }).catch(() => {});
+    setInfoReady(false);
+    readPayInfo("/api/plan-purchase")
+      .then(value => { if (active) setInfo(value); })
+      .catch(() => {})
+      .finally(() => { if (active) setInfoReady(true); });
     return () => { active = false; };
   }, [signedIn, blocked]);
 
@@ -232,7 +269,7 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = n
     if (!quote) return;
     if (blocked) {
       setPayError(
-        buyerBlocked === "admin_or_staff"
+        resolvedBlocked === "admin_or_staff"
           ? "You are signed in as Admin/Staff. Please sign in or sign up with a normal customer or member account to buy this plan."
           : "You are signed in under a staff role. Switch to your customer role in the portal to buy this plan."
       );
@@ -262,7 +299,7 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = n
     }
     setBusy(false);
     await buy("");
-  }, [quote, blocked, buyerBlocked, buy]);
+  }, [quote, blocked, resolvedBlocked, buy]);
 
   const payView = {
     info,
@@ -276,14 +313,15 @@ export function PlanBuilder({ plan, initial, viewer, portalUrl, buyerBlocked = n
     back: () => { setStep("review"); setPayError(""); },
   };
 
+  const checkingWallet = signedIn && !blocked && !infoReady;
   const mainButton = (short = false) => signedIn ? (
     <button
       type="button"
       className={s.button}
       onClick={() => void begin()}
-      disabled={!ready || busy || !!purchased || (needsPhone && !phone.phone.trim())}
+      disabled={!ready || checkingWallet || busy || !!purchased || (needsPhone && !phone.phone.trim())}
     >
-      {busy ? <><InlineLoader />Processing…</> : short ? "Proceed to buy →" : ready && split ? (split.upi === 0 ? `Pay ${formatMoney(split.wallet)} from wallet` : "Continue to UPI") : "Proceed to buy →"}
+      {busy ? <><InlineLoader />Processing…</> : checkingWallet ? <><InlineLoader />Checking wallet…</> : short ? "Proceed to buy →" : ready && split ? (split.upi === 0 ? `Pay ${formatMoney(split.wallet)} from wallet` : "Continue to UPI") : "Proceed to buy →"}
     </button>
   ) : (
     <a className={s.button} href={loginHref} onClick={onLeaveClick}>{short ? "Sign in →" : "Sign in to proceed →"}</a>

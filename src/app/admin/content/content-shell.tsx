@@ -57,18 +57,16 @@ export function ContentShell({
   const [mediaItems, setMediaItems] = useState<MediaUsageItem[] | null>(
     () => getAdminCache<MediaUsageItem[]>(MEDIA_ITEMS_CACHE_KEY)?.data ?? initialMediaItems,
   );
-  const [mediaLoading, setMediaLoading] = useState(false);
   const [mediaError, setMediaError] = useState("");
 
   const activeMediaItems = (isAdminCacheValid(MEDIA_ITEMS_CACHE_KEY)
     ? getAdminCache<MediaUsageItem[]>(MEDIA_ITEMS_CACHE_KEY)?.data
     : null) ?? mediaItems;
+  const mediaLoading = tab === "media" && !activeMediaItems && !mediaError;
 
   useEffect(() => {
     if (tab !== "media" || isAdminCacheValid(MEDIA_ITEMS_CACHE_KEY)) return;
     let cancelled = false;
-    setMediaLoading(true);
-    setMediaError("");
     fetch("/api/media?usage=1", { cache: "no-store" })
       .then(async response => {
         if (!response.ok) {
@@ -81,13 +79,11 @@ export function ContentShell({
         if (cancelled) return;
         setAdminCache(MEDIA_ITEMS_CACHE_KEY, items, { domain: "content" });
         setMediaItems(items);
+        setMediaError("");
       })
       .catch(error => {
         if (cancelled) return;
         setMediaError(error instanceof Error ? error.message : "Could not load media library.");
-      })
-      .finally(() => {
-        if (!cancelled) setMediaLoading(false);
       });
     return () => { cancelled = true; };
   }, [tab]);

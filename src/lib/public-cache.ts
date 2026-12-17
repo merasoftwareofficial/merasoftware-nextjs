@@ -28,6 +28,9 @@ export function invalidatePublicPages(...extraPaths: string[]) {
     revalidatePath("/services/[slug]", "page");
     revalidatePath("/offers/[slug]", "page");
     revalidatePath("/packages/[slug]", "page");
+    revalidatePath("/package/[id]", "page");
+    revalidatePath("/package/[id]/customize", "page");
+    revalidatePath("/plans/[plan]", "page");
     revalidatePath("/work/[slug]", "page");
     revalidatePath("/blog/[slug]", "page");
     revalidatePath("/topics/[slug]", "page");

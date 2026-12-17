@@ -1,5 +1,6 @@
 "use client";
 import { useConfirmDialog } from "@/components/admin-confirm-dialog";
+import { setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 import { useCallback, useEffect, useState } from "react";
 import { formatIndiaDateTime } from "@/lib/date-time";
@@ -32,11 +33,14 @@ export function timeLeft(ms: number) {
   return `${seconds} s`;
 }
 
-/** `active` = the Queue tab is on screen; while hidden it stops refreshing (Communication keeps it ready). */
+const WHATSAPP_QUEUE_CACHE_KEY = "comm:whatsapp-queue";
+
+/** `active` = the Queue tab is on screen; uses SSOT cache + manual Refresh queue (0 background calls). */
 export function WhatsappQueueView({ active = true }: { active?: boolean }) {
   const [data, setData] = useState<{ reply: WhatsappUpcoming; offset: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(() => Date.now());
+  const [retry, setRetry] = useState(0);
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
@@ -44,9 +48,22 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
 
   // offset = the backend clock minus this computer's clock, so a wrong local clock never shifts the countdown.
   const load = useCallback((signal?: AbortSignal) => whatsappApi<WhatsappUpcoming>("queue/upcoming", "GET", signal)
-    .then(reply => { if (!signal?.aborted) { setData({ reply, offset: new Date(reply.now).getTime() - Date.now() }); setError(null); } })
+    .then(reply => {
+      if (signal?.aborted) return;
+      const payload = { reply, offset: new Date(reply.now).getTime() - Date.now() };
+      setAdminCache(WHATSAPP_QUEUE_CACHE_KEY, payload, { domain: "whatsapp-queue" });
+      setData(payload);
+      setError(null);
+    })
     .catch(failure => { if (!signal?.aborted) setError(message(failure, "Could not load the message queue.")); }), []);
-  useCommunicationRefresh(signal => load(signal), active);
+  useCommunicationRefresh<{ reply: WhatsappUpcoming; offset: number }>(signal => load(signal), active, 0, String(retry), "", {
+    cacheKey: WHATSAPP_QUEUE_CACHE_KEY,
+    domain: "whatsapp-queue",
+    listenDomains: [],
+    onCached: cached => { setData(cached); setError(null); },
+    onInvalidate: () => setData(null),
+    forceSeq: retry,
+  });
   useEffect(() => {
     if (!active) return;
     const clock = setInterval(() => setTick(Date.now()), 1000);
@@ -101,6 +118,14 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
       <div className={styles.toolbar} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <h2 id="queue-title">Waiting messages</h2>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <button
+            type="button"
+            className="admin-action"
+            disabled={busy}
+            onClick={() => setRetry(current => current + 1)}
+          >
+            Refresh queue
+          </button>
           <button
             type="button"
             className="admin-action"

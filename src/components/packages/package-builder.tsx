@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BuyerBlockReason } from "@/lib/auth";
+import { useHeaderSession } from "@/lib/header-session";
 import { PhoneField, type PhoneCountry } from "@/components/phone-field";
 import { NumberInput } from "@/components/number-input";
 import { usePackageStart } from "@/components/offer-reservations";
@@ -22,7 +23,7 @@ import type { ActivePackageProject } from "@/lib/offer-reservations";
 import { Row, Step } from "@/components/plans/plan-builder";
 import { CYCLE_MONTHS, PERIOD_WORDS, PURCHASE_LABELS, tenureLabel } from "@/lib/public-plans";
 import {
-  cleanPackageChoice, cycleChoices, lengthChoicesFor, packageChoiceQuery, PAYMENT_OPTION_WORDS,
+  cleanPackageChoice, cycleChoices, initialPackageChoice, lengthChoicesFor, packageChoiceQuery, PAYMENT_OPTION_WORDS,
 } from "@/lib/package-choice";
 import { monthlyGets, type PackageChoice, type PackageChoiceQuote, type PackageCycle, type SalesPackage } from "@/lib/sales-packages";
 import s from "@/components/plans/plans.module.css";
@@ -74,26 +75,57 @@ function QuoteBill({ item, quote, loading, error }: { item: BuilderPackage; quot
   );
 }
 
-export function PackageBuilder({ item, terms, initial, signedIn, buyerBlocked = null, countries, path, portalUrl }: {
-  item: BuilderPackage; terms: string[]; initial: PackageChoice; signedIn: boolean; buyerBlocked?: BuyerBlockReason | null; countries: PhoneCountry[]; path: string; portalUrl: string;
+export function PackageBuilder({ item, terms, initial, initialQuote = null, signedIn, buyerBlocked = null, countries, path, portalUrl }: {
+  item: BuilderPackage; terms: string[]; initial: PackageChoice; initialQuote?: PackageChoiceQuote | null; signedIn: boolean; buyerBlocked?: BuyerBlockReason | null; countries: PhoneCountry[]; path: string; portalUrl: string;
 }) {
-  const blocked = Boolean(buyerBlocked);
-  const canBuy = signedIn && !blocked;
+  const { session } = useHeaderSession(signedIn ? { displayName: "", username: "", role: "member", badge: "" } : null);
+  const [resolvedSignedIn, setResolvedSignedIn] = useState(signedIn);
+  const [resolvedBlocked, setResolvedBlocked] = useState<BuyerBlockReason | null>(buyerBlocked);
+  const blocked = Boolean(resolvedBlocked);
+  const canBuy = resolvedSignedIn && !blocked;
   const monthly = item.billing === "monthly";
   const [choice, setChoice] = useState<PackageChoice>(initial);
   const [fullSelected, setFullSelected] = useState(false);
+  useEffect(() => {
+    if (!window.location.search) return;
+    const search = Object.fromEntries(new URLSearchParams(window.location.search).entries());
+    const fromUrl = initialPackageChoice(item, search);
+    if (fromUrl) setChoice(fromUrl);
+  }, [item]);
+  useEffect(() => {
+    if (signedIn) return;
+    if (!session.user) {
+      setResolvedSignedIn(false);
+      setResolvedBlocked(null);
+      return;
+    }
+    let active = true;
+    fetch("/api/plans/viewer", { cache: "no-store" })
+      .then(res => (res.ok ? res.json() : null))
+      .then((data: { viewer?: string; buyerBlocked?: BuyerBlockReason | null } | null) => {
+        if (!active || !data) return;
+        setResolvedSignedIn(data.viewer !== "visitor");
+        setResolvedBlocked(data.buyerBlocked ?? null);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [signedIn, session.user]);
   const set = (part: Partial<PackageChoice>) => setChoice(current => ({ ...current, ...part }));
   const cycles = useMemo(() => cycleChoices(item), [item]);
   const lengths = useMemo(() => lengthChoicesFor(item, choice.billingCycle), [item, choice.billingCycle]);
   const clean = useMemo(() => cleanPackageChoice(item, choice), [item, choice]);
 
   // The quote; its JSON is also the key of the answer, so "loading" is "the last answer was for a different choice".
+  const initialRequest = useMemo(() => JSON.stringify({ packageId: item.id, choice: cleanPackageChoice(item, initial) }), [item, initial]);
   const request = useMemo(() => JSON.stringify({ packageId: item.id, choice: clean }), [item.id, clean]);
-  const [answer, setAnswer] = useState<{ request: string; error: string; quote: PackageChoiceQuote | null; lastAdvance: { minimum: number; finalPrice: number } | null }>({
-    request: "", error: "", quote: null, lastAdvance: null,
-  });
+  const [answer, setAnswer] = useState<{ request: string; error: string; quote: PackageChoiceQuote | null; lastAdvance: { minimum: number; finalPrice: number } | null }>(() =>
+    initialQuote
+      ? { request: initialRequest, error: "", quote: initialQuote, lastAdvance: initialQuote.advance ? { minimum: initialQuote.advance.minimum, finalPrice: initialQuote.finalPrice } : null }
+      : { request: "", error: "", quote: null, lastAdvance: null },
+  );
   const ticket = useRef(0);
   useEffect(() => {
+    if (request === initialRequest && initialQuote) return;
     const mine = ++ticket.current;
     const timer = setTimeout(async () => {
       try {
@@ -110,7 +142,7 @@ export function PackageBuilder({ item, terms, initial, signedIn, buyerBlocked = 
       }
     }, 250);
     return () => clearTimeout(timer);
-  }, [request]);
+  }, [request, initialRequest, initialQuote]);
   const loading = answer.request !== request;
   const error = loading ? "" : answer.error;
   const quote = answer.quote;
@@ -147,7 +179,7 @@ export function PackageBuilder({ item, terms, initial, signedIn, buyerBlocked = 
   // On a phone the card is below the steps: bring the UPI step into view when it opens.
   useEffect(() => { if (upiStep && window.matchMedia("(max-width: 900px)").matches) sideRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [upiStep]);
   function proceed(repeat: boolean) {
-    if (signedIn && start.request) { void pay.begin(); return; }
+    if (resolvedSignedIn && start.request) { void pay.begin(); return; }
     wantsToPay.current = true;
     start.confirm("buy", repeat);
     if (start.needsPhone && window.matchMedia("(max-width: 900px)").matches) sideRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -162,9 +194,10 @@ export function PackageBuilder({ item, terms, initial, signedIn, buyerBlocked = 
   function buyAnother() { setAsking(null); repeatPending.current = true; setConfirmRepeat(true); }
   useEffect(() => { if (confirmRepeat && repeatPending.current) { repeatPending.current = false; proceed(true); } });
   // The phone bar has room for a short label only.
+  const checkingWallet = canBuy && !pay.infoReady;
   const mainButton = (short = false) => (
-    <button type="button" className={s.button} onClick={get} disabled={!ready || start.busy || pay.busy || !!purchased || (canBuy && !start.loaded) || (start.needsPhone && !start.phone.phone.trim())}>
-      {start.busyKind === "buy" || pay.busy ? <><InlineLoader />Processing…</> : signedIn ? (short ? "Pay now →" : ready && pay.split ? (pay.split.upi === 0 ? `Pay ${money(pay.split.wallet)} from wallet` : "Continue to UPI") : "Proceed to buy →") : short ? "Sign in →" : "Sign in to proceed →"}
+    <button type="button" className={s.button} onClick={get} disabled={!ready || checkingWallet || start.busy || pay.busy || !!purchased || (canBuy && !start.loaded) || (start.needsPhone && !start.phone.phone.trim())}>
+      {start.busyKind === "buy" || pay.busy ? <><InlineLoader />Processing…</> : checkingWallet ? <><InlineLoader />Checking wallet…</> : resolvedSignedIn ? (short ? "Pay now →" : ready && pay.split ? (pay.split.upi === 0 ? `Pay ${money(pay.split.wallet)} from wallet` : "Continue to UPI") : "Proceed to buy →") : short ? "Sign in →" : "Sign in to proceed →"}
     </button>
   );
   const price = quote && !loading ? (quote.monthly ? `${money(quote.monthly.cyclePrice)} / ${PERIOD_WORDS[quote.monthly.billingCycle]}` : money(quote.dueNow)) : "…";
@@ -247,10 +280,10 @@ export function PackageBuilder({ item, terms, initial, signedIn, buyerBlocked = 
           )}
           <QuoteBill item={item} quote={quote} loading={loading} error={error} />
           {!purchased && canBuy && ready && <WalletSplit pay={pay} />}
-          {blockedNotice && buyerBlocked === "admin_or_staff" && (
+          {blockedNotice && resolvedBlocked === "admin_or_staff" && (
             <p className={s.error} role="alert">You are signed in as Admin/Staff. Please sign in or sign up with a normal customer or member account to buy this package.</p>
           )}
-          {blockedNotice && buyerBlocked === "switch_role" && (
+          {blockedNotice && resolvedBlocked === "switch_role" && (
             <p className={s.error} role="alert">You are signed in under a staff role. Switch to your customer role in the portal to buy this package.</p>
           )}
           {purchased ? (

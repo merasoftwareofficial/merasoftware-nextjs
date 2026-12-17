@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { useServerTime } from "@/components/use-server-time";
+import { useHeaderSession } from "@/lib/header-session";
 import Link from "@/components/link";
 import { offerDiscountPercent } from "@/lib/offers";
 import type { OfferView } from "@/lib/package-design";
@@ -46,8 +47,15 @@ export function PublicInteraction({ offer, terms, preview = false, reservation, 
   const dialog = useRef<HTMLDialogElement>(null);
   const reserveDialog = useRef<HTMLDialogElement>(null);
   const startDialog = useRef<HTMLDialogElement>(null);
-  const control = useOfferReservation(preview ? undefined : reservation, offer);
-  const packageStart = usePackageStart(preview || !pkg?.start ? undefined : { packageId: pkg.id, ...pkg.start });
+  const serverSignedIn = Boolean(reservation?.signedIn || pkg?.start?.signedIn);
+  const { session } = useHeaderSession(
+    preview || !pkg || serverSignedIn ? { displayName: "", username: "", role: "member", badge: "" } : null,
+  );
+  const clientSignedIn = serverSignedIn || (!preview && !!pkg && Boolean(session.user));
+  const effectiveReservation = reservation ? { ...reservation, signedIn: clientSignedIn } : undefined;
+  const effectiveStart = pkg?.start ? { packageId: pkg.id, ...pkg.start, signedIn: clientSignedIn } : undefined;
+  const control = useOfferReservation(preview ? undefined : effectiveReservation, offer);
+  const packageStart = usePackageStart(preview || !effectiveStart ? undefined : effectiveStart);
   const holdHours = reservationHoldHours(offer);
   const shown = preview ? previewState(previewReservation ?? "normal", now ?? Date.parse(offer.endsAt), holdHours) : control;
   const end = Date.parse(offer.endsAt);

@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { getAdminCache, isAdminCacheValid, setAdminCache } from "@/lib/admin-cache";
 import type { WhatsappStatus } from "@/lib/whatsapp-types";
 
 export async function whatsappApi<T>(path: string, method = "GET", signal?: AbortSignal, body?: unknown): Promise<T> {
@@ -15,12 +16,13 @@ export async function whatsappApi<T>(path: string, method = "GET", signal?: Abor
 export const message = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
 const TRANSITIONAL_POLL_MS = 5_000;
+const WHATSAPP_STATUS_CACHE_KEY = "whatsapp:status";
 
 /**
  * Shared WhatsApp status loader and transitional poller for admin panels.
+ * Uses SSOT admin-cache (`whatsapp:status`) so switching tabs does not re-fetch.
  * Polls every 5s only while an active handshake/transition is in progress
- * (`qr`, `connecting`, `reconnectRequested`, `unlinkRequested`); otherwise 0 background polling
- * (refreshes on mount, tab visibility change, and manual refresh()).
+ * (`qr`, `connecting`, `reconnectRequested`, `unlinkRequested`); otherwise manual refresh().
  */
 export function useWhatsappStatus({
   active,
@@ -31,34 +33,43 @@ export function useWhatsappStatus({
   allowQrFastPoll?: boolean;
   errorFallback?: string;
 }) {
-  const [status, setStatus] = useState<WhatsappStatus | null>(null);
+  const [status, setStatus] = useState<WhatsappStatus | null>(
+    () => getAdminCache<WhatsappStatus>(WHATSAPP_STATUS_CACHE_KEY)?.data ?? null,
+  );
   const [statusError, setStatusError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  const activeStatus = (isAdminCacheValid(WHATSAPP_STATUS_CACHE_KEY)
+    ? getAdminCache<WhatsappStatus>(WHATSAPP_STATUS_CACHE_KEY)?.data
+    : null) ?? status;
 
   const loadStatus = useCallback((signal?: AbortSignal) => {
     setRefreshing(true);
     return whatsappApi<WhatsappStatus>("status", "GET", signal)
-      .then((data) => { if (!signal?.aborted) { setStatus(data); setStatusError(null); } })
+      .then((data) => {
+        if (signal?.aborted) return;
+        setAdminCache(WHATSAPP_STATUS_CACHE_KEY, data, { domain: "whatsapp" });
+        setStatus(data);
+        setStatusError(null);
+      })
       .catch((error) => { if (!signal?.aborted) setStatusError(message(error, errorFallback)); })
       .finally(() => { if (!signal?.aborted) setRefreshing(false); });
   }, [errorFallback]);
 
   const transitional = Boolean(
-    allowQrFastPoll && status && (
-      status.connection === "qr" ||
-      status.connection === "connecting" ||
-      status.reconnectRequested ||
-      status.unlinkRequested
+    allowQrFastPoll && activeStatus && (
+      activeStatus.connection === "qr" ||
+      activeStatus.connection === "connecting" ||
+      activeStatus.reconnectRequested ||
+      activeStatus.unlinkRequested
     ),
   );
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || isAdminCacheValid(WHATSAPP_STATUS_CACHE_KEY)) return;
     const controller = new AbortController();
-    const refreshVisible = () => { if (document.visibilityState === "visible") void loadStatus(controller.signal); };
-    const first = setTimeout(refreshVisible, 0);
-    document.addEventListener("visibilitychange", refreshVisible);
-    return () => { controller.abort(); clearTimeout(first); document.removeEventListener("visibilitychange", refreshVisible); };
+    const first = setTimeout(() => { void loadStatus(controller.signal); }, 0);
+    return () => { controller.abort(); clearTimeout(first); };
   }, [active, loadStatus]);
 
   useEffect(() => {
@@ -70,5 +81,5 @@ export function useWhatsappStatus({
 
   const refresh = useCallback(() => { void loadStatus(); }, [loadStatus]);
 
-  return { status, statusError, refreshing, refresh, loadStatus };
+  return { status: activeStatus, statusError, refreshing, refresh, loadStatus };
 }

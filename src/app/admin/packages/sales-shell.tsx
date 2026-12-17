@@ -57,9 +57,7 @@ export function SalesShell({
   const [planCatalogue, setPlanCatalogue] = useState<PlanCatalogue | null>(
     () => getAdminCache<PlanCatalogue>(SALES_PLANS_CACHE_KEY)?.data ?? initialPlanCatalogue,
   );
-  const [plansLoading, setPlansLoading] = useState(false);
   const [plansError, setPlansError] = useState("");
-  const [catalogueLoading, setCatalogueLoading] = useState(false);
   const [catalogueError, setCatalogueError] = useState("");
 
   const activeCatalogue = (isAdminCacheValid(SALES_CATALOGUE_CACHE_KEY)
@@ -68,12 +66,12 @@ export function SalesShell({
   const activePlanCatalogue = (isAdminCacheValid(SALES_PLANS_CACHE_KEY)
     ? getAdminCache<PlanCatalogue>(SALES_PLANS_CACHE_KEY)?.data
     : null) ?? planCatalogue;
+  const plansLoading = section === "plans" && !activePlanCatalogue && !plansError;
+  const catalogueLoading = false;
 
   useEffect(() => {
     if (section !== "plans" || isAdminCacheValid(SALES_PLANS_CACHE_KEY)) return;
     let cancelled = false;
-    setPlansLoading(true);
-    setPlansError("");
     fetch("/api/plans", { cache: "no-store" })
       .then(async response => {
         if (!response.ok) {
@@ -86,13 +84,11 @@ export function SalesShell({
         if (cancelled) return;
         setAdminCache(SALES_PLANS_CACHE_KEY, data, { domain: "sales" });
         setPlanCatalogue(data);
+        setPlansError("");
       })
       .catch(error => {
         if (cancelled) return;
         setPlansError(error instanceof Error ? error.message : "Could not load plans.");
-      })
-      .finally(() => {
-        if (!cancelled) setPlansLoading(false);
       });
     return () => { cancelled = true; };
   }, [section]);
@@ -100,8 +96,6 @@ export function SalesShell({
   useEffect(() => {
     if (section === "plans" || isAdminCacheValid(SALES_CATALOGUE_CACHE_KEY)) return;
     let cancelled = false;
-    setCatalogueLoading(true);
-    setCatalogueError("");
     fetch("/api/packages", { cache: "no-store" })
       .then(async response => {
         if (!response.ok) {
@@ -114,13 +108,11 @@ export function SalesShell({
         if (cancelled) return;
         setAdminCache(SALES_CATALOGUE_CACHE_KEY, data, { domain: "sales" });
         setCatalogue(data);
+        setCatalogueError("");
       })
       .catch(error => {
         if (cancelled) return;
         setCatalogueError(error instanceof Error ? error.message : "Could not refresh packages.");
-      })
-      .finally(() => {
-        if (!cancelled) setCatalogueLoading(false);
       });
     return () => { cancelled = true; };
   }, [section]);

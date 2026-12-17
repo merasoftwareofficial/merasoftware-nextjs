@@ -9,11 +9,11 @@ import { offerView, packageView } from "@/lib/package-design";
 import { packagesHref, readPackagePages, readPublicPackagesOrNone } from "@/lib/package-pages-server";
 import { packagePagePath } from "@/lib/package-pages";
 import { pageMetadata } from "@/lib/page-seo";
-import { getSessionUser } from "@/lib/auth";
 import { offerWithQuote } from "@/lib/offer-quote";
 import { phoneCountries } from "@/lib/phone-countries";
 import { customizable, packageCustomizePath } from "@/lib/sales-packages";
-export const dynamic = "force-dynamic";
+export const revalidate = false;
+export function generateStaticParams() { return []; }
 type Props = { params: Promise<{ id: string }> };
 
 // A package's own page (src/docs/package-offers.md, owner decisions 7 Nov 2026). One template, two modes:
@@ -32,11 +32,10 @@ function packageOffers(offers: Offer[], id: string, now = Date.now()) {
   return { running, last };
 }
 export default async function Page({ params }: Props) {
-  const [{ id }, publicPackages, settings, user, pages] = await Promise.all([
+  const [{ id }, publicPackages, settings, pages] = await Promise.all([
     params,
     readPublicPackagesOrNone(),
     getCachedSettings(),
-    getSessionUser(),
     readPackagePages(),
   ]);
   const item = publicPackages.find(row => row.id === id);
@@ -49,14 +48,13 @@ export default async function Page({ params }: Props) {
   const terms = running ? resolvedTerms(running, universal) : packageTerms;
   const reservations = process.env.OFFER_RESERVATIONS_ENABLED === "true";
   const starts = process.env.PACKAGE_START_REQUESTS_ENABLED === "true";
-  // Only a signed-in owner can be asked for a missing phone, so only then load the country list.
-  const countries = (reservations || starts) && user ? await phoneCountries() : undefined;
-  const reservation = reservations && last ? { slug: last.slug, quoteKey: offerWithQuote(last, universal).quoteKey, signedIn: !!user, serverNow: new Date().toISOString(), countries } : undefined;
+  const countries = (reservations || starts) ? await phoneCountries() : undefined;
+  const reservation = reservations && last ? { slug: last.slug, quoteKey: offerWithQuote(last, universal).quoteKey, signedIn: false, serverNow: new Date().toISOString(), countries } : undefined;
   // Back to the first menu page this package is shown on, else the first menu page.
   const home = pages.find(page => item.pages?.includes(page.slug));
   const back = home ? { href: packagePagePath(home.slug), label: home.title } : { href: await packagesHref(), label: "Packages" };
-  return <><SiteHeader /><PublicInteraction key={user?._id || "anonymous"} offer={view} terms={terms} reservation={reservation}
-    pkg={{ id: item.id, name: item.name, live: !!running, back, start: starts ? { signedIn: !!user, countries } : undefined, packageTerms,
+  return <><SiteHeader /><PublicInteraction offer={view} terms={terms} reservation={reservation}
+    pkg={{ id: item.id, name: item.name, live: !!running, back, start: starts ? { signedIn: false, countries } : undefined, packageTerms,
       // A package with its purchase settings is bought on its customize page (src/docs/package.md §3).
       customize: starts && customizable(item) ? packageCustomizePath(item.id) : undefined }} /></>;
 }

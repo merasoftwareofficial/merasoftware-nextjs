@@ -10,6 +10,12 @@ export type SessionState = { user: SessionUser | null; portal: PortalEntry | nul
 const SESSION_CACHE_KEY = "ms_header_session_v1";
 const SESSION_CHANGED_EVENT = "ms:session-changed";
 const SESSION_CACHE_TTL_MS = 5 * 60_000;
+const SESSION_HINT_COOKIE = "ms_logged_in";
+
+function hasSessionHintCookie(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.cookie.split(";").some(part => part.trim().startsWith(`${SESSION_HINT_COOKIE}=1`));
+}
 
 type CachedSession = SessionState & { expiresAt?: number };
 
@@ -109,6 +115,12 @@ export function useHeaderSession(
           const staleGuestFromExternal = !cached.user && cameFromExternalOrigin();
           const fresh = Boolean(cached.expiresAt && cached.expiresAt > Date.now());
           if (!staleGuestFromExternal && fresh) return;
+        } else if (!hasSessionHintCookie() && !cameFromExternalOrigin()) {
+          const guest: SessionState = { user: null, portal: null };
+          writeCachedSession(guest);
+          setSession(guest);
+          setMounted(true);
+          return;
         }
       }
       void fetchSharedSession().then(next => {
@@ -155,6 +167,7 @@ export function useHeaderSession(
 /** Signs out of both the shared portal cookie and the website header cache. */
 export async function signOutHeaderSession(portalApiUrl: string): Promise<SessionState> {
   await fetch(`${portalApiUrl}/api/userLogout`, { credentials: "include" });
+  if (typeof document !== "undefined") document.cookie = `${SESSION_HINT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
   notifySessionChanged();
   const signedOut: SessionState = { user: null, portal: null };
   writeCachedSession(signedOut);

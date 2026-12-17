@@ -59,6 +59,7 @@ export function usePackagePayment({ packageId, packageName, choice, quote, signe
   onAlreadyBought: (project: ActivePackageProject) => void;
 }) {
   const [info, setInfo] = useState<PayInfo | null>(null);
+  const [infoReady, setInfoReady] = useState(!signedIn);
   const [step, setStep] = useState<"review" | "upi">("review");
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,9 +72,13 @@ export function usePackagePayment({ packageId, packageName, choice, quote, signe
 
   // The wallet balance and the UPI payee, shown before the customer pays.
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn) { setInfoReady(true); return; }
     let active = true;
-    readPayInfo().then(value => { if (active) setInfo(value); }).catch(() => {});
+    setInfoReady(false);
+    readPayInfo()
+      .then(value => { if (active) setInfo(value); })
+      .catch(() => {})
+      .finally(() => { if (active) setInfoReady(true); });
     return () => { active = false; };
   }, [signedIn]);
 
@@ -118,7 +123,7 @@ export function usePackagePayment({ packageId, packageName, choice, quote, signe
 
   const upiOpen = step === "upi" && Boolean(upiLink);
   return {
-    info, split, upiLink, step: upiOpen ? "upi" as const : "review" as const, busy, error, reference, referenceOk,
+    info, infoReady, split, upiLink, step: upiOpen ? "upi" as const : "review" as const, busy, error, reference, referenceOk,
     setReference: (value: string) => setReference(value.replace(/\D/g, "")),
     begin, sendUpi: () => buy(reference.trim()), back: () => { setStep("review"); setError(""); },
   };
