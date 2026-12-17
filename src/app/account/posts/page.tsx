@@ -46,7 +46,7 @@ export default async function MyPosts() {
   return (
     <>
       <SiteHeader />
-      <main>
+      <main className={accountStyles.page}>
         <PageHero
           eyebrow="YOUR ACCOUNT"
           title="My posts."

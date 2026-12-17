@@ -7,6 +7,7 @@ import { getSessionUser } from "@/lib/auth";
 import { isReadable } from "@/lib/blog-rules";
 import { blogRepo, savedRepo, type Blog } from "@/lib/repo";
 import { AccountNavigation } from "@/components/account-navigation";
+import accountStyles from "@/components/account-navigation.module.css";
 
 export const metadata = { title: "Saved Posts", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -29,7 +30,7 @@ export default async function Saved() {
   return (
     <>
       <SiteHeader />
-      <main>
+      <main className={accountStyles.page}>
         <PageHero
           eyebrow="YOUR ACCOUNT"
           title="Saved posts."

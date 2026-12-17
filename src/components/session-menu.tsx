@@ -10,6 +10,7 @@ import {
   type PortalEntry,
   type SessionUser,
 } from "@/lib/header-session";
+import { usePathname } from "next/navigation";
 import { useId, useRef, useState } from "react";
 
 export { notifySessionChanged, primeHeaderSession };
@@ -35,13 +36,27 @@ export function SessionMenu({
 
   const { user, portal } = session;
 
+  const pathname = usePathname();
+  const signInHref = pathname && pathname !== "/" && pathname !== "/login"
+    ? `/login?next=${encodeURIComponent(pathname)}`
+    : "/login";
+
   if (!mounted) {
     return <span className="session-link session-loading" aria-hidden="true" />;
   }
 
   if (!user) {
     return (
-      <Link className="session-link" href="/login">
+      <Link
+        className="session-link"
+        href={signInHref}
+        onClick={event => {
+          if (pathname && pathname !== "/" && pathname !== "/login" && window.location.search) {
+            event.preventDefault();
+            router.push(`/login?next=${encodeURIComponent(`${pathname}${window.location.search}`)}`);
+          }
+        }}
+      >
         Sign in
       </Link>
     );

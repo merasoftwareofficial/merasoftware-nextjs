@@ -17,4 +17,10 @@
 /* Doubled class: wins over the Overview card's own ".card p" rule whatever the stylesheet order. */
 .live.live{margin:12px 0 0;font-weight:700;color:var(--ink);font-size:var(--pub-body);min-height:1.5em}
 .loading{color:var(--muted);font-weight:400}
-@media(max-width:600px){.card{padding:20px}.head h2{font-size:20px}}
+@media(max-width:600px){
+  .intro{font-size:14px;margin-bottom:14px}
+  .card{padding:16px;margin-bottom:12px;border-radius:12px}
+  .head{flex-direction:column;align-items:flex-start;gap:6px}
+  .head h2{font-size:17px;line-height:1.3}
+  .status{font-size:13px;padding:4px 10px}
+}

@@ -42,8 +42,16 @@ export function LoginForm({ next, portalApiUrl, portalUrl, countries = INDIA }: 
     // Accounts created from a lead share a starting password; the portal owns that reset page.
     if (reply.data?.mustResetPassword) {
       const target = new URL("/set-new-password", portalUrl);
-      // The portal accepts only a same-website offer/account destination on return.
-      if (/^\/offer\/[a-z0-9-]+$/.test(next) || next === '/account/offers') target.searchParams.set('next', new URL(next, window.location.origin).toString());
+      if (next.startsWith("/")) {
+        target.searchParams.set("next", new URL(next, window.location.origin).toString());
+      } else {
+        try {
+          const parsed = new URL(next);
+          if (parsed.origin === new URL(portalUrl).origin) target.searchParams.set("next", parsed.toString());
+        } catch {
+          // Ignore invalid next targets and fall back to portal home after password reset.
+        }
+      }
       router.assign(target.toString());
       return;
     }

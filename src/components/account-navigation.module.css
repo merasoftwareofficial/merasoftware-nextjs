@@ -8,4 +8,36 @@
 .card h2{display:flex;justify-content:space-between;gap:16px;margin:0 0 12px;font-size:20px}
 .card p{margin:0;color:var(--muted);line-height:1.6}
 .actions{display:flex;justify-content:flex-end;margin-bottom:24px}
-@media(max-width:600px){.navigation{gap:6px}.navigation a{padding:10px;font-size:16px}.card{padding:20px}}
+.mobileOnly{display:none}
+.outlineButton{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 18px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);font-size:15px;font-weight:700;text-decoration:none}
+.mobileSignOutWrap{display:none}
+.signOutButton{width:100%;padding:13px 18px;border:1px solid rgba(220,38,38,.3);border-radius:12px;background:rgba(220,38,38,.08);color:#b91c1c;font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.signOutButton:disabled{opacity:.6;cursor:default}
+.mobileBackWrap{display:none}
+.mobileBack{display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);font-size:14px;font-weight:700;text-decoration:none}
+.page{display:block}
+@media(max-width:700px){
+  .page :global(.page-hero){padding:24px 0 20px}
+  .page :global(.page-hero h1){font-size:32px;line-height:1.05;margin:10px 0 8px}
+  .page :global(.page-hero p:not(.eyebrow)){font-size:14px;line-height:1.45}
+  .page :global(.content-section){padding:22px 0 44px}
+  .page :global(.admin-empty){margin-top:12px;padding:18px;border-radius:12px;font-size:14px}
+  .page :global(.my-post){padding:16px;border-radius:12px}
+  .page :global(.my-post h3){font-size:18px;margin:10px 0 6px}
+  .page :global(.my-post>p){font-size:14px}
+  .page :global(.post-card){min-height:auto;border-radius:12px}
+  .page :global(.post-copy){padding:16px}
+  .page :global(.post-copy h3){font-size:18px;margin:8px 0}
+  .page :global(.post-copy p){font-size:14px}
+  .navigation{display:none}
+  .mobileBackWrap{display:block;margin-bottom:16px}
+  .actions{justify-content:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+  .actions :global(.button){padding:12px 18px;font-size:15px;gap:10px}
+  .mobileOnly{display:inline-flex}
+  .grid{gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
+  .card{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:14px 16px}
+  .card:last-child{border-bottom:0}
+  .card h2{font-size:16px;margin:0 0 2px}
+  .card p{font-size:13px;line-height:1.4}
+  .mobileSignOutWrap{display:block;margin-top:16px;padding-bottom:16px}
+}

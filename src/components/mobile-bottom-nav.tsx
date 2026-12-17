@@ -1,26 +1,24 @@
 "use client";
 
 import Link from "@/components/link";
-import { useNavigate, useTask } from "@/components/loading/navigation";
-import { signOutHeaderSession, useHeaderSession, userInitials } from "@/lib/header-session";
+import { useNavigate } from "@/components/loading/navigation";
+import { useHeaderSession, userInitials } from "@/lib/header-session";
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 
 function matchesPrefix(pathname: string, prefixes: string[]): boolean {
   return prefixes.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
-export function MobileBottomNav({ portalApiUrl }: { portalApiUrl: string }) {
+export function MobileBottomNav({}: { portalApiUrl?: string }) {
   const pathname = usePathname();
   const router = useNavigate();
-  const { busy, track } = useTask();
-  const { mounted, session, setSession } = useHeaderSession();
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [openedOn, setOpenedOn] = useState("");
+  const { mounted, session } = useHeaderSession();
   const [switchOrigin, setSwitchOrigin] = useState<{ x: number; y: number } | null>(null);
-  const sheetId = useId();
 
-  const shown = sheetOpen && openedOn === pathname;
+  const signInHref = pathname && pathname !== "/" && pathname !== "/login"
+    ? `/login?next=${encodeURIComponent(pathname)}`
+    : "/login";
 
   useEffect(() => {
     const resetSwitch = () => setSwitchOrigin(null);
@@ -28,32 +26,12 @@ export function MobileBottomNav({ portalApiUrl }: { portalApiUrl: string }) {
     return () => window.removeEventListener("pageshow", resetSwitch);
   }, []);
 
-  useEffect(() => {
-    if (!shown) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSheetOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [shown]);
-
   const { user, portal } = session;
-  const staff = Boolean(user && user.role !== "member");
-  const customer = Boolean(user && user.badge === "customer");
 
   const homeActive = pathname === "/";
   const packagesActive = matchesPrefix(pathname, ["/packages", "/package", "/plans", "/offers", "/offer"]);
   const communityActive = matchesPrefix(pathname, ["/community", "/blog", "/discussions", "/topics"]);
   const accountActive = matchesPrefix(pathname, ["/account", "/login", "/subscribe"]);
-
-  const signOut = () =>
-    track(async () => {
-      const signedOut = await signOutHeaderSession(portalApiUrl);
-      setSession(signedOut);
-      setSheetOpen(false);
-      router.push("/");
-      router.refresh();
-    });
 
   return (
     <>
@@ -65,7 +43,7 @@ export function MobileBottomNav({ portalApiUrl }: { portalApiUrl: string }) {
         />
       ) : null}
 
-      {mounted && user && portal && !shown ? (
+      {mounted && user && portal ? (
         <a
           className={`mobile-portal-float${switchOrigin ? " is-switching" : ""}`}
           href={portal.href}
@@ -88,100 +66,6 @@ export function MobileBottomNav({ portalApiUrl }: { portalApiUrl: string }) {
           <span>Portal</span>
           <span aria-hidden="true">↗</span>
         </a>
-      ) : null}
-
-      {shown && user ? (
-        <div className="mobile-sheet-backdrop" onClick={() => setSheetOpen(false)}>
-          <div
-            className="mobile-account-sheet"
-            id={sheetId}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Account options"
-            onClick={event => event.stopPropagation()}
-          >
-            <div className="mobile-sheet-handle" aria-hidden="true" />
-            <div className="mobile-account-head">
-              <span className="mobile-avatar-lg" aria-hidden="true">{userInitials(user.displayName)}</span>
-              <div className="mobile-account-meta">
-                <strong>{user.displayName}</strong>
-                <span>@{user.username}</span>
-              </div>
-              <span className="mobile-account-badge">{user.badge}</span>
-              <button
-                type="button"
-                className="mobile-sheet-close"
-                aria-label="Close account menu"
-                onClick={() => setSheetOpen(false)}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="mobile-account-list">
-              {portal ? (
-                <div className="mobile-account-group">
-                  <p className="mobile-account-label">Portal</p>
-                  <a
-                    className="mobile-account-item mobile-account-portal"
-                    href={portal.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setSheetOpen(false)}
-                  >
-                    <span>{portal.label}</span>
-                    <span aria-hidden="true">↗</span>
-                  </a>
-                </div>
-              ) : null}
-
-              <div className="mobile-account-group">
-                <p className="mobile-account-label">My Account &amp; Sections</p>
-                <Link className="mobile-account-item" href="/account" onClick={() => setSheetOpen(false)}>
-                  <span>Account Overview</span>
-                  <span aria-hidden="true">→</span>
-                </Link>
-                {customer ? (
-                  <Link className="mobile-account-item" href="/account/purchases" onClick={() => setSheetOpen(false)}>
-                    <span>My Purchases</span>
-                    <span aria-hidden="true">→</span>
-                  </Link>
-                ) : null}
-                <Link className="mobile-account-item" href="/account/offers" onClick={() => setSheetOpen(false)}>
-                  <span>My Offers</span>
-                  <span aria-hidden="true">→</span>
-                </Link>
-                <Link className="mobile-account-item" href="/account/posts" onClick={() => setSheetOpen(false)}>
-                  <span>My Posts</span>
-                  <span aria-hidden="true">→</span>
-                </Link>
-                <Link className="mobile-account-item" href="/account/saved" onClick={() => setSheetOpen(false)}>
-                  <span>Saved Posts</span>
-                  <span aria-hidden="true">→</span>
-                </Link>
-                <Link className="mobile-account-item" href="/subscribe/manage" onClick={() => setSheetOpen(false)}>
-                  <span>Notification Preferences</span>
-                  <span aria-hidden="true">→</span>
-                </Link>
-                {staff ? (
-                  <Link className="mobile-account-item" href="/admin" onClick={() => setSheetOpen(false)}>
-                    <span>Control Panel</span>
-                    <span aria-hidden="true">→</span>
-                  </Link>
-                ) : null}
-              </div>
-
-              <button
-                type="button"
-                className="mobile-account-signout"
-                onClick={signOut}
-                disabled={busy}
-              >
-                {busy ? "Signing out…" : "Sign out"}
-              </button>
-            </div>
-          </div>
-        </div>
       ) : null}
 
       <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
@@ -210,21 +94,26 @@ export function MobileBottomNav({ portalApiUrl }: { portalApiUrl: string }) {
         </Link>
 
         {mounted && user ? (
-          <button
-            type="button"
-            className={`mobile-nav-item mobile-nav-account${accountActive || shown ? " is-active" : ""}`}
-            aria-expanded={shown}
-            aria-controls={shown ? sheetId : undefined}
-            onClick={() => {
-              setOpenedOn(pathname);
-              setSheetOpen(value => (openedOn === pathname ? !value : true));
-            }}
+          <Link
+            className={`mobile-nav-item mobile-nav-account${accountActive ? " is-active" : ""}`}
+            href="/account"
+            aria-current={accountActive ? "page" : undefined}
           >
             <span className="mobile-avatar" aria-hidden="true">{userInitials(user.displayName)}</span>
             <span>Account</span>
-          </button>
+          </Link>
         ) : (
-          <Link className={`mobile-nav-item${accountActive ? " is-active" : ""}`} href="/login" aria-current={pathname === "/login" ? "page" : undefined}>
+          <Link
+            className={`mobile-nav-item${accountActive ? " is-active" : ""}`}
+            href={signInHref}
+            aria-current={pathname === "/login" ? "page" : undefined}
+            onClick={event => {
+              if (pathname && pathname !== "/" && pathname !== "/login" && window.location.search) {
+                event.preventDefault();
+                router.push(`/login?next=${encodeURIComponent(`${pathname}${window.location.search}`)}`);
+              }
+            }}
+          >
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="12" cy="8" r="4" />
               <path d="M20 21a8 8 0 0 0-16 0" />

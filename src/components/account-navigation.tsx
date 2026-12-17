@@ -9,7 +9,7 @@ export function accountLinks(username: string, client = false) {
   return [
     { href: "/account", label: "Overview", description: "Your personal account shortcuts." },
     ...(client ? [{ href: "/account/purchases", label: "My purchases", description: "Your plans and their status. Each one opens in your client portal." }] : []),
-    { href: `/members/${username}`, label: "My profile", description: "View your public community profile." },
+    { href: "/account/profile", label: "My profile", description: "Your account details and public community profile." },
     { href: "/account/posts", label: "My posts", description: "Find your drafts, submissions and published posts." },
     { href: "/account/offers", label: "My offers", description: "View your reserved offers and payment deadlines." },
     { href: "/account/saved", label: "Saved posts", description: "Return to articles you saved for later." },
@@ -22,15 +22,24 @@ const LIVE: Record<string, "purchases" | "offers"> = { "/account/purchases": "pu
 
 const isClient = async () => Boolean((await getSession())?.portalRoles.includes("customer"));
 
-export async function AccountNavigation({ username, active }: { username: string; active: string }) {
+export async function AccountNavigation({ username, active, hideOnMobile = false }: { username: string; active: string; hideOnMobile?: boolean }) {
   return (
-    <nav className={styles.navigation} aria-label="My Account">
-      {accountLinks(username, await isClient()).map(item => (
-        <Link key={item.href} href={item.href} aria-current={active === item.href ? "page" : undefined}>
-          {item.label}
-        </Link>
-      ))}
-    </nav>
+    <>
+      <nav className={styles.navigation} aria-label="My Account">
+        {accountLinks(username, await isClient()).map(item => (
+          <Link key={item.href} href={item.href} aria-current={active === item.href ? "page" : undefined}>
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+      {!hideOnMobile ? (
+        <div className={styles.mobileBackWrap}>
+          <Link className={styles.mobileBack} href="/account">
+            <span aria-hidden="true">←</span> Back to Account
+          </Link>
+        </div>
+      ) : null}
+    </>
   );
 }
 

@@ -5,6 +5,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { MyOffers } from "@/components/offer-reservations";
 import { AccountNavigation } from "@/components/account-navigation";
+import accountStyles from "@/components/account-navigation.module.css";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "My offers", robots: { index: false, follow: false } };
 export default async function Page() {
@@ -13,7 +14,7 @@ export default async function Page() {
   return (
     <>
       <SiteHeader />
-      <main>
+      <main className={accountStyles.page}>
         <PageHero eyebrow="YOUR ACCOUNT" title="My offers." text="Your reserved offers and their payment deadlines. Expired offers stay in your history." />
         <section className="content-section section-soft"><div className="container">
           <AccountNavigation username={user.username} active="/account/offers" />

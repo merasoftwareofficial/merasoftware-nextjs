@@ -11,6 +11,7 @@ import { pushPublicKey } from "@/lib/push";
 import { categoryRepo } from "@/lib/repo";
 import { ownSubscriber } from "@/lib/subscription-actions";
 import { AccountNavigation } from "@/components/account-navigation";
+import accountStyles from "@/components/account-navigation.module.css";
 
 // The address can carry a private token: never indexed.
 export const metadata = { title: "Your notifications", robots: { index: false, follow: false } };
@@ -64,7 +65,7 @@ export default async function ManageSubscription({ searchParams }: Props) {
   return (
     <>
       <SiteHeader />
-      <main>
+      <main className={accountStyles.page}>
         <PageHero eyebrow="NOTIFICATIONS" title="Your notifications." text="Choose the topics you hear about, and where." />
         <section className="content-section section-soft"><div className="container">
           {user ? <AccountNavigation username={user.username} active="/subscribe/manage" /> : null}
