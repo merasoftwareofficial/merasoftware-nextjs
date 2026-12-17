@@ -59,7 +59,8 @@ export function usePackagePayment({ packageId, packageName, choice, quote, signe
   onAlreadyBought: (project: ActivePackageProject) => void;
 }) {
   const [info, setInfo] = useState<PayInfo | null>(null);
-  const [infoReady, setInfoReady] = useState(!signedIn);
+  const [loadedForSignedIn, setLoadedForSignedIn] = useState(false);
+  const infoReady = !signedIn || loadedForSignedIn;
   const [step, setStep] = useState<"review" | "upi">("review");
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
@@ -72,13 +73,12 @@ export function usePackagePayment({ packageId, packageName, choice, quote, signe
 
   // The wallet balance and the UPI payee, shown before the customer pays.
   useEffect(() => {
-    if (!signedIn) { setInfoReady(true); return; }
+    if (!signedIn) return;
     let active = true;
-    setInfoReady(false);
     readPayInfo()
       .then(value => { if (active) setInfo(value); })
       .catch(() => {})
-      .finally(() => { if (active) setInfoReady(true); });
+      .finally(() => { if (active) setLoadedForSignedIn(true); });
     return () => { active = false; };
   }, [signedIn]);
 
@@ -155,14 +155,30 @@ export function WalletSplit({ pay, itemNoun = "project" }: { pay: PaymentView; i
 
 /** The UPI remainder: the QR, the payee, the reference of the customer's payment and the button that sends it. */
 export function UpiStep({ pay, itemNoun = "project" }: { pay: PaymentView; itemNoun?: "project" | "plan" }) {
+  const [copied, setCopied] = useState<"upi" | "amount" | null>(null);
   if (!pay.info || !pay.split) return null;
+  const { upiId, payeeName } = pay.info;
+  const upiAmount = pay.split.upi;
+  const copyValue = (kind: "upi" | "amount", text: string) => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(kind);
+      setTimeout(() => setCopied(current => (current === kind ? null : current)), 2000);
+    }).catch(() => {});
+  };
   return (
     <>
       {pay.split.wallet > 0 && <p className={s.note}>{money(pay.split.wallet)} comes from your wallet when you send this payment.</p>}
       <div className={s.payUpi}>
-        <QRCodeSVG value={pay.upiLink} size={168} marginSize={2} title={`UPI payment of ${money(pay.split.upi)}`} />
-        <p className={s.note}>Scan with any UPI app, or pay to <b>{pay.info.upiId}</b> ({pay.info.payeeName}), then enter the UPI reference (UTR) of your payment.</p>
-        <a className={s.payQuiet} href={pay.upiLink}>Open my UPI app</a>
+        <QRCodeSVG value={pay.upiLink} size={168} marginSize={2} title={`UPI payment of ${money(upiAmount)}`} />
+        <p className={s.note}>Scan with any UPI app, or copy the UPI ID and amount to pay <b>{upiId}</b> ({payeeName}), then enter the UPI reference (UTR).</p>
+        <div className={s.pills}>
+          <button type="button" className={s.pill} onClick={() => copyValue("upi", upiId)}>
+            {copied === "upi" ? "UPI ID copied ✓" : "Copy UPI ID"}
+          </button>
+          <button type="button" className={s.pill} onClick={() => copyValue("amount", String(upiAmount))}>
+            {copied === "amount" ? "Amount copied ✓" : "Copy Amount"}
+          </button>
+        </div>
         <label className={s.payLabel}>UPI reference (12 digits or more)
           <input inputMode="numeric" autoComplete="off" disabled={pay.busy} value={pay.reference} onChange={event => pay.setReference(event.target.value)} aria-invalid={pay.reference !== "" && !pay.referenceOk} />
         </label>

@@ -59,6 +59,7 @@
 .segsStack{display:flex;flex-direction:column;gap:8px}
 .segsStack .seg{flex-direction:row;align-items:baseline;justify-content:space-between;gap:12px;padding:12px 14px;text-align:left}
 .payChoice{display:flex;flex-direction:column;gap:8px}
+.payChoice .select{width:100%}
 .payChoice>b{font-size:18px}
 .termsLink{justify-self:start;align-self:flex-start;font:inherit;font-size:16px;font-weight:600;color:var(--brand-muted);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--brand-line);background:none;border:0;padding:4px 0;cursor:pointer}
 .termsLink:focus-visible{outline:3px solid var(--brand-teal);outline-offset:3px}

@@ -85,12 +85,15 @@ export function PackageBuilder({ item, terms, initial, initialQuote = null, sign
   const canBuy = resolvedSignedIn && !blocked;
   const monthly = item.billing === "monthly";
   const [choice, setChoice] = useState<PackageChoice>(initial);
-  const [fullSelected, setFullSelected] = useState(false);
+  const [fullSelected, setFullSelected] = useState(() => !(initial.advanceAmount != null && initialQuote?.advance && initial.advanceAmount < initialQuote.finalPrice));
   useEffect(() => {
     if (!window.location.search) return;
     const search = Object.fromEntries(new URLSearchParams(window.location.search).entries());
     const fromUrl = initialPackageChoice(item, search);
-    if (fromUrl) setChoice(fromUrl);
+    if (fromUrl) {
+      setChoice(fromUrl);
+      setFullSelected(!(fromUrl.paymentOption === "full" && fromUrl.advanceAmount != null));
+    }
   }, [item]);
   useEffect(() => {
     if (signedIn) return;
@@ -113,45 +116,52 @@ export function PackageBuilder({ item, terms, initial, initialQuote = null, sign
   const set = (part: Partial<PackageChoice>) => setChoice(current => ({ ...current, ...part }));
   const cycles = useMemo(() => cycleChoices(item), [item]);
   const lengths = useMemo(() => lengthChoicesFor(item, choice.billingCycle), [item, choice.billingCycle]);
-  const clean = useMemo(() => cleanPackageChoice(item, choice), [item, choice]);
 
   // The quote; its JSON is also the key of the answer, so "loading" is "the last answer was for a different choice".
   const initialRequest = useMemo(() => JSON.stringify({ packageId: item.id, choice: cleanPackageChoice(item, initial) }), [item, initial]);
-  const request = useMemo(() => JSON.stringify({ packageId: item.id, choice: clean }), [item.id, clean]);
   const [answer, setAnswer] = useState<{ request: string; error: string; quote: PackageChoiceQuote | null; lastAdvance: { minimum: number; finalPrice: number } | null }>(() =>
     initialQuote
       ? { request: initialRequest, error: "", quote: initialQuote, lastAdvance: initialQuote.advance ? { minimum: initialQuote.advance.minimum, finalPrice: initialQuote.finalPrice } : null }
       : { request: "", error: "", quote: null, lastAdvance: null },
   );
+  const advanceMeta = useMemo(
+    () => (answer.quote?.advance ? { minimum: answer.quote.advance.minimum, finalPrice: answer.quote.finalPrice } : answer.lastAdvance),
+    [answer.quote, answer.lastAdvance],
+  );
+  const effectiveChoice = useMemo(
+    () => (choice.paymentOption === "full" && fullSelected && advanceMeta ? { ...choice, advanceAmount: advanceMeta.finalPrice } : choice),
+    [choice, fullSelected, advanceMeta],
+  );
+  const effectiveClean = useMemo(() => cleanPackageChoice(item, effectiveChoice), [item, effectiveChoice]);
+  const effectiveRequest = useMemo(() => JSON.stringify({ packageId: item.id, choice: effectiveClean }), [item.id, effectiveClean]);
   const ticket = useRef(0);
   useEffect(() => {
-    if (request === initialRequest && initialQuote) return;
+    if (effectiveRequest === initialRequest && initialQuote && !(fullSelected && initialQuote.advance && initialQuote.dueNow < initialQuote.finalPrice)) return;
     const mine = ++ticket.current;
     const timer = setTimeout(async () => {
       try {
         // The live price while the customer chooses: a request nobody waits for on screen, so no balls.
-        const response = await quietFetch("/api/package-quote", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: request });
+        const response = await quietFetch("/api/package-quote", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: effectiveRequest });
         const result = await response.json().catch(() => ({}));
         if (ticket.current !== mine) return;
         if (!response.ok || !result.quote) throw new Error(result.error || "The price could not be worked out right now.");
         const nextAdvance = result.quote.advance ? { minimum: result.quote.advance.minimum, finalPrice: result.quote.finalPrice } : null;
-        setAnswer({ request, error: "", quote: result.quote, lastAdvance: nextAdvance });
+        setAnswer({ request: effectiveRequest, error: "", quote: result.quote, lastAdvance: nextAdvance });
       } catch (error) {
         if (ticket.current !== mine) return;
-        setAnswer(current => ({ request, error: error instanceof Error ? error.message : "The price could not be worked out right now.", quote: null, lastAdvance: current.lastAdvance }));
+        setAnswer(current => ({ request: effectiveRequest, error: error instanceof Error ? error.message : "The price could not be worked out right now.", quote: null, lastAdvance: current.lastAdvance }));
       }
     }, 250);
     return () => clearTimeout(timer);
-  }, [request, initialRequest, initialQuote]);
-  const loading = answer.request !== request;
+  }, [effectiveRequest, initialRequest, initialQuote, fullSelected]);
+  const loading = answer.request !== effectiveRequest;
   const error = loading ? "" : answer.error;
   const quote = answer.quote;
-  const advanceMeta = quote?.advance ? { minimum: quote.advance.minimum, finalPrice: quote.finalPrice } : answer.lastAdvance;
   const ready = Boolean(quote) && !loading && !error;
 
   // The request carries this choice; after sign-in the customer comes back to this same choice.
-  const query = packageChoiceQuery(clean);
-  const start = usePackageStart({ packageId: item.id, signedIn: canBuy, countries, choice: clean, returnPath: `${path}${query ? `?${query}` : ""}` });
+  const query = packageChoiceQuery(effectiveClean);
+  const start = usePackageStart({ packageId: item.id, signedIn: canBuy, countries, choice: effectiveClean, returnPath: `${path}${query ? `?${query}` : ""}` });
   // A buy that is open continues to the payment. This page only buys; a callback is asked for on the package page.
   const requested = start.request?.kind === "buy";
   const [purchased, setPurchased] = useState<PurchaseResult | null>(null);
@@ -167,7 +177,7 @@ export function PackageBuilder({ item, terms, initial, initialQuote = null, sign
     setBoughtProject({ orderId: result.orderId, packageId: item.id, name: item.name, boughtAt: new Date().toISOString(), approved: result.approved, plan: result.plan });
   }, [item.id, item.name, setBoughtProject]);
   const onAlreadyBought = useCallback((project: ActivePackageProject) => { setBoughtProject(project); setAsking(project); }, [setBoughtProject]);
-  const pay = usePackagePayment({ packageId: item.id, packageName: item.name, choice: clean, quote: ready ? quote : null, signedIn: canBuy, confirmRepeat, onPaid, onAlreadyBought });
+  const pay = usePackagePayment({ packageId: item.id, packageName: item.name, choice: effectiveClean, quote: ready ? quote : null, signedIn: canBuy, confirmRepeat, onPaid, onAlreadyBought });
   const upiStep = !purchased && pay.step === "upi";
   // "Proceed to pay" sends the request first (the team is told), then pays from the wallet or asks for the UPI remainder.
   const wantsToPay = useRef(false);
@@ -195,8 +205,12 @@ export function PackageBuilder({ item, terms, initial, initialQuote = null, sign
   useEffect(() => { if (confirmRepeat && repeatPending.current) { repeatPending.current = false; proceed(true); } });
   // The phone bar has room for a short label only.
   const checkingWallet = canBuy && !pay.infoReady;
+  const advanceMissing = Boolean(
+    advanceMeta && choice.paymentOption === "full" && !fullSelected &&
+    (choice.advanceAmount == null || choice.advanceAmount < advanceMeta.minimum || choice.advanceAmount > advanceMeta.finalPrice),
+  );
   const mainButton = (short = false) => (
-    <button type="button" className={s.button} onClick={get} disabled={!ready || checkingWallet || start.busy || pay.busy || !!purchased || (canBuy && !start.loaded) || (start.needsPhone && !start.phone.phone.trim())}>
+    <button type="button" className={s.button} onClick={get} disabled={!ready || advanceMissing || checkingWallet || start.busy || pay.busy || !!purchased || (canBuy && !start.loaded) || (start.needsPhone && !start.phone.phone.trim())}>
       {start.busyKind === "buy" || pay.busy ? <><InlineLoader />Processing…</> : checkingWallet ? <><InlineLoader />Checking wallet…</> : resolvedSignedIn ? (short ? "Pay now →" : ready && pay.split ? (pay.split.upi === 0 ? `Pay ${money(pay.split.wallet)} from wallet` : "Continue to UPI") : "Proceed to buy →") : short ? "Sign in →" : "Sign in to proceed →"}
     </button>
   );
@@ -241,43 +255,65 @@ export function PackageBuilder({ item, terms, initial, initialQuote = null, sign
           <UpiStep pay={pay} />
         </> : <>
           <div><p className={s.fine}>Your package</p><h2 className={s.choiceTitle}>{summary}</h2></div>
-          {!monthly && (
-            <div className={s.payChoice}>
-              <b>How do you want to pay?</b>
-              <div className={s.segsStack}>
-                {(item.paymentOptions ?? []).flatMap(option => {
-                  if (option === "full" && advanceMeta) {
-                    return [
-                      <button key="full-now" type="button" className={s.seg} aria-pressed={choice.paymentOption === "full" && fullSelected}
-                        onClick={() => { setFullSelected(true); set({ paymentOption: "full", advanceAmount: advanceMeta.finalPrice }); }}>
-                        <b>Full payment</b><span>{money(advanceMeta.finalPrice)} · pay once</span>
-                      </button>,
-                      <button key="advance-now" type="button" className={s.seg} aria-pressed={choice.paymentOption === "full" && !fullSelected}
-                        onClick={() => {
-                          setFullSelected(false);
-                          const nextAdv = choice.advanceAmount != null && choice.advanceAmount < advanceMeta.finalPrice ? choice.advanceAmount : advanceMeta.minimum;
-                          set({ paymentOption: "full", advanceAmount: nextAdv });
-                        }}>
-                        <b>Pay advance</b><span>from {money(advanceMeta.minimum)} · balance at 90% progress</span>
-                      </button>,
-                    ];
-                  }
-                  return [
-                    <button key={option} type="button" className={s.seg} aria-pressed={choice.paymentOption === option}
-                      onClick={() => { setFullSelected(false); set({ paymentOption: option, advanceAmount: undefined }); }}>
-                      <b>{PAYMENT_OPTION_WORDS[option].title}</b><span>{PAYMENT_OPTION_WORDS[option].detail}</span>
-                    </button>,
-                  ];
-                })}
+          {!monthly && (() => {
+            const options = item.paymentOptions ?? [];
+            const selectedMode = choice.paymentOption === "full" && advanceMeta && !fullSelected ? "advance" : (choice.paymentOption ?? "full");
+            return (
+              <div className={s.payChoice}>
+                <label className={s.payLabel}>
+                  Select payment mode
+                  <select
+                    aria-label="Select payment mode"
+                    className={s.select}
+                    value={selectedMode}
+                    onChange={event => {
+                      const next = event.target.value;
+                      if (next === "full") {
+                        setFullSelected(true);
+                        set({ paymentOption: "full", advanceAmount: advanceMeta ? advanceMeta.finalPrice : undefined });
+                      } else if (next === "advance" && advanceMeta) {
+                        setFullSelected(false);
+                        const nextAdv = choice.advanceAmount != null && choice.advanceAmount < advanceMeta.finalPrice ? choice.advanceAmount : undefined;
+                        set({ paymentOption: "full", advanceAmount: nextAdv });
+                      } else if (next === "installments_2" || next === "installments_3") {
+                        setFullSelected(false);
+                        set({ paymentOption: next, advanceAmount: undefined });
+                      }
+                    }}
+                  >
+                    {options.flatMap(option => {
+                      if (option === "full" && advanceMeta) {
+                        return [
+                          <option key="full" value="full">{`Full payment (${money(advanceMeta.finalPrice)})`}</option>,
+                          <option key="advance" value="advance">{`Advance payment (${money(advanceMeta.minimum)} - ${money(advanceMeta.finalPrice)})`}</option>,
+                        ];
+                      }
+                      return [
+                        <option key={option} value={option}>{`${PAYMENT_OPTION_WORDS[option].title} (${PAYMENT_OPTION_WORDS[option].detail})`}</option>,
+                      ];
+                    })}
+                  </select>
+                </label>
+                {advanceMeta && selectedMode === "advance" && (
+                  <label className={s.payLabel}>Advance to pay now
+                    <NumberInput
+                      aria-label="Advance to pay now"
+                      min={advanceMeta.minimum}
+                      max={advanceMeta.finalPrice}
+                      step="0.01"
+                      value={choice.advanceAmount}
+                      placeholder={`Enter amount (${money(advanceMeta.minimum)} - ${money(advanceMeta.finalPrice)})`}
+                      emptyOnBlur="keep"
+                      onEmpty={() => set({ advanceAmount: undefined })}
+                      onValueChange={n => set({ advanceAmount: n })}
+                    />
+                    <span>Minimum {money(advanceMeta.minimum)}. You may pay up to {money(advanceMeta.finalPrice)}.</span>
+                  </label>
+                )}
+                {choice.paymentOption !== "full" && <p className={s.hint}>The first part starts your project; each next part is due as the work reaches its stage.</p>}
               </div>
-              {advanceMeta && choice.paymentOption === "full" && !fullSelected && <label className={s.payLabel}>Advance to pay now
-                <NumberInput aria-label="Advance to pay now" min={advanceMeta.minimum} max={advanceMeta.finalPrice} step="0.01" value={choice.advanceAmount ?? advanceMeta.minimum} emptyOnBlur="revert"
-                  onValueChange={n => set({ advanceAmount: n })} />
-                <span>Minimum {money(advanceMeta.minimum)}. You may pay up to {money(advanceMeta.finalPrice)}.</span>
-              </label>}
-              {choice.paymentOption !== "full" && <p className={s.hint}>The first part starts your project; each next part is due as the work reaches its stage.</p>}
-            </div>
-          )}
+            );
+          })()}
           <QuoteBill item={item} quote={quote} loading={loading} error={error} />
           {!purchased && canBuy && ready && <WalletSplit pay={pay} />}
           {blockedNotice && resolvedBlocked === "admin_or_staff" && (
