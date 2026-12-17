@@ -6,9 +6,10 @@
  */
 
 import { useNavigate, useTask } from "@/components/loading/navigation";
+import { invalidateAccountSection } from "@/lib/account-cache";
 import { useState } from "react";
 
-export function DeleteDraft({ id }: { id: string }) {
+export function DeleteDraft({ id, onDeleted }: { id: string; onDeleted?: (id: string) => void }) {
   const router = useNavigate();
   const { busy, track } = useTask();
   const [error, setError] = useState("");
@@ -24,7 +25,9 @@ export function DeleteDraft({ id }: { id: string }) {
         setError(data.error ?? "Could not delete this draft.");
         return;
       }
-      router.refresh();
+      invalidateAccountSection("posts");
+      if (onDeleted) onDeleted(id);
+      else router.refresh();
     });
   }
 

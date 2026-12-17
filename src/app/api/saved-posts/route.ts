@@ -16,10 +16,14 @@ import { blogRepo, savedRepo, settingsRepo } from "@/lib/repo";
 
 const schema = z.object({ blogId: z.string().min(1) });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const user = await requireUser();
-    const [rows, settings] = await Promise.all([savedRepo.listByUser(user._id), settingsRepo.get()]);
+    const cardOnly = new URL(request.url).searchParams.get("view") === "card";
+    const [rows, settings] = await Promise.all([
+      savedRepo.listByUser(user._id),
+      cardOnly ? Promise.resolve(null) : settingsRepo.get(),
+    ]);
 
     // A post that was deleted or is no longer readable drops out of the list
     // rather than showing as a broken row. One read for all of them, kept in
@@ -28,10 +32,21 @@ export async function GET() {
     const posts = [];
     for (const row of rows) {
       const blog = byId.get(row.blogId);
-      if (blog && isReadable(blog, user)) posts.push(blogResponse(blog, user, settings));
+      if (!blog || !isReadable(blog, user)) continue;
+      if (cardOnly) {
+        posts.push({
+          _id: blog._id,
+          slug: blog.slug,
+          title: blog.title,
+          excerpt: blog.excerpt,
+          category: blog.category,
+        });
+      } else {
+        posts.push(blogResponse(blog, user, settings!));
+      }
     }
 
-    return NextResponse.json({ posts });
+    return NextResponse.json({ posts }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return errorResponse(error);
   }

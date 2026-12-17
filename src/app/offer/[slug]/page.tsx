@@ -40,7 +40,7 @@ export default async function Page({ params }: Props) {
   const offer = publishedOffers(settings.offers).find(item => item.slug === slug);
   // Reservation messages link here (backend emailDefinitions.js offerPageLink). Once an offer is archived,
   // a signed-in customer is sent to My offers, where a reservation of it stays visible.
-  if (!offer) { if (user) redirect("/account/offers"); notFound(); }
+  if (!offer) { if (user) redirect("/account?section=offers"); notFound(); }
   // An offer on a package lives on its package page (src/docs/package-offers.md); reservation messages and
   // the sign-in return still use this link, so it keeps working.
   if (offer.packageId && (await readPublicPackagesOrNone()).some(item => item.id === offer.packageId)) redirect(packagePath(offer.packageId));

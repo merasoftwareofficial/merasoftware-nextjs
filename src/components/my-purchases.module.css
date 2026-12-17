@@ -1,9 +1,13 @@
-.intro{margin:0 0 20px;color:var(--muted);line-height:1.6;font-size:var(--pub-body)}
-.card{background:var(--card);border:1px solid var(--line);padding:24px;margin-bottom:16px;min-width:0}
+.introRow{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 20px}
+.intro{margin:0;flex:1 1 260px;color:var(--muted);line-height:1.6;font-size:var(--pub-body)}
+.refreshBtn{flex:none;padding:8px 14px;border:1px solid var(--brand-line);border-radius:var(--r-pill);background:var(--brand-white);color:var(--brand-navy);font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;transition:border-color .2s ease,background-color .2s ease}
+.refreshBtn:hover:not(:disabled){border-color:var(--brand-teal);background:var(--brand-paper);color:var(--brand-link)}
+.refreshBtn:disabled{opacity:.6;cursor:default}
+.card{background:var(--brand-white);border:1px solid var(--brand-line);border-radius:var(--r-md);box-shadow:var(--shadow-sm);padding:24px;margin-bottom:16px;min-width:0}
 .fresh{border-color:var(--brand-link);box-shadow:inset 4px 0 0 var(--brand-link)}
 .card p.freshLabel{margin:0 0 10px;font-size:var(--pub-hint);font-weight:700;color:var(--brand-link)}
 .head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:8px}
-.head h2{margin:0;font-size:24px;overflow-wrap:anywhere}
+.head h2{margin:0;font-size:24px;overflow-wrap:anywhere;color:var(--brand-navy)}
 .status{padding:5px 11px;border-radius:100px;font-size:var(--pub-body);font-weight:700;background:var(--surface);color:var(--ink);white-space:nowrap}
 .status::before{content:"";display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:var(--muted);vertical-align:1px}
 .status[data-tone="positive"]::before,.status[data-tone="active"]::before{background:#3f9d2f}
@@ -13,14 +17,16 @@
 .card p{line-height:1.6;font-size:var(--pub-body)}
 .open{display:inline-block;margin-top:4px;font-weight:700;color:var(--brand-link);text-decoration:none}
 .open:hover{text-decoration:underline}
-.open:focus-visible{outline:3px solid var(--ink);outline-offset:4px}
+.open:focus-visible{outline:3px solid var(--brand-navy);outline-offset:4px}
 /* Doubled class: wins over the Overview card's own ".card p" rule whatever the stylesheet order. */
-.live.live{margin:12px 0 0;font-weight:700;color:var(--ink);font-size:var(--pub-body);min-height:1.5em}
-.loading{color:var(--muted);font-weight:400}
-@media(max-width:600px){
-  .intro{font-size:14px;margin-bottom:14px}
-  .card{padding:16px;margin-bottom:12px;border-radius:12px}
+.live.live{margin:10px 0 0;font-weight:700;color:var(--brand-navy);font-size:14px;min-height:1.4em}
+.loading{color:var(--muted);font-weight:500}
+@media(max-width:768px){
+  .introRow{margin-bottom:14px;gap:10px}
+  .intro{font-size:14px}
+  .card{padding:16px;margin-bottom:12px;border-radius:var(--r-md)}
   .head{flex-direction:column;align-items:flex-start;gap:6px}
   .head h2{font-size:17px;line-height:1.3}
   .status{font-size:13px;padding:4px 10px}
+  .live.live{font-size:13.5px}
 }

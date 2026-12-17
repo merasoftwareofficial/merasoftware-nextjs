@@ -4,6 +4,7 @@ import { useTask } from "@/components/loading/navigation";
 import { PushControl } from "@/components/subscribe/push-control";
 import { TopicChips, type Topic } from "@/components/subscribe/topic-chips";
 import { usePush } from "@/components/subscribe/use-push";
+import { invalidateAccountSection } from "@/lib/account-cache";
 import { useState } from "react";
 
 type EmailState = "off" | "pending" | "active" | "unsubscribed" | "bounced";
@@ -29,6 +30,7 @@ export function PreferencesForm({
   categories: initialCategories,
   offers: initialOffers,
   pushKey,
+  onChanged,
 }: {
   token?: string;
   topics: Topic[];
@@ -37,6 +39,7 @@ export function PreferencesForm({
   categories: string[];
   offers: boolean;
   pushKey: string | null;
+  onChanged?: () => void;
 }) {
   const [chosen, setChosen] = useState(initialCategories);
   const [offers, setOffers] = useState(initialOffers);
@@ -70,6 +73,8 @@ export function PreferencesForm({
       const reply = await call("/api/subscriptions/me", "PATCH", { token, categories: chosen, offers });
       setChosen(reply.categories ?? chosen);
       setOffers(reply.offers ?? offers);
+      invalidateAccountSection("notifications");
+      onChanged?.();
       return "Your topics are saved.";
     });
   };
@@ -78,12 +83,16 @@ export function PreferencesForm({
     act(async () => {
       if (!chosen.length && !offers) throw new Error("Choose at least one topic.");
       await push.enable(chosen, offers);
+      invalidateAccountSection("notifications");
+      onChanged?.();
       return "Notifications are on in this browser.";
     });
 
   const disablePush = () =>
     act(async () => {
       await push.disable();
+      invalidateAccountSection("notifications");
+      onChanged?.();
       return "Notifications are off in this browser.";
     });
 
@@ -91,6 +100,8 @@ export function PreferencesForm({
     act(async () => {
       const reply = await call("/api/subscribe/unsubscribe", "POST", { token });
       setEmailStatus(reply.emailStatus ?? "unsubscribed");
+      invalidateAccountSection("notifications");
+      onChanged?.();
       return "You will get no more mail from us.";
     });
 

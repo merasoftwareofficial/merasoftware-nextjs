@@ -5,6 +5,7 @@ import { useTask } from "@/components/loading/navigation";
 import { PushControl } from "@/components/subscribe/push-control";
 import { TopicChips, type Topic } from "@/components/subscribe/topic-chips";
 import { usePush } from "@/components/subscribe/use-push";
+import { invalidateAccountSection } from "@/lib/account-cache";
 import { useState } from "react";
 
 export type { Topic };
@@ -29,6 +30,7 @@ export function SubscribeForm({
   preview = false,
   open: initialOpen = false,
   startLabel = "Turn on",
+  onChanged,
 }: {
   topics: Topic[];
   preselected?: string[];
@@ -39,6 +41,7 @@ export function SubscribeForm({
   preview?: boolean;
   open?: boolean;
   startLabel?: string;
+  onChanged?: () => void;
 }) {
   const [open, setOpen] = useState(initialOpen);
   /** Topics followed after push was turned on here; shows the done line instead of the form. */
@@ -81,6 +84,8 @@ export function SubscribeForm({
       const nextChosen = reply.categories ?? chosen;
       setChosen(nextChosen);
       setSubscribed(topics.filter(topic => nextChosen.includes(topic._id)).length + ((reply.offers ?? offers) ? 1 : 0));
+      invalidateAccountSection("notifications");
+      onChanged?.();
     });
 
   const disablePush = () =>
@@ -88,6 +93,8 @@ export function SubscribeForm({
       setError("");
       await push.disable();
       setMessage("Notifications are off in this browser.");
+      invalidateAccountSection("notifications");
+      onChanged?.();
     });
 
   const subscribeMail = (event: React.FormEvent) => {
@@ -101,6 +108,8 @@ export function SubscribeForm({
       const reply = (await response.json()) as { result?: "review" | "saved"; error?: string };
       if (!response.ok || !reply.result) throw new Error(reply.error || "Could not subscribe. Try again.");
       setMailDone(reply.result);
+      invalidateAccountSection("notifications");
+      onChanged?.();
     });
   };
 

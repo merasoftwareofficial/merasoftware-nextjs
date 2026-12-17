@@ -131,7 +131,7 @@ export function PublicInteraction({ offer, terms, preview = false, reservation, 
     ? callbackButton(className, place === "bar")
     : cta.kind === "reserve" || cta.kind === "start"
     ? <button type="button" className={className} disabled={cta.kind === "reserve" && cta.disabled} onClick={() => { if (!preview) reserveDialog.current?.showModal(); }}>{cta.label}<Arrow /></button>
-    : cta.kind === "status" ? <Link className={className} href="/account/offers">{cta.label}<Arrow /></Link>
+    : cta.kind === "status" ? <Link className={className} href="/account?section=offers">{cta.label}<Arrow /></Link>
     : <a className={className} href={href}>{enquireLabel}<Arrow /></a>;
 
   return <main className={`${s.page}${preview ? ` ${s.previewPage}` : ""}`} >

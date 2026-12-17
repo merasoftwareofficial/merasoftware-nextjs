@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { clearAccountCache } from "@/lib/account-cache";
 import type { Role } from "@/lib/repo/types";
 
 export type SessionUser = { displayName: string; username: string; role: Role; badge: string };
@@ -168,6 +169,7 @@ export function useHeaderSession(
 export async function signOutHeaderSession(portalApiUrl: string): Promise<SessionState> {
   await fetch(`${portalApiUrl}/api/userLogout`, { credentials: "include" });
   if (typeof document !== "undefined") document.cookie = `${SESSION_HINT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+  clearAccountCache();
   notifySessionChanged();
   const signedOut: SessionState = { user: null, portal: null };
   writeCachedSession(signedOut);

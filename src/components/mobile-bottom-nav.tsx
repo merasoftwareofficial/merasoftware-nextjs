@@ -98,6 +98,13 @@ export function MobileBottomNav({}: { portalApiUrl?: string }) {
             className={`mobile-nav-item mobile-nav-account${accountActive ? " is-active" : ""}`}
             href="/account"
             aria-current={accountActive ? "page" : undefined}
+            onClick={event => {
+              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              if (pathname === "/account") {
+                event.preventDefault();
+                if (window.location.search) window.history.pushState(null, "", "/account");
+              }
+            }}
           >
             <span className="mobile-avatar" aria-hidden="true">{userInitials(user.displayName)}</span>
             <span>Account</span>

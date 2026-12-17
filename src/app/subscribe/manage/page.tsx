@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import Link from "@/components/link";
 import { PageHero } from "@/components/page-hero";
 import { SiteFooter } from "@/components/site-footer";
@@ -22,6 +23,9 @@ type Props = { searchParams: Promise<{ token?: string; confirmed?: string; inval
 export default async function ManageSubscription({ searchParams }: Props) {
   const { token, confirmed, invalid, failed } = await searchParams;
   const user = token ? null : await getSessionUser();
+  if (user && !token && !confirmed && !invalid && !failed) {
+    redirect("/account?section=notifications");
+  }
   const cookie = token ? null : (await cookies()).get(NOTIFY_COOKIE)?.value;
   const [subscriber, categories] = await Promise.all([ownSubscriber(token, user, cookie), categoryRepo.list()]);
 

@@ -104,7 +104,7 @@ export async function requireRole(minimum: Role): Promise<User> {
 export async function requireStaffPage(next: string, minimum: Role = "moderator"): Promise<User> {
   const user = await getSessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
-  if (!atLeast(user.role, "moderator")) redirect("/account/posts");
+  if (!atLeast(user.role, "moderator")) redirect("/account?section=posts");
   if (!atLeast(user.role, minimum)) redirect("/admin");
   return user;
 }

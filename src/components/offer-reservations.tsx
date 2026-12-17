@@ -1,6 +1,14 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "@/components/loading/navigation";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { InlineLoader, useNavigate } from "@/components/loading/navigation";
+import {
+  ACCOUNT_OFFERS_KEY,
+  getAccountCache,
+  invalidateAccountSection,
+  loadAccountOffers,
+  type AccountOffersPayload,
+} from "@/lib/account-cache";
+import { getClientCacheVersion, subscribeClientCache } from "@/lib/client-cache";
 import type { ActivePackageProject, OfferReservation, PackageStartKind, PackageStartList, PackageStartRequest, ReservationList } from "@/lib/offer-reservations";
 import { useServerTime } from "@/components/use-server-time";
 import { type PhoneCountry, type PhoneValue } from "@/components/phone-field";
@@ -11,6 +19,7 @@ import { reservationHoldHours, reservationPhase, reserveCta } from "@/lib/offer-
 const INDIA: PhoneCountry[] = [{ code: "+91", label: "India", digits: 10 }];
 
 const intentKey = "pending-offer-reservation";
+const serverVersion = () => 0;
 const deadline = (value: string) => new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + " IST";
 const price = (value: number) => `₹${value.toLocaleString("en-IN")}`;
 function remaining(expiresAt: string, now: number) {
@@ -35,26 +44,64 @@ function ReservationCard({ row, now }: { row: OfferReservation; now: number }) {
     <details><summary>Reserved terms</summary><ul>{row.terms.map((term, index) => <li key={index}>{term}</li>)}</ul></details>
   </article>;
 }
-export function MyOffers({ serverNow }: { serverNow: string }) {
-  const [rows, setRows] = useState<OfferReservation[] | null>(null);
+export function MyOffers({ serverNow, onAuthError }: { serverNow?: string; onAuthError?: () => void }) {
+  useSyncExternalStore(subscribeClientCache, getClientCacheVersion, serverVersion);
+  const cached = getAccountCache<AccountOffersPayload>(ACCOUNT_OFFERS_KEY);
+  const rows = cached?.reservations ?? null;
   const [error, setError] = useState("");
-  const now = useServerTime() ?? Date.parse(serverNow);
-  const refresh = useCallback(async () => {
+  const [refreshing, setRefreshing] = useState(false);
+
+  const hasActiveReserved = Boolean(rows?.some(row => row.status === "reserved"));
+  const liveNow = useServerTime(hasActiveReserved);
+  const parsedServerNow = Date.parse(cached?.serverNow || serverNow || "");
+  const now = liveNow ?? (Number.isFinite(parsedServerNow) ? parsedServerNow : 0);
+
+  const refresh = useCallback(async (force = false) => {
+    setRefreshing(true);
+    setError("");
     try {
-      const response = await fetch("/api/offer-reservations", { cache: "no-store" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not load offers");
-      const list = data as ReservationList; setRows(list.reservations); setError("");
-    } catch (err) { setError(err instanceof Error ? err.message : "Could not load offers"); }
-  }, []);
+      await loadAccountOffers(force);
+    } catch (err) {
+      if (err instanceof Error && err.name === "AccountAuthError") {
+        onAuthError?.();
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Could not load offers");
+    } finally {
+      setRefreshing(false);
+    }
+  }, [onAuthError]);
+
   useEffect(() => {
-    void Promise.resolve().then(refresh); const timer = setInterval(() => { if (!document.hidden && navigator.onLine) void refresh(); }, 60000);
-    const visible = () => { if (!document.hidden) void refresh(); };
-    document.addEventListener("visibilitychange", visible);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
-  }, [refresh]);
-  return <div>{error && <p role="alert" className="admin-empty">{error} <button className="text-link" onClick={() => void refresh()}>Retry</button></p>}
-    {!rows && !error && <p className="admin-empty">Loading your offers…</p>}
+    if (getAccountCache<AccountOffersPayload>(ACCOUNT_OFFERS_KEY)) return;
+    let active = true;
+    void loadAccountOffers(false).then(
+      () => { if (active) setError(""); },
+      err => {
+        if (!active) return;
+        if (err instanceof Error && err.name === "AccountAuthError") onAuthError?.();
+        else setError(err instanceof Error ? err.message : "Could not load offers");
+      },
+    );
+    return () => { active = false; };
+  }, [onAuthError]);
+
+  return <div>
+    <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "12px" }}>
+      <button
+        type="button"
+        className="admin-action"
+        disabled={refreshing}
+        onClick={() => {
+          invalidateAccountSection("offers");
+          void refresh(true);
+        }}
+      >
+        {refreshing ? "Refreshing…" : "Refresh"}
+      </button>
+    </div>
+    {error && <p role="alert" className="admin-empty">{error} <button type="button" className="text-link" onClick={() => void refresh(true)}>Retry</button></p>}
+    {!rows && !error && <p className="admin-empty" role="status"><InlineLoader />Loading your offers…</p>}
     {rows?.length === 0 && <div className="admin-empty"><b>You have no reserved offers yet.</b><br />When an offer opens reservations, use Reserve on the offer page and it will appear here.</div>}
     {rows?.map(row => <ReservationCard key={row.id} row={row} now={now} />)}</div>;
 }
@@ -94,7 +141,7 @@ export function useOfferReservation(config: ReservationConfig | undefined, offer
         if (response.status === 428) setNeedsPhone(true);
         throw new Error(data.error || "Could not reserve this offer");
       }
-      setRow(data.reservation); sessionStorage.removeItem(intentKey);
+      setRow(data.reservation); sessionStorage.removeItem(intentKey); invalidateAccountSection("offers");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not reserve this offer"); }
     finally { setBusy(false); }
   }, [slug, quoteKey]);
@@ -105,7 +152,7 @@ export function useOfferReservation(config: ReservationConfig | undefined, offer
       const response = await fetch(`/api/offer-reservations/${encodeURIComponent(id)}/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not send your request");
-      setRow(data.reservation);
+      setRow(data.reservation); invalidateAccountSection("offers");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not send your request"); }
     finally { setBusy(false); }
   }, []);

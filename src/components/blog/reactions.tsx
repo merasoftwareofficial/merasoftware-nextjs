@@ -9,6 +9,7 @@
  */
 
 import Link from "@/components/link";
+import { invalidateAccountSection } from "@/lib/account-cache";
 import { useState } from "react";
 
 type Props = {
@@ -77,6 +78,7 @@ export function Reactions({
       return;
     }
     setSaved(data.saved);
+    invalidateAccountSection("saved");
   }
 
   if (!signedIn) {

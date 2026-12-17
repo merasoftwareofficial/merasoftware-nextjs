@@ -15,6 +15,7 @@
 
 import Link from "@/components/link";
 import { useNavigate, useTask } from "@/components/loading/navigation";
+import { invalidateAccountSection } from "@/lib/account-cache";
 import { useState } from "react";
 import { emptyDoc, isEmptyDoc } from "@/components/editor/extensions";
 import { TiptapEditor } from "@/components/editor/tiptap-editor";
@@ -138,6 +139,7 @@ export function CommunityForm({
     }
 
     setPostId(data._id);
+    invalidateAccountSection("posts");
     return data._id;
   }
 
@@ -161,6 +163,7 @@ export function CommunityForm({
       }
 
       setStatus(data.status);
+      invalidateAccountSection("posts");
       if (action === "submit") {
         setDone(true);
         return;
@@ -180,7 +183,7 @@ export function CommunityForm({
           out of search engines until it is approved.
         </p>
         <div className="editor-actions" style={{ justifyContent: "center" }}>
-          <Link className="admin-button secondary" href="/account/posts">
+          <Link className="admin-button secondary" href="/account?section=posts">
             See my posts
           </Link>
           <Link className="admin-button" href={`/community/write?type=${type}`} onClick={() => setDone(false)}>

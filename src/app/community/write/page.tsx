@@ -44,7 +44,7 @@ export default async function Write({
           />
           <section className="content-section section-soft"><div className="container">
             <div className="admin-empty">
-              <Link className="text-link" href="/account/posts">
+              <Link className="text-link" href="/account?section=posts">
                 Back to my posts <span>→</span>
               </Link>
             </div>
