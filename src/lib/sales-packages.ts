@@ -77,7 +77,15 @@ export type PackageChoiceQuote = {
   packageId: string; billing: PackageBilling; quoteKey: string; regularPrice: number; discountAmount: number; finalPrice: number; dueNow: number;
   offer: { slug: string; title: string; endsAt: string } | null;
   paymentOption?: PackagePaymentOption; installments?: { installmentNumber: number; percentage: number; amount: number; progressThreshold: number | null }[];
-  advance?: { minimum: number; selected: number; type: "fixed" | "percentage"; value: number };
+  advance?: {
+    minimum: number;
+    selected: number;
+    type: "fixed" | "percentage";
+    value: number;
+    balanceDueBasis?: "days" | "progress";
+    dueDays?: number;
+    balanceDueProgress?: number;
+  };
   monthly?: { billingCycle: PackageCycle; cycleMonths: number; tenureMonths: number; totalCycles: number;
     uploadsPerMonth: number | null; perMonthPrice: number; discountPercent: number; cyclePrice: number; totalPrice: number };
 };

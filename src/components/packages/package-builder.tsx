@@ -31,6 +31,34 @@ import s from "@/components/plans/plans.module.css";
 export type BuilderPackage = Pick<SalesPackage, "id" | "name" | "billing" | "portalUploads" | "paymentOptions" | "monthly" | "inclusions">;
 const money = (value: number) => `₹${Number(value).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
+type PackageAdvanceQuote = NonNullable<PackageChoiceQuote["advance"]>;
+
+function installmentTiming(
+  part: { installmentNumber: number; progressThreshold: number | null },
+  advance?: PackageAdvanceQuote,
+) {
+  if (part.progressThreshold != null) return ` · at ${part.progressThreshold}% progress`;
+  if (part.installmentNumber === 1) return " · at the start";
+  if (advance?.balanceDueBasis === "days") {
+    return advance.dueDays && advance.dueDays > 0
+      ? ` · within ${advance.dueDays} day${advance.dueDays === 1 ? "" : "s"}`
+      : " · remaining balance";
+  }
+  return "";
+}
+
+function advanceBalanceHint(advance?: Pick<PackageAdvanceQuote, "balanceDueBasis" | "dueDays" | "balanceDueProgress"> | null) {
+  if (!advance?.balanceDueBasis) return null;
+  if (advance.balanceDueBasis === "days") {
+    return advance.dueDays && advance.dueDays > 0
+      ? `Pay the advance now; the remaining balance is due within ${advance.dueDays} day${advance.dueDays === 1 ? "" : "s"}.`
+      : "Pay the advance now; the remaining balance is due as configured.";
+  }
+  return advance.balanceDueProgress != null
+    ? `Pay the advance now; the remaining balance is due at ${advance.balanceDueProgress}% progress.`
+    : null;
+}
+
 function QuoteBill({ item, quote, loading, error }: { item: BuilderPackage; quote: PackageChoiceQuote | null; loading: boolean; error: string }) {
   if (error) return <p className={s.error}>{error}</p>;
   if (!quote) return <p className={s.muted}>Working out the price…</p>;
@@ -64,7 +92,7 @@ function QuoteBill({ item, quote, loading, error }: { item: BuilderPackage; quot
       <div className={s.rows}>
         <Row label="Package price" value={money(quote.regularPrice)} />
         {offerRow}
-        {parts.map(part => <Row key={part.installmentNumber} label={`${quote.advance && part.installmentNumber === 1 ? "Advance" : `Installment ${part.installmentNumber}`} (${part.percentage}%)${part.progressThreshold == null ? " · at the start" : ` · at ${part.progressThreshold}% progress`}`} value={money(part.amount)} />)}
+        {parts.map(part => <Row key={part.installmentNumber} label={`${quote.advance && part.installmentNumber === 1 ? "Advance" : `Installment ${part.installmentNumber}`} (${part.percentage}%)${installmentTiming(part, quote.advance)}`} value={money(part.amount)} />)}
       </div>
       <div className={s.total}>
         <span>{parts.length ? "Due at the start" : "Pay once"}</span>
@@ -119,13 +147,13 @@ export function PackageBuilder({ item, terms, initial, initialQuote = null, sign
 
   // The quote; its JSON is also the key of the answer, so "loading" is "the last answer was for a different choice".
   const initialRequest = useMemo(() => JSON.stringify({ packageId: item.id, choice: cleanPackageChoice(item, initial) }), [item, initial]);
-  const [answer, setAnswer] = useState<{ request: string; error: string; quote: PackageChoiceQuote | null; lastAdvance: { minimum: number; finalPrice: number } | null }>(() =>
+  const [answer, setAnswer] = useState<{ request: string; error: string; quote: PackageChoiceQuote | null; lastAdvance: { minimum: number; finalPrice: number; balanceDueBasis?: "days" | "progress"; dueDays?: number; balanceDueProgress?: number } | null }>(() =>
     initialQuote
-      ? { request: initialRequest, error: "", quote: initialQuote, lastAdvance: initialQuote.advance ? { minimum: initialQuote.advance.minimum, finalPrice: initialQuote.finalPrice } : null }
+      ? { request: initialRequest, error: "", quote: initialQuote, lastAdvance: initialQuote.advance ? { minimum: initialQuote.advance.minimum, finalPrice: initialQuote.finalPrice, balanceDueBasis: initialQuote.advance.balanceDueBasis, dueDays: initialQuote.advance.dueDays, balanceDueProgress: initialQuote.advance.balanceDueProgress } : null }
       : { request: "", error: "", quote: null, lastAdvance: null },
   );
   const advanceMeta = useMemo(
-    () => (answer.quote?.advance ? { minimum: answer.quote.advance.minimum, finalPrice: answer.quote.finalPrice } : answer.lastAdvance),
+    () => (answer.quote?.advance ? { minimum: answer.quote.advance.minimum, finalPrice: answer.quote.finalPrice, balanceDueBasis: answer.quote.advance.balanceDueBasis, dueDays: answer.quote.advance.dueDays, balanceDueProgress: answer.quote.advance.balanceDueProgress } : answer.lastAdvance),
     [answer.quote, answer.lastAdvance],
   );
   const effectiveChoice = useMemo(
@@ -145,7 +173,7 @@ export function PackageBuilder({ item, terms, initial, initialQuote = null, sign
         const result = await response.json().catch(() => ({}));
         if (ticket.current !== mine) return;
         if (!response.ok || !result.quote) throw new Error(result.error || "The price could not be worked out right now.");
-        const nextAdvance = result.quote.advance ? { minimum: result.quote.advance.minimum, finalPrice: result.quote.finalPrice } : null;
+        const nextAdvance = result.quote.advance ? { minimum: result.quote.advance.minimum, finalPrice: result.quote.finalPrice, balanceDueBasis: result.quote.advance.balanceDueBasis, dueDays: result.quote.advance.dueDays, balanceDueProgress: result.quote.advance.balanceDueProgress } : null;
         setAnswer({ request: effectiveRequest, error: "", quote: result.quote, lastAdvance: nextAdvance });
       } catch (error) {
         if (ticket.current !== mine) return;
@@ -308,6 +336,7 @@ export function PackageBuilder({ item, terms, initial, initialQuote = null, sign
                       onValueChange={n => set({ advanceAmount: n })}
                     />
                     <span>Minimum {money(advanceMeta.minimum)}. You may pay up to {money(advanceMeta.finalPrice)}.</span>
+                    {advanceBalanceHint(advanceMeta) && <span>{advanceBalanceHint(advanceMeta)}</span>}
                   </label>
                 )}
                 {choice.paymentOption !== "full" && <p className={s.hint}>The first part starts your project; each next part is due as the work reaches its stage.</p>}
