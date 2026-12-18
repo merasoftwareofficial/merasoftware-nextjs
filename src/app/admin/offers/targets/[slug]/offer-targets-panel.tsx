@@ -132,9 +132,9 @@ export function OfferTargetsPanel({ slug, running, ended, portalUrl = "", onChan
 
     {adding && <section className={s.add} aria-label="Add people">
       <div className={s.tabs} role="group" aria-label="Who to choose from">
-        {([["client", "Matured Clients"], ["lead", "Leads"]] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={kind === id} onClick={() => { setKind(id); setCategories([]); }}>{name}</button>)}
+        {([["client", "Clients"], ["lead", "Leads"]] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={kind === id} onClick={() => { setKind(id); setCategories([]); }}>{name}</button>)}
       </div>
-      <fieldset className={s.categories}><legend>{kind === "client" ? "Client current status" : "Lead stage"}</legend>
+      <fieldset className={s.categories}><legend>{kind === "client" ? "Client category" : "Lead category"}</legend>
         {(kind === "client" ? behaviours : options?.leadCategories || []).map(option => option.value).map(category => <label key={category}><input type="checkbox" checked={categories.includes(category)} onChange={() => setCategories(current => current.includes(category) ? current.filter(item => item !== category) : [...current, category])} /> {label(category)} <small>{categoryCounts[category] || 0}</small></label>)}
       </fieldset>
       <label className={s.field}>Search by name, phone or email<input value={search} onChange={event => setSearch(event.target.value)} /></label>
@@ -159,8 +159,8 @@ export function OfferTargetsPanel({ slug, running, ended, portalUrl = "", onChan
     {shown.length > 0 && <ul className={s.list}>{shown.map(row => <li key={row.id}>
       <div className={s.who}><b>{row.name || row.phone || "Unnamed"}</b><small>{row.type === "client" ? "Existing client" : "Lead"}{row.phone ? ` · ${row.phone}` : ""}</small>{row.blockLabel && <span className={s.reason}>{row.blockLabel}</span>}</div>
       <div className={s.cell}>{row.type === "client"
-        ? <div><div className={s.field}><span>Current status</span><CapsuleSelect ariaLabel="Current status" value={row.category} disabled={busy} onChange={value => void changeStatus(row, value)} options={[...(behaviours.some(option => option.value === row.category) ? [] : [{ value: row.category, label: label(row.category), disabled: true }]), ...behaviours]} /></div>{row.category === "Negative" && <a href={`${portalUrl}/admin-panel/leads/${row.leadId}`}>Review final message</a>}</div>
-        : <div className={s.field}>Lead stage<span className={s.tag}>{label(row.category)}</span></div>}
+        ? <div><div className={s.field}><span>Category</span><CapsuleSelect ariaLabel="Category" value={row.category} disabled={busy} onChange={value => void changeStatus(row, value)} options={[...(behaviours.some(option => option.value === row.category) ? [] : [{ value: row.category, label: label(row.category), disabled: true }]), ...behaviours]} /></div>{row.category === "Negative" && <a href={`${portalUrl}/admin-panel/leads/${row.leadId}`}>Review final message</a>}</div>
+        : <div className={s.field}>Lead category<span className={s.tag}>{label(row.category)}</span></div>}
       </div>
       <div className={s.cell}>{row.stage === "Won"
         ? <div className={s.field}>Offer stage<span className={s.tag}>Matured</span></div>
