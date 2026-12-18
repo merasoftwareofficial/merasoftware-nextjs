@@ -64,17 +64,42 @@ export function PurchasedDialog({ orderId, approved, plan = false, portalUrl, on
   }, [orderId, staying]);
   useEffect(() => { if (orderId && !staying && left <= 0) window.location.assign(projectHref(portalUrl, orderId, plan)); }, [left, orderId, staying, portalUrl, plan]);
   const stay = () => { setStaying(true); onStay(); };
+  const progressWidth = `${(Math.max(left, 0) / REDIRECT_SECONDS) * 100}%`;
+  const message = plan
+    ? (approved ? "Your plan is active in your client portal." : "Your plan is created. It starts once our team confirms your UPI payment.")
+    : (approved ? "Your project is created in your client portal. Your work will start within 4 to 24 hours." : "Your project is created. Once our team confirms your UPI payment, your work will start within 4 to 24 hours.");
   return (
-    <dialog className={d.termsDialog} ref={ref} aria-labelledby={titleId} onClose={stay}>
-      {orderId && <div className={d.dialogContent} role="status">
-        <div className={d.dialogHeader}><h2 id={titleId}>✓ {approved ? "Payment received" : "Payment submitted"}</h2></div>
-        <p>{plan ? (approved ? "Your plan is active in your client portal." : "Your plan is created. It starts once our team confirms your UPI payment.")
-          : approved ? "Your project is created in your client portal. Your work will start within 4 to 24 hours."
-          : "Your project is created. Once our team confirms your UPI payment, your work will start within 4 to 24 hours."}</p>
-        {!staying && <p>Taking you to your {thing} in {Math.max(left, 0)} second{left === 1 ? "" : "s"}…</p>}
-        <div className={s.actions}>
-          <a className={s.button} href={projectHref(portalUrl, orderId, plan)}>Go to my {thing}</a>
-          <button type="button" className={s.payQuiet} onClick={stay}>Stay on the website</button>
+    <dialog className={s.successDialog} ref={ref} aria-labelledby={titleId} onClose={stay}>
+      {orderId && <div role="status">
+        <div className={s.successHero} aria-hidden="true">
+          <span className={`${s.successSparkle} ${s.successSparkle1}`} />
+          <span className={`${s.successSparkle} ${s.successSparkle2}`} />
+          <span className={`${s.successSparkle} ${s.successSparkle3}`} />
+          <span className={`${s.successSparkle} ${s.successSparkle4}`} />
+          <span className={`${s.successSparkle} ${s.successSparkle5}`} />
+          <div className={s.successIconWrap}>
+            <div className={s.successHalo} />
+            <div className={s.successCircle}>
+              <svg width="38" height="38" viewBox="0 0 36 36" fill="none">
+                <path className={s.successTick} d="M9 18.5L15.2 24.7L27.5 11.5" stroke="#ffffff" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </div>
+          </div>
+        </div>
+        <div className={s.successBody}>
+          <div className={s.successBadge}><span className={s.successDot} aria-hidden="true" />{approved ? "Payment Received" : "Payment Submitted"}</div>
+          <h2 id={titleId} className={s.successTitle}>{approved ? "Payment Successful" : "Payment Successfully Submitted"}</h2>
+          <p className={s.successDesc}>{message}</p>
+          {!staying && (
+            <div className={s.successTimerBox}>
+              <p className={s.successTimerText}>Taking you to your {thing} in <span>{Math.max(left, 0)}</span> second{left === 1 ? "" : "s"}…</p>
+              <div className={s.successTrack}><div className={s.successFill} style={{ width: progressWidth }} /></div>
+            </div>
+          )}
+          <div className={s.successActions}>
+            <a className={s.button} href={projectHref(portalUrl, orderId, plan)}>Go to my {thing} →</a>
+            <button type="button" className={s.successStay} onClick={stay}>Stay on the website</button>
+          </div>
         </div>
       </div>}
     </dialog>

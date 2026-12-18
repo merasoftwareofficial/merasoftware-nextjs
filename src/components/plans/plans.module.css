@@ -149,3 +149,40 @@ button.button:disabled{opacity:.6;cursor:default}
   .total strong{font-size:clamp(24px,6vw,30px);overflow-wrap:anywhere}
 }
 @media(max-width:900px) and (max-height:500px){.bubble{top:auto;bottom:26px}}
+
+/* Payment success modal (components/packages/package-purchase-dialogs.tsx): Design 1 centered card + Design 2 green hero check circle. */
+.successDialog{margin:auto;border:1px solid var(--brand-line);border-radius:20px;padding:0;width:min(500px,calc(100% - 32px));max-height:85dvh;overflow:auto;background:var(--brand-white);color:var(--brand-navy);box-shadow:0 24px 70px rgb(0 15 30 / .45)}
+.successDialog::backdrop{background:#001521bb}
+.successDialog[open]{animation:successModalIn .32s var(--ease-modern,ease)}
+.successHero{position:relative;background:linear-gradient(180deg,#ecfdf5 0%,#f0fdf4 65%,#ffffff 100%);padding:34px 28px 18px;text-align:center;overflow:hidden}
+.successSparkle{position:absolute;border-radius:50%;opacity:.75;pointer-events:none}
+.successSparkle1{width:8px;height:8px;background:#22c55e;top:24px;left:22%}
+.successSparkle2{width:6px;height:6px;background:var(--brand-cyan);top:42px;right:20%}
+.successSparkle3{width:10px;height:10px;background:#86efac;bottom:22px;left:16%}
+.successSparkle4{width:7px;height:7px;background:#34d399;top:20px;right:32%}
+.successSparkle5{width:6px;height:6px;background:#16a34a;bottom:26px;right:15%}
+.successIconWrap{position:relative;width:82px;height:82px;margin:0 auto;display:grid;place-items:center}
+.successHalo{position:absolute;inset:-5px;border-radius:50%;background:rgb(22 163 74 / .15);animation:successPulse 1.6s ease-out .35s 2}
+.successCircle{width:82px;height:82px;border-radius:50%;background:linear-gradient(135deg,#22c55e,#16a34a);display:grid;place-items:center;box-shadow:0 10px 24px rgb(22 163 74 / .32);animation:successPop .45s var(--ease-modern,ease) forwards}
+.successTick{stroke-dasharray:48;stroke-dashoffset:48;animation:successDraw .38s ease-out .22s forwards}
+.successBody{padding:4px 30px 28px;text-align:center}
+.successBadge{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:var(--r-pill,999px);background:#f0fdf4;color:#15803d;font-size:var(--pub-tag,13px);font-weight:700;letter-spacing:.04em;text-transform:uppercase;border:1px solid #bbf7d0;margin-bottom:12px}
+.successDot{width:7px;height:7px;border-radius:50%;background:#16a34a}
+.successTitle{margin:0 0 10px;font-size:24px;line-height:1.25;letter-spacing:-.02em;color:var(--brand-navy)}
+.successDesc{margin:0 auto 22px;max-width:400px;font-size:var(--pub-body,16px);line-height:1.55;color:var(--brand-muted)}
+.successTimerBox{background:var(--brand-paper);border:1px solid var(--brand-line);border-radius:12px;padding:12px 16px;margin-bottom:22px}
+.successTimerText{font-size:14px;font-weight:600;color:var(--brand-navy);margin:0 0 8px}
+.successTimerText span{color:var(--brand-teal);font-weight:800;font-variant-numeric:tabular-nums}
+.successTrack{height:5px;border-radius:var(--r-pill,999px);background:var(--brand-surface);overflow:hidden}
+.successFill{height:100%;background:linear-gradient(90deg,#16a34a,var(--brand-teal));border-radius:var(--r-pill,999px);transition:width .9s linear}
+.successActions{display:flex;flex-direction:column;gap:10px}
+.successActions .button{width:100%;min-height:48px;font-size:var(--pub-ui,16px);font-weight:700;margin-top:0}
+.successStay{background:none;border:0;color:var(--brand-muted);font:inherit;font-size:15px;font-weight:600;padding:8px 12px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.successStay:hover{color:var(--brand-navy)}
+.successStay:focus-visible{outline:3px solid var(--brand-teal);outline-offset:3px;border-radius:8px}
+@keyframes successModalIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes successPop{0%{transform:scale(.5);opacity:0}70%{transform:scale(1.08);opacity:1}100%{transform:scale(1);opacity:1}}
+@keyframes successDraw{from{stroke-dashoffset:48}to{stroke-dashoffset:0}}
+@keyframes successPulse{0%{transform:scale(.92);opacity:.7}70%,100%{transform:scale(1.28);opacity:0}}
+@media(max-width:480px){.successBody{padding:4px 20px 24px}}
+@media(prefers-reduced-motion:reduce){.successDialog[open],.successHalo,.successCircle,.successTick{animation:none}.successTick{stroke-dashoffset:0}.successFill{transition:none}}
