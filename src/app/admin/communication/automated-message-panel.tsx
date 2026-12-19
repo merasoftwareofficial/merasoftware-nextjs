@@ -1041,7 +1041,7 @@ const SAMPLE_PREVIEW_VALUES: Record<string, string> = {
   graceEndDate: "22 Dec 2026",
   progress: "60%",
   nodeTitle: "Homepage & Navigation Ready",
-  developerComment: "Desktop and mobile hero section is ready for your review.",
+  developerComment: "**Important message from your developer:**\nDesktop and mobile hero section is ready for your review.",
   remainingLimit: "2",
   workStatus: "60% (2 updates left)",
   rejectionReason: "UTR number did not match bank statement",
@@ -2032,12 +2032,6 @@ function MessageEditor({
   }
 
   function insertPlaceholder(token: string) {
-    if (token === "{{developerComment}}") {
-      const block = "{{#if developerComment}}\n*Message from Developer:*\n{{developerComment}}\n{{/if}}";
-      const sep = step.text && !step.text.endsWith("\n") ? "\n\n" : "";
-      onChange({ text: `${step.text}${sep}${block}` });
-      return;
-    }
     if (editorRef.current) {
       editorRef.current.insertText(token);
       return;
