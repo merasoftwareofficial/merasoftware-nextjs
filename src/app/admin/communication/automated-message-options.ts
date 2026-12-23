@@ -306,6 +306,10 @@ export const PLACEHOLDERS: { token: string; label: string; description: string; 
   { token: "{{invoiceLink}}", label: "Invoice link", description: "Inserts a direct portal link to the invoice details page (falls back to plan/project details link if no invoice).", example: "https://.../invoice-detail/..." },
   { token: "{{portalLink}}", label: "Portal link", description: "Inserts the direct link to the main client portal home page.", example: "https://.../portal" },
   { token: "{{projectLink}}", label: "Project link", description: "Inserts a direct portal link to the client's project (/project-details/...) or monthly plan (/plan-details/...) details page.", example: "https://.../project-details/..." },
+  { token: "{{upgradeLink}}", label: "Upgrade link", description: "Inserts a direct portal link to the specific complimentary upgrade details and upload page (/project-details/.../upgrades/...).", example: "https://.../project-details/.../upgrades/..." },
+  { token: "{{workType}}", label: "Upgrade work type", description: "Inserts the complimentary upgrade work type (UI, Backend, or UI & Backend).", example: "UI & Backend" },
+  { token: "{{services}}", label: "Upgrade services", description: "Inserts the bulleted list of services or changes included in the complimentary upgrade.", example: "• Faster loading\n• New header" },
+  { token: "{{duration}}", label: "Duration", description: "Inserts the billing duration for plans or the total time taken to complete a complimentary upgrade.", example: "2h 15m" },
   { token: "{{checkoutLink}}", label: "Resume checkout link", description: "Inserts a direct link back to the user's exact selected Package or Service Plan so they can complete their unfinished payment.", example: "https://.../package/starter/customize?pay=full" },
   { token: "{{clientCredentials}}", label: "Client Credentials", description: "Inserts the client's formatted Mera Software Website login (if available) plus all saved credentials (platform, username, password, URL, note).", example: "1. Website — Username: ... Password: ..." },
 ];
