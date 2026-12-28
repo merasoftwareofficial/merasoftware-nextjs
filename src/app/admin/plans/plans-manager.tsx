@@ -260,6 +260,10 @@ function PlanEditor({ form, setForm, catalogue, dirty, offers, setOffers, univer
 
   async function savePlan(): Promise<boolean> {
     if (offerForm && !offerForm.title.trim()) { setError("Enter the offer name."); return false; }
+    if (offerForm && isUpload && offerForm.payMode === "limited_uploads" && !(Number.isInteger(Number(offerForm.uploadAllowance)) && Number(offerForm.uploadAllowance) >= 1)) {
+      setError("Enter uploads allowed before payment (at least 1).");
+      return false;
+    }
     setBusy(true); setError(""); setNotice("");
     try {
       const saved = await send<StoredPlan & { formattedDescriptions?: { content: string }[] }>({ target: "plan", ...body });
@@ -434,8 +438,8 @@ function PlanEditor({ form, setForm, catalogue, dirty, offers, setOffers, univer
             <div className="admin-field"><span>Payment rule *</span><CapsuleSelect ariaLabel="Plan offer payment rule" value={isUpload ? offerForm.payMode : "pay_later"} onChange={value => setOfferForm({ ...offerForm, payMode: value as PlanOfferForm["payMode"] })} options={[...(isUpload ? [{ value: "limited_uploads", label: "Limited uploads before payment" }] : []), { value: "pay_later", label: "Pay later (uploads stay available)" }]} /></div>
           </div>
           <div className="form-columns">
-            {isUpload && offerForm.payMode === "limited_uploads" && <label className="admin-field"><span>Uploads allowed before payment *</span><NumberInput min={1} max={10000} value={Number(offerForm.uploadAllowance || 1)} onValueChange={n => setOfferForm({ ...offerForm, uploadAllowance: String(n) })} /></label>}
-            <label className="admin-field"><span>Payment due after (days) *</span><NumberInput min={0} max={365} value={Number(offerForm.dueDays || 0)} onValueChange={n => setOfferForm({ ...offerForm, dueDays: String(n) })} /></label>
+            {isUpload && offerForm.payMode === "limited_uploads" && <label className="admin-field"><span>Uploads allowed before payment *</span><NumberInput min={1} max={10000} value={offerForm.uploadAllowance === "" ? Number.NaN : Number(offerForm.uploadAllowance)} onValueChange={n => setOfferForm({ ...offerForm, uploadAllowance: String(n) })} onEmpty={() => setOfferForm({ ...offerForm, uploadAllowance: "" })} /></label>}
+            <label className="admin-field"><span>Payment due after (days) *</span><NumberInput min={0} max={365} value={offerForm.dueDays === "" ? Number.NaN : Number(offerForm.dueDays)} emptyOnBlur="zero" onValueChange={n => setOfferForm({ ...offerForm, dueDays: String(n) })} onEmpty={() => setOfferForm({ ...offerForm, dueDays: "" })} /></label>
             <div className="admin-field"><span>Billing cycles *</span><CapsuleSelect ariaLabel="Plan offer cycles" value={offerForm.cycleScope} onChange={value => setOfferForm({ ...offerForm, cycleScope: value as PlanOfferForm["cycleScope"] })} options={[{ value: "first_purchase", label: "First purchase only" }, { value: "every_cycle", label: "Every billing cycle" }]} /></div>
           </div>
           <div className={s.row} style={{ justifyContent: "space-between", alignItems: "center" }}>

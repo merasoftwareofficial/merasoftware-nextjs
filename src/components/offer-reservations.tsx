@@ -36,7 +36,13 @@ function ReservationCard({ row, now }: { row: OfferReservation; now: number }) {
   return <article className={`offer-reservation${expired ? " is-expired" : ""}`}>
     <h2>{row.title}</h2>
     <p className="offer-reservation-status"><b>{expired ? "Expired" : row.status === "confirmed" ? "Price locked" : review ? "Payment under review" : paused ? "Start requested" : "Reserved"}</b> {price(row.reservedPrice)}</p>
-    {row.status === "reserved" && !expired && <p aria-live="off">{remaining(due, now)}</p>}
+    {row.status === "reserved" && !expired && (
+      <p aria-live="off">
+        {row.periodEndsAt && Date.parse(row.periodEndsAt) > now
+          ? `Hold starts after offer ends (${deadline(row.periodEndsAt)}) · ${remaining(due, now)}`
+          : remaining(due, now)}
+      </p>
+    )}
     {paused && <p>Paused – our team is setting up your project.</p>}
     {review && <p>Your payment was submitted before the deadline and is being verified. Your reserved price is held.</p>}
     <p className="offer-reservation-meta">Reserved: {deadline(row.reservedAt)}<br />Payment deadline: {paused ? "paused until your project is set up" : `${deadline(due)}${row.extendedUntil ? " (extended by our team)" : ""}`}</p>

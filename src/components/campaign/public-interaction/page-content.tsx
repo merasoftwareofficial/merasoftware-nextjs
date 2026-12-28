@@ -197,7 +197,7 @@ export function PublicInteraction({ offer, terms, preview = false, reservation, 
         <div className={s.dialogHeader}><h2 id="reserve-title">Reserve this price for {holdHours} hours</h2><button type="button" aria-label="Close reservation" onClick={() => reserveDialog.current?.close()}>×</button></div>
         <p>{offer.title} · {money(offer.offerPrice)}</p>
         <ul>
-          <li>Your price is held for {holdHours} hours from the moment you reserve.</li>
+          <li>Your price is held for {holdHours} hours once this offer ends.</li>
           <li>No payment now. Get your project started before your reservation ends, or this offer expires for you.</li>
           {!control.signedIn && <li>Reserving needs an account. Sign in, or create one in a minute; you come back here and the reservation is saved.</li>}
         </ul>
