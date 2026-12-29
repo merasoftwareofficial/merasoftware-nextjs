@@ -78,8 +78,10 @@ export async function PATCH(request: Request) {
     let offerInput: Offer | null = null;
     if (part?.success) {
       const raw = part.data.offer as Partial<Offer>;
-      const draft = { ...raw, packageId: part.data.creating ? (item.id || "new-package") : raw.packageId, slug: part.data.creating ? "new-offer" : raw.slug } as Offer;
-      if (!part.data.creating && !offers.some(row => row.slug === draft.slug && row.packageId === item.id)) return NextResponse.json({ error: "This offer is not on this package." }, { status: 400 });
+      const existingOffer = !part.data.creating ? offers.find(row => row.slug === raw.slug) : undefined;
+      const belongsToPackage = !!existingOffer && (existingOffer.packageId === item.id || (!existingOffer.packageId && previous?.offerSlug === existingOffer.slug));
+      if (!part.data.creating && !belongsToPackage) return NextResponse.json({ error: "This offer is not on this package." }, { status: 400 });
+      const draft = { ...raw, packageId: part.data.creating ? (item.id || "new-package") : (existingOffer?.packageId || item.id), slug: part.data.creating ? "new-offer" : raw.slug } as Offer;
       const problem = packageOfferProblem(draft, { ...item, id: draft.packageId!, status: item.status });
       if (problem) return NextResponse.json({ error: problem }, { status: 400 });
       const synced = syncOfferWithPackage(draft, { ...item, id: draft.packageId! });
@@ -95,9 +97,13 @@ export async function PATCH(request: Request) {
     // Ending (or editing) the running offer in this same save is checked with the offer that is being saved.
     const endingRunning = running && offerInput && !part!.data.creating && offerInput.slug === running.slug && !offerRunning(offerInput, now);
     if (running && !endingRunning) {
-      if (running.packageId && previous?.offerSlug !== running.slug) return NextResponse.json({ error: `The running offer "${running.title}" is not linked to this package yet. Save the package again to link it.` }, { status: 409 });
-      if (item.status === "archived" || item.offerSlug !== running.slug) return NextResponse.json({ error: `${busyPackageMessage(item, running)} A package with a running offer cannot be archived, moved to another category or linked to another offer.` }, { status: 409 });
-      const problem = running.packageId ? packageOfferProblem(offerInput && offerInput.slug === running.slug ? { ...running, ...offerInput } : running, item) : null;
+      if (item.status === "archived" || (item.offerSlug && item.offerSlug !== running.slug)) {
+        return NextResponse.json({ error: `${busyPackageMessage(item, running)} A package with a running offer cannot be archived, moved to another category or linked to another offer.` }, { status: 409 });
+      }
+      // Auto-heal empty or stale offerSlug instead of deadlocking edits on the running offer.
+      item.offerSlug = running.slug;
+      const baseOffer = offerInput && offerInput.slug === running.slug ? { ...running, ...offerInput } : running;
+      const problem = (baseOffer.packageId || previous?.offerSlug === running.slug) ? packageOfferProblem(baseOffer, item) : null;
       if (problem) return NextResponse.json({ error: `This change does not fit the running offer "${running.title}": ${problem}` }, { status: 400 });
     }
     // A package offer is linked only from its own package form.
@@ -111,9 +117,12 @@ export async function PATCH(request: Request) {
       await settingsRepo.saveOffer(offerInput!, false);
       await invalidateBackendOffersCache();
     }
+    const backendOffers = offerInput && !part!.data.creating
+      ? offers.map(row => row.slug === offerInput!.slug ? offerInput! : row)
+      : offers;
     let saved: PackageSource;
     try {
-      saved = await salesBackend(true, { item, creating: !!body.creating }) as PackageSource;
+      saved = await salesBackend(true, { item, creating: !!body.creating, offers: backendOffers }) as PackageSource;
     } catch (error) {
       if (updatingRunning) {
         await settingsRepo.saveOffer(running!, false);
@@ -130,12 +139,20 @@ export async function PATCH(request: Request) {
       catch { failed.push(offer.title); }
     }
     invalidatePublicPages();
+    const freshCatalogue = catalogue
+      ? {
+          ...catalogue,
+          packages: catalogue.packages.some(row => row.id === saved.id)
+            ? catalogue.packages.map(row => row.id === saved.id ? { ...row, ...saved } : row)
+            : [...catalogue.packages, saved as typeof catalogue.packages[number]],
+        }
+      : undefined;
     let offerResult: Awaited<ReturnType<typeof saveOfferRecord>> | null = null;
     if (offerInput && part?.success) {
       const saveOpts = { notifySubscribers: part.data.notifySubscribers };
       offerResult = part.data.creating
-        ? await createPackageOffer({ ...offerInput, packageId: saved.id, slug: undefined } as Omit<Offer, "slug">, undefined, saveOpts)
-        : await saveOfferRecord({ ...offerInput, packageId: saved.id }, false, undefined, saveOpts);
+        ? await createPackageOffer({ ...offerInput, packageId: saved.id, slug: undefined } as Omit<Offer, "slug">, freshCatalogue, saveOpts)
+        : await saveOfferRecord({ ...offerInput, packageId: saved.id }, false, freshCatalogue, saveOpts);
       if (offerResult.ok && offerRunning(offerResult.offer, now) && !offerResult.linkError) {
         saved = { ...saved, offerSlug: offerResult.offer.slug };
       }

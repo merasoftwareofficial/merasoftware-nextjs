@@ -20,19 +20,24 @@ export async function saveOfferRecord(input: Offer, creating: boolean, catalogue
   const settings = await settingsRepo.get();
   const savedOffers = resolvedOffers(settings.offers);
   const saved = savedOffers.find(offer => offer.slug === input.slug);
+  if (creating && saved) return refuse("An offer already uses this URL slug.", 409);
+  if (!creating && !saved) return refuse("Offer not found.", 404);
   let catalogue: SalesCatalogue | null = catalogueIn ?? null;
   const loadCatalogue = async () => catalogue ??= await readSalesCatalogue(true);
   // Package offers (lib/offer-packages.ts): every new offer names its package, the package is fixed after
   // creation. Service-plan offers target plans only.
   const isServicePlanOnly = Boolean(input.targets?.includes("service_plans") && !input.targets?.includes("projects"));
   if (creating && !input.packageId && !isServicePlanOnly) return refuse("Choose the package this offer is for.");
-  if (!creating && saved?.packageId !== input.packageId) return refuse("An offer's package cannot be changed. Create a new offer for the other package.");
+  if (!creating && saved?.packageId && saved.packageId !== input.packageId) return refuse("An offer's package cannot be changed. Create a new offer for the other package.");
   let offer = input;
   let source: QuotedPackage | undefined;
   const now = Date.now();
   const archiving = !creating && offer.status === "archived";
   if (offer.packageId) {
     source = (await loadCatalogue()).packages.find(item => item.id === offer.packageId);
+    if (!creating && !saved?.packageId && (!source || source.offerSlug !== saved?.slug)) {
+      return refuse("An offer's package cannot be changed. Create a new offer for the other package.");
+    }
     if (!archiving) {
       if (!source) return refuse("This offer's package no longer exists in the portal.");
       const problem = packageOfferProblem(offer, source);
@@ -66,8 +71,6 @@ export async function saveOfferRecord(input: Offer, creating: boolean, catalogue
     const plans = offer.planIds.map(id => current.plans?.find(plan => plan._id === id));
     if (plans.some(plan => !plan) || (offer.paymentPolicy.mode === "limited_uploads" && plans.some(plan => plan?.servicePlan?.capability !== "upload_data"))) return refuse("Choose active plans. Limited uploads requires upload-capable plans.");
   }
-  if (creating && saved) return refuse("An offer already uses this URL slug.", 409);
-  if (!creating && !saved) return refuse("Offer not found.", 404);
   if (!await settingsRepo.saveOffer(offer, creating)) return refuse("An offer already uses this URL slug.", 409);
   invalidateSalesCatalogueCache();
   invalidatePublicPages(`/offer/${offer.slug}`, `/offers/${offer.slug}`);
@@ -79,7 +82,7 @@ export async function saveOfferRecord(input: Offer, creating: boolean, catalogue
   const link = source && (offerRunning(offer, now) ? !linked : linked && offer.status !== "published");
   const isFirstPublish = offer.status === "published" && saved?.status !== "published";
   if (source && link) {
-    try { await salesBackend(true, { offerSlug: offer.slug, packageIds: offerRunning(offer, now) ? [source.id] : [] }, "sales-packages/offer-links"); }
+    try { await salesBackend(true, { offerSlug: offer.slug, packageIds: offerRunning(offer, now) ? [source.id] : [], offer }, "sales-packages/offer-links"); }
     catch (error) {
       const reason = error instanceof Error ? error.message : "please try again";
       return { ok: true, offer, linkError: `Offer saved, but its package link was not updated (${reason}). Save again to retry.` };
