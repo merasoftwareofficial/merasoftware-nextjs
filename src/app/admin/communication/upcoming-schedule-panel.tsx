@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConfirmDialog } from "@/components/admin-confirm-dialog";
 import { CapsuleSelect } from "@/components/capsule-select";
+import { VisualText } from "@/components/visual-text-editor";
 import { Loader } from "@/app/admin/email-control/loader";
 import { invalidateAdminCacheDomain, setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
@@ -375,7 +376,9 @@ export function UpcomingSchedulePanel({ active, onCountChange }: { active: boole
                               {formatIndiaDateTime(u.nextSendAt)}
                             </td>
                             <td style={{ whiteSpace: "nowrap" }}>{CHANNEL_LABEL[u.channel] || u.channel}</td>
-                            <td className={s.schedPreviewCell}>{u.messagePreview}</td>
+                            <td className={s.schedPreviewCell}>
+                              {u.messagePreview && u.messagePreview !== "—" ? <VisualText value={u.messagePreview} /> : "—"}
+                            </td>
                             <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                               {u.status === "scheduled" && u.source === "action" ? (
                                 <button

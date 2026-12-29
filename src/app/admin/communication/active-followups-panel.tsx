@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CapsuleSelect } from "@/components/capsule-select";
+import { VisualText } from "@/components/visual-text-editor";
 import { Loader } from "@/app/admin/email-control/loader";
 import { setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
@@ -225,7 +226,9 @@ export function ActiveFollowupsPanel({ active, onCountChange }: { active: boolea
                       {item.stopConditions.length ? item.stopConditions.join(" · ") : "Manual stop only"}
                     </div>
                   </td>
-                  <td className={s.schedPreviewCell}>{item.messagePreview}</td>
+                  <td className={s.schedPreviewCell}>
+                    {item.messagePreview && item.messagePreview !== "—" ? <VisualText value={item.messagePreview} /> : "—"}
+                  </td>
                 </tr>
               ))}
             </tbody>
