@@ -6,7 +6,7 @@ import type { JSONContent } from "@tiptap/core";
 import { EmailPreview, emptyDoc } from "@/app/admin/email-control/email-editor";
 import { CapsuleSelect, type CapsuleOption } from "@/components/capsule-select";
 import { OfferTargetsModal } from "@/app/admin/offers/targets/offer-targets-modal";
-import { useConfirmDialog } from "@/components/admin-confirm-dialog";
+import { ModalCloseButton, useConfirmDialog } from "@/components/admin-confirm-dialog";
 import { ImageChooser } from "@/components/image-chooser";
 import { VisualText, VisualTextEditor, type VisualTextEditorHandle } from "@/components/visual-text-editor";
 import { setAdminCache } from "@/lib/admin-cache";
@@ -25,6 +25,8 @@ import {
   type BroadcastRecipientResults,
   type BroadcastRun,
   type BroadcastTemplate,
+  type EligibilityPreview,
+  type FrequencySettings,
   type OptInSettings,
   type OptOutSettings,
   type SubscribersResult,
@@ -40,9 +42,11 @@ export type OfferPreviewItem = {
   offerPrice: number;
   badge?: string;
   endsAt?: string;
+  packageId?: string;
+  packageIds?: string[];
 };
 
-type SubView = "overview" | "subscribers" | "create" | "history";
+type SubView = "overview" | "subscribers" | "history";
 type ChannelOption = "whatsapp" | "email" | "both";
 type OfferPlaceholder = { token: string; label: string; description: string; example: string };
 
@@ -181,6 +185,7 @@ export function OfferCampaignsPanel({
   offers: OfferPreviewItem[];
 }) {
   const [subView, setSubView] = useState<SubView>("overview");
+  const [createOpen, setCreateOpen] = useState(false);
   const [catalog, setCatalog] = useState<BroadcastCatalog | null>(null);
   const [templates, setTemplates] = useState<BroadcastTemplate[]>([]);
   const [runs, setRuns] = useState<BroadcastRun[]>([]);
@@ -213,6 +218,7 @@ export function OfferCampaignsPanel({
     channel: "both",
   });
   const [autoPublishBusy, setAutoPublishBusy] = useState(false);
+  const [autoPublishEditing, setAutoPublishEditing] = useState(false);
 
   // Opt-out & Unsubscribe footer settings
   const [optOut, setOptOut] = useState<OptOutSettings>({
@@ -232,6 +238,18 @@ export function OfferCampaignsPanel({
   });
   const [optInEditing, setOptInEditing] = useState(false);
   const [optInBusy, setOptInBusy] = useState(false);
+
+  // Frequency & repeat limit controls
+  const [frequencyEnabled, setFrequencyEnabled] = useState(true);
+  const [maxPerOffer, setMaxPerOffer] = useState(1);
+  const [minGapDays, setMinGapDays] = useState(7);
+  const [frequencyBusy, setFrequencyBusy] = useState(false);
+  const [frequencyEditing, setFrequencyEditing] = useState(false);
+  const [frequencyInfoKey, setFrequencyInfoKey] = useState<"offer" | "gap" | null>(null);
+  const [deliveryFilterMode, setDeliveryFilterMode] = useState<"only_new" | "ignore_limits">("only_new");
+  const [rebootCycle, setRebootCycle] = useState(false);
+  const [eligibility, setEligibility] = useState<EligibilityPreview | null>(null);
+  const [eligibilityBusy, setEligibilityBusy] = useState(false);
 
   // Automated-Message-System style composer
   const [subject, setSubject] = useState("");
@@ -351,12 +369,13 @@ export function OfferCampaignsPanel({
   }
 
   const loadSaved = useCallback(async (signal?: AbortSignal) => {
-    const [nextTemplates, nextRuns, nextAutoPublish, nextOptOut, nextOptIn] = await Promise.all([
+    const [nextTemplates, nextRuns, nextAutoPublish, nextOptOut, nextOptIn, nextFreq] = await Promise.all([
       broadcastApi<BroadcastTemplate[]>("templates?purpose=offer_campaign", "GET", undefined, signal),
       broadcastApi<BroadcastRun[]>("history", "GET", undefined, signal),
       broadcastApi<AutoPublishSettings>("auto-publish-settings", "GET", undefined, signal),
       broadcastApi<OptOutSettings>("opt-out-settings", "GET", undefined, signal),
       broadcastApi<OptInSettings>("opt-in-settings", "GET", undefined, signal),
+      broadcastApi<FrequencySettings>("frequency-settings", "GET", undefined, signal),
     ]);
     if (signal?.aborted) return;
     // Filter out legacy/old Broadcast templates: only Offer Campaign templates belong here.
@@ -365,6 +384,9 @@ export function OfferCampaignsPanel({
     setAutoPublish(nextAutoPublish);
     setOptOut(nextOptOut);
     setOptIn(nextOptIn);
+    setFrequencyEnabled(nextFreq.enabled);
+    setMaxPerOffer(nextFreq.maxPerOffer);
+    setMinGapDays(nextFreq.minGapDays);
     setSelectedRunId(current => current || nextRuns[0]?.id || "");
     setAdminCache("comm:campaigns:saved", {
       templates: nextTemplates.filter(t => t.purpose === "offer_campaign"),
@@ -372,6 +394,7 @@ export function OfferCampaignsPanel({
       autoPublish: nextAutoPublish,
       optOut: nextOptOut,
       optIn: nextOptIn,
+      frequency: nextFreq,
     }, { domain: "campaigns" });
   }, []);
 
@@ -399,6 +422,7 @@ export function OfferCampaignsPanel({
     autoPublish: AutoPublishSettings;
     optOut: OptOutSettings;
     optIn: OptInSettings;
+    frequency?: FrequencySettings;
   }>(
     signal =>
       loadSaved(signal).catch(err => {
@@ -418,6 +442,11 @@ export function OfferCampaignsPanel({
         setAutoPublish(cached.autoPublish);
         setOptOut(cached.optOut);
         setOptIn(cached.optIn);
+        if (cached.frequency) {
+          setFrequencyEnabled(cached.frequency.enabled);
+          setMaxPerOffer(cached.frequency.maxPerOffer);
+          setMinGapDays(cached.frequency.minGapDays);
+        }
         setSelectedRunId(current => current || cached.runs[0]?.id || "");
       },
     }
@@ -771,6 +800,63 @@ export function OfferCampaignsPanel({
     }
   }
 
+  useEffect(() => {
+    if (!createOpen || !selectedKey) {
+      setEligibility(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    setEligibilityBusy(true);
+    void broadcastApi<EligibilityPreview>(
+      "eligibility",
+      "POST",
+      {
+        audience: selectedKey,
+        channel,
+        offerSlug: selectedOfferSlug || "",
+        packageId: selectedOffer?.packageId || "",
+        packageIds: selectedOffer?.packageIds || [],
+        offerEndsAt: selectedOffer?.endsAt || "",
+        templateId: templateId || undefined,
+        deliveryMode: deliveryFilterMode,
+        rebootCycle,
+        requireName: /\{\{\s*name\s*\}\}/.test(messageText),
+      },
+      ctrl.signal
+    )
+      .then(res => {
+        if (!ctrl.signal.aborted) setEligibility(res);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setEligibility(null);
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setEligibilityBusy(false);
+      });
+    return () => ctrl.abort();
+  }, [createOpen, selectedKey, channel, selectedOfferSlug, selectedOffer?.packageId, selectedOffer?.packageIds, selectedOffer?.endsAt, templateId, deliveryFilterMode, rebootCycle, messageText, frequencyEnabled, maxPerOffer, minGapDays]);
+
+  useEffect(() => {
+    setRebootCycle(false);
+  }, [selectedOfferSlug]);
+
+  async function saveFrequencyRules(next: FrequencySettings, closeModal = false) {
+    setFrequencyBusy(true);
+    setError("");
+    try {
+      const updated = await broadcastApi<FrequencySettings>("frequency-settings", "PUT", next);
+      setFrequencyEnabled(updated.enabled);
+      setMaxPerOffer(updated.maxPerOffer);
+      setMinGapDays(updated.minGapDays);
+      if (closeModal) setFrequencyEditing(false);
+      setNotice("Frequency & repeat limit rules saved.");
+    } catch (err) {
+      setError(broadcastErrorText(err));
+    } finally {
+      setFrequencyBusy(false);
+    }
+  }
+
   async function saveOptIn() {
     setOptInBusy(true);
     setError("");
@@ -824,6 +910,11 @@ export function OfferCampaignsPanel({
       ...comp,
       templatePurpose: "offer_campaign",
       offerSlug: selectedOfferSlug || "",
+      packageId: selectedOffer?.packageId || "",
+      packageIds: selectedOffer?.packageIds || [],
+      offerEndsAt: selectedOffer?.endsAt || "",
+      deliveryMode: deliveryFilterMode,
+      rebootCycle,
       includeStopFooter,
       ...(repeatEnabled ? {
         repeat: {
@@ -858,6 +949,7 @@ export function OfferCampaignsPanel({
       setSelectedRunId(created.id);
       void loadRecipients(created.id, 1);
     }
+    setCreateOpen(false);
     setSubView("history");
   }
 
@@ -916,8 +1008,7 @@ export function OfferCampaignsPanel({
         {([
           ["overview", "1. Overview"],
           ["subscribers", `2. Audience Groups (${catalog?.groups.length ?? "…"})`],
-          ["create", "3. Create Campaign"],
-          ["history", `4. History & Logs (${runs.length})`],
+          ["history", `3. History & Logs (${runs.length})`],
         ] as const).map(([id, label]) => (
           <button
             key={id}
@@ -935,6 +1026,14 @@ export function OfferCampaignsPanel({
             {label}
           </button>
         ))}
+        <button
+          type="button"
+          className={s.btnPrimary}
+          style={{ marginLeft: "auto" }}
+          onClick={() => setCreateOpen(true)}
+        >
+          + Create Campaign
+        </button>
       </div>
 
       {subView === "overview" && (
@@ -972,7 +1071,7 @@ export function OfferCampaignsPanel({
               <span className={s.muted}>WhatsApp STOP &amp; Email Unsubscribe active</span>
             </div>
             <div className={s.btnRow}>
-              <button type="button" className={s.btnPrimary} onClick={() => setSubView("create")}>
+              <button type="button" className={s.btnPrimary} onClick={() => setCreateOpen(true)}>
                 + Create Offer Campaign
               </button>
               <button type="button" className={s.btnSecondary} onClick={() => setSubView("subscribers")}>
@@ -982,7 +1081,8 @@ export function OfferCampaignsPanel({
                 type="button"
                 className={s.btnSecondary}
                 onClick={() => {
-                  setSubView("history");
+                  setCreateOpen(false);
+    setSubView("history");
                   if (selectedRunId) void loadRecipients(selectedRunId, 1);
                 }}
               >
@@ -999,45 +1099,41 @@ export function OfferCampaignsPanel({
                   Automatically notify Offer Subscribers when a new offer is published.
                 </p>
               </div>
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
-                <input
-                  type="checkbox"
-                  checked={autoPublish.enabled}
-                  disabled={autoPublishBusy}
-                  onChange={e => void saveAutoPublish({ ...autoPublish, enabled: e.target.checked })}
-                />
-                {autoPublish.enabled ? "Enabled" : "Disabled"}
-              </label>
-            </div>
-            <div className={s.controls} style={{ gap: 12, flexWrap: "wrap" }}>
-              <div className={s.field} style={{ flex: "1 1 260px", margin: 0 }}>
-                <span className={s.fieldLabel}>Template Rule</span>
-                <CapsuleSelect
-                  ariaLabel="Auto-publish template rule"
-                  value={autoPublish.rule}
-                  disabled={autoPublishBusy || !autoPublish.enabled}
-                  onChange={value => void saveAutoPublish({ ...autoPublish, rule: value as AutoPublishSettings["rule"] })}
-                  options={[
-                    { value: "offer_or_universal", label: "Offer's recent template (fallback: Universal Default)" },
-                    { value: "force_universal", label: "Force Universal Default for all offers" },
-                  ]}
-                />
-              </div>
-              <div className={s.field} style={{ flex: "0 1 220px", margin: 0 }}>
-                <span className={s.fieldLabel}>Delivery Channel</span>
-                <CapsuleSelect
-                  ariaLabel="Auto-publish delivery channel"
-                  value={autoPublish.channel}
-                  disabled={autoPublishBusy || !autoPublish.enabled}
-                  onChange={value => void saveAutoPublish({ ...autoPublish, channel: value as AutoPublishSettings["channel"] })}
-                  options={[
-                    { value: "both", label: "Both (Email + WhatsApp)" },
-                    { value: "whatsapp", label: "WhatsApp only" },
-                    { value: "email", label: "Email only" },
-                  ]}
-                />
+              <div className={s.btnRow}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={autoPublish.enabled}
+                    disabled={autoPublishBusy}
+                    onChange={e => void saveAutoPublish({ ...autoPublish, enabled: e.target.checked })}
+                  />
+                  {autoPublish.enabled ? "Enabled" : "Disabled"}
+                </label>
+                <button
+                  type="button"
+                  className={s.btnSecondary}
+                  onClick={() => setAutoPublishEditing(true)}
+                >
+                  Edit Auto-Send
+                </button>
               </div>
             </div>
+            <p className={s.muted} style={{ margin: 0 }}>
+              Rule:{" "}
+              <strong>
+                {autoPublish.rule === "force_universal"
+                  ? "Force Universal Default for all offers"
+                  : "Offer's recent template (fallback: Universal Default)"}
+              </strong>
+              {" · "}Channel:{" "}
+              <strong>
+                {autoPublish.channel === "both"
+                  ? "Both (Email + WhatsApp)"
+                  : autoPublish.channel === "whatsapp"
+                    ? "WhatsApp only"
+                    : "Email only"}
+              </strong>
+            </p>
           </div>
           <div className={s.card} style={{ marginTop: 14 }}>
             <div className={s.cardHead}>
@@ -1050,74 +1146,14 @@ export function OfferCampaignsPanel({
               <button
                 type="button"
                 className={s.btnSecondary}
-                onClick={() => setOptOutEditing(v => !v)}
+                onClick={() => setOptOutEditing(true)}
               >
-                {optOutEditing ? "Close" : "Edit Opt-Out Footer"}
+                Edit Opt-Out Footer
               </button>
             </div>
-            {!optOutEditing ? (
-              <p className={s.muted} style={{ margin: 0 }}>
-                WhatsApp footer: &ldquo;{optOut.whatsappText.split("{{trigger}}").join(optOut.trigger)}&rdquo;
-              </p>
-            ) : (
-              <div style={{ display: "grid", gap: 12, marginTop: 8 }}>
-                <div className={s.controls} style={{ gap: 12, flexWrap: "wrap" }}>
-                  <label className={s.field} style={{ flex: "0 1 200px", margin: 0 }}>
-                    <span className={s.fieldLabel}>WhatsApp Stop Trigger</span>
-                    <input
-                      className={s.input}
-                      value={optOut.trigger}
-                      disabled={optOutBusy}
-                      maxLength={40}
-                      placeholder="STOP"
-                      onChange={e => setOptOut(prev => ({ ...prev, trigger: e.target.value }))}
-                    />
-                  </label>
-                  <label className={s.field} style={{ flex: "1 1 300px", margin: 0 }}>
-                    <span className={s.fieldLabel}>WhatsApp Footer (use {"{{trigger}}"})</span>
-                    <input
-                      className={s.input}
-                      value={optOut.whatsappText}
-                      disabled={optOutBusy}
-                      maxLength={300}
-                      onChange={e => setOptOut(prev => ({ ...prev, whatsappText: e.target.value }))}
-                    />
-                  </label>
-                </div>
-                <div className={s.controls} style={{ gap: 12, flexWrap: "wrap" }}>
-                  <label className={s.field} style={{ flex: "1 1 260px", margin: 0 }}>
-                    <span className={s.fieldLabel}>WhatsApp Confirmation Reply</span>
-                    <input
-                      className={s.input}
-                      value={optOut.confirmText}
-                      disabled={optOutBusy}
-                      maxLength={300}
-                      onChange={e => setOptOut(prev => ({ ...prev, confirmText: e.target.value }))}
-                    />
-                  </label>
-                  <label className={s.field} style={{ flex: "1 1 260px", margin: 0 }}>
-                    <span className={s.fieldLabel}>Email Footer Text (before Unsubscribe link)</span>
-                    <input
-                      className={s.input}
-                      value={optOut.emailText}
-                      disabled={optOutBusy}
-                      maxLength={300}
-                      onChange={e => setOptOut(prev => ({ ...prev, emailText: e.target.value }))}
-                    />
-                  </label>
-                </div>
-                <div className={s.btnRow}>
-                  <button
-                    type="button"
-                    className={s.btnPrimary}
-                    disabled={optOutBusy}
-                    onClick={() => void saveOptOut()}
-                  >
-                    {optOutBusy ? "Saving…" : "Save Opt-Out Footer"}
-                  </button>
-                </div>
-              </div>
-            )}
+            <p className={s.muted} style={{ margin: 0 }}>
+              WhatsApp footer: &ldquo;{optOut.whatsappText.split("{{trigger}}").join(optOut.trigger)}&rdquo;
+            </p>
           </div>
 
           <div className={s.card} style={{ marginTop: 14 }}>
@@ -1131,62 +1167,48 @@ export function OfferCampaignsPanel({
               <button
                 type="button"
                 className={s.btnSecondary}
-                onClick={() => setOptInEditing(v => !v)}
+                onClick={() => setOptInEditing(true)}
               >
-                {optInEditing ? "Close" : "Edit Subscribe Invite"}
+                Edit Subscribe Invite
               </button>
             </div>
-            {!optInEditing ? (
-              <p className={s.muted} style={{ margin: 0 }}>
-                Invite: &ldquo;{optIn.inviteText.split("{{trigger}}").join(optIn.trigger)}&rdquo;
-              </p>
-            ) : (
-              <div style={{ display: "grid", gap: 12, marginTop: 8 }}>
-                <div className={s.controls} style={{ gap: 12, flexWrap: "wrap" }}>
-                  <label className={s.field} style={{ flex: "0 1 200px", margin: 0 }}>
-                    <span className={s.fieldLabel}>WhatsApp Subscribe Trigger</span>
-                    <input
-                      className={s.input}
-                      value={optIn.trigger}
-                      disabled={optInBusy}
-                      maxLength={40}
-                      placeholder="OFFERS"
-                      onChange={e => setOptIn(prev => ({ ...prev, trigger: e.target.value }))}
-                    />
-                  </label>
-                  <label className={s.field} style={{ flex: "1 1 300px", margin: 0 }}>
-                    <span className={s.fieldLabel}>Invite Text (use {"{{trigger}}"} &amp; {"{{url}}"})</span>
-                    <input
-                      className={s.input}
-                      value={optIn.inviteText}
-                      disabled={optInBusy}
-                      maxLength={400}
-                      onChange={e => setOptIn(prev => ({ ...prev, inviteText: e.target.value }))}
-                    />
-                  </label>
-                </div>
-                <label className={s.field} style={{ margin: 0 }}>
-                  <span className={s.fieldLabel}>WhatsApp Welcome Reply (use {"{{stopTrigger}}"})</span>
-                  <input
-                    className={s.input}
-                    value={optIn.welcomeText}
-                    disabled={optInBusy}
-                    maxLength={400}
-                    onChange={e => setOptIn(prev => ({ ...prev, welcomeText: e.target.value }))}
-                  />
-                </label>
-                <div className={s.btnRow}>
-                  <button
-                    type="button"
-                    className={s.btnPrimary}
-                    disabled={optInBusy}
-                    onClick={() => void saveOptIn()}
-                  >
-                    {optInBusy ? "Saving…" : "Save Subscribe Invite"}
-                  </button>
-                </div>
+            <p className={s.muted} style={{ margin: 0 }}>
+              Invite: &ldquo;{optIn.inviteText.split("{{trigger}}").join(optIn.trigger)}&rdquo;
+            </p>
+          </div>
+
+          <div className={s.card} style={{ marginTop: 14 }}>
+            <div className={s.cardHead}>
+              <div>
+                <h3 className={s.cardTitle}>Frequency &amp; Repeat Limit Rules</h3>
+                <p className={s.muted}>
+                  Control how many times an offer and monthly campaign messages can reach the same client or lead.
+                </p>
               </div>
-            )}
+              <div className={s.btnRow}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={frequencyEnabled}
+                    disabled={frequencyBusy}
+                    onChange={e => void saveFrequencyRules({ enabled: e.target.checked, maxPerOffer, minGapDays })}
+                  />
+                  {frequencyEnabled ? "Enabled" : "Disabled"}
+                </label>
+                <button
+                  type="button"
+                  className={s.btnSecondary}
+                  onClick={() => setFrequencyEditing(true)}
+                >
+                  Edit Limits
+                </button>
+              </div>
+            </div>
+            <p className={s.muted} style={{ margin: 0 }}>
+              {frequencyEnabled
+                ? `Active limits: Max ${maxPerOffer} send${maxPerOffer === 1 ? "" : "s"} per offer · ${minGapDays} day${minGapDays === 1 ? "" : "s"} minimum gap.`
+                : "Frequency limits are currently turned off (UI preview)."}
+            </p>
           </div>
         </>
       )}
@@ -1384,8 +1406,25 @@ export function OfferCampaignsPanel({
         </>
       )}
 
-      {subView === "create" && (
-        <div className={s.builderGrid}>
+      {createOpen && (
+        <div
+          className={`${s.modalBackdrop} ${s.modalBackdropCreate}`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Create Offer Campaign"
+          onClick={() => !busy && setCreateOpen(false)}
+        >
+          <div className={`${s.modalDialog} ${s.modalDialogWide}`} onClick={e => e.stopPropagation()}>
+            <div className={s.modalHead}>
+              <div>
+                <h3 className={s.cardTitle}>Create Offer Campaign</h3>
+                <p className={s.muted} style={{ margin: 0 }}>
+                  Select offer, target audience, message template, and delivery schedule.
+                </p>
+              </div>
+              <ModalCloseButton disabled={busy} onClick={() => setCreateOpen(false)} />
+            </div>
+            <div className={s.builderGrid}>
           <div className={s.card}>
             <h3 className={s.cardTitle}>Compose Offer Campaign</h3>
 
@@ -1494,11 +1533,94 @@ export function OfferCampaignsPanel({
                 </div>
               )}
               {summary && (
-                <p className={s.muted}>
-                  {summary.total} people · {summary.whatsappCount || 0} WhatsApp · {summary.emailCount || 0} Email
-                  {" · "}Excluded: {summary.excluded.invalidPhone} invalid phone, {summary.excluded.doNotDisturb || 0} blocked, {summary.excluded.noName} no name
-                  {channel !== "whatsapp" ? `, ${summary.excluded.invalidEmail || 0} invalid email` : ""}.
-                </p>
+                <>
+                  <p className={s.muted}>
+                    {summary.total} people · {summary.whatsappCount || 0} WhatsApp · {summary.emailCount || 0} Email
+                    {" · "}Excluded: {summary.excluded.invalidPhone} invalid phone, {summary.excluded.doNotDisturb || 0} blocked, {summary.excluded.noName} no name
+                    {channel !== "whatsapp" ? `, ${summary.excluded.invalidEmail || 0} invalid email` : ""}.
+                  </p>
+                  <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0", display: "grid", gap: 8 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 700, color: "#0f172a" }}>
+                        Duplicate &amp; Frequency Protection
+                      </span>
+                      <span style={{ fontSize: 12, color: "#475569" }}>
+                        {eligibilityBusy ? (
+                          "Checking live eligibility…"
+                        ) : eligibility ? (
+                          <>
+                            Total in stage: <strong>{eligibility.totalInAudience}</strong>
+                            {" · "}Will send: <strong>{eligibility.eligibleCount}</strong>
+                            {" · "}Skipped: <strong>{eligibility.skippedAlreadySent + eligibility.skippedGap}</strong>
+                            {(eligibility.skippedAlreadySent > 0 || eligibility.skippedGap > 0) && (
+                              <> ({eligibility.skippedAlreadySent} already sent · {eligibility.skippedGap} in gap)</>
+                            )}
+                          </>
+                        ) : (
+                          <>Total in stage: <strong>{summary.total}</strong> · Eligible: <strong>{summary.count}</strong></>
+                        )}
+                      </span>
+                    </div>
+                    {eligibility?.isExtendedOffer && eligibility.priorCycleSentCount > 0 && deliveryFilterMode === "only_new" && (
+                      <div style={{ padding: "8px 10px", borderRadius: 8, background: "#eff6ff", border: "1px solid #bfdbfe", display: "grid", gap: 6 }}>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: "#1e3a8a" }}>
+                          Offer Extended — {eligibility.priorCycleSentCount} recipient{eligibility.priorCycleSentCount === 1 ? "" : "s"} already received this offer in the previous round
+                        </span>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: "#1e3a8a", cursor: "pointer" }}>
+                            <input
+                              type="radio"
+                              name="offerRebootChoice"
+                              checked={!rebootCycle}
+                              disabled={busy}
+                              onChange={() => setRebootCycle(false)}
+                            />
+                            Keep previous excluded (send only to new leads)
+                          </label>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: "#1e3a8a", cursor: "pointer" }}>
+                            <input
+                              type="radio"
+                              name="offerRebootChoice"
+                              checked={rebootCycle}
+                              disabled={busy}
+                              onChange={() => setRebootCycle(true)}
+                            />
+                            Fresh reboot for extended offer (treat as new for everyone)
+                          </label>
+                        </div>
+                      </div>
+                    )}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
+                        <input
+                          type="radio"
+                          name="deliveryFilterMode"
+                          checked={deliveryFilterMode === "only_new"}
+                          disabled={busy}
+                          onChange={() => setDeliveryFilterMode("only_new")}
+                        />
+                        Exclude old clients (send to new / eligible only)
+                      </label>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 500, cursor: "pointer", color: "#475569" }}>
+                        <input
+                          type="radio"
+                          name="deliveryFilterMode"
+                          checked={deliveryFilterMode === "ignore_limits"}
+                          disabled={busy}
+                          onChange={() => setDeliveryFilterMode("ignore_limits")}
+                        />
+                        Include old clients (send to everyone in stage)
+                      </label>
+                    </div>
+                    <p className={s.muted} style={{ margin: 0, fontSize: 11.5 }}>
+                      {deliveryFilterMode === "only_new"
+                        ? frequencyEnabled
+                          ? `Active rules: Max ${maxPerOffer}x per Offer + Package · ${minGapDays}d minimum gap between messages.`
+                          : "Duplicate/gap protection is turned off; all eligible stage contacts will receive this."
+                        : "Override active: All eligible recipients in the selected stage will receive this campaign."}
+                    </p>
+                  </div>
+                </>
               )}
             </div>
 
@@ -1523,30 +1645,10 @@ export function OfferCampaignsPanel({
                         value: "",
                         label: templateName && !templateId ? `New: ${templateName} (unsaved)` : "New message (not saved as template)",
                       }];
-                      if (selectedOfferSlug) {
-                        base.push({ value: "__hdr_offer", label: "── For this offer ──", disabled: true });
-                        if (priorityTemplates.length === 0) {
-                          base.push({ value: "__none_offer", label: "No templates linked to this offer yet", disabled: true });
-                        } else {
-                          for (const t of priorityTemplates) {
-                            base.push({ value: t._id, label: `${t.name}${t.isUniversalDefault ? " ★ Default" : ""}` });
-                          }
-                        }
-                        if (otherTemplates.length > 0) {
-                          base.push({ value: "__hdr_other", label: "── Other Offer Templates ──", disabled: true });
-                          for (const t of otherTemplates) {
-                            base.push({
-                              value: t._id,
-                              label: `${t.name}${t.offerSlug ? ` (${t.offerSlug})` : ""}${t.isUniversalDefault ? " ★ Default" : ""}`,
-                            });
-                          }
-                        }
-                        return base;
-                      }
-                      for (const t of otherTemplates) {
+                      for (const t of templates) {
                         base.push({
                           value: t._id,
-                          label: `${t.name}${t.offerSlug ? ` (${t.offerSlug})` : ""}${t.isUniversalDefault ? " ★ Default" : ""}`,
+                          label: `${t.name}${t.isUniversalDefault ? " ★ Default" : ""}`,
                         });
                       }
                       return base;
@@ -1950,73 +2052,14 @@ export function OfferCampaignsPanel({
                 <button
                   type="button"
                   className={s.miniBtn}
-                  onClick={() => setOptOutEditing(v => !v)}
+                  onClick={() => setOptOutEditing(true)}
                 >
-                  {optOutEditing ? "Close" : "Edit STOP footer"}
+                  Edit STOP footer
                 </button>
               </div>
-              {optOutEditing && (
-                <div style={{ display: "grid", gap: 10 }}>
-                  <div className={s.controls} style={{ gap: 10, flexWrap: "wrap" }}>
-                    <label className={s.field} style={{ flex: "0 1 160px", margin: 0 }}>
-                      <span className={s.fieldLabel}>Stop Trigger</span>
-                      <input
-                        className={s.input}
-                        value={optOut.trigger}
-                        disabled={optOutBusy}
-                        maxLength={40}
-                        placeholder="STOP"
-                        onChange={e => setOptOut(prev => ({ ...prev, trigger: e.target.value }))}
-                      />
-                    </label>
-                    <label className={s.field} style={{ flex: "1 1 260px", margin: 0 }}>
-                      <span className={s.fieldLabel}>WhatsApp Footer (use {"{{trigger}}"})</span>
-                      <input
-                        className={s.input}
-                        value={optOut.whatsappText}
-                        disabled={optOutBusy}
-                        maxLength={300}
-                        onChange={e => setOptOut(prev => ({ ...prev, whatsappText: e.target.value }))}
-                      />
-                    </label>
-                  </div>
-                  <div className={s.controls} style={{ gap: 10, flexWrap: "wrap" }}>
-                    <label className={s.field} style={{ flex: "1 1 220px", margin: 0 }}>
-                      <span className={s.fieldLabel}>WhatsApp Confirmation Reply</span>
-                      <input
-                        className={s.input}
-                        value={optOut.confirmText}
-                        disabled={optOutBusy}
-                        maxLength={300}
-                        onChange={e => setOptOut(prev => ({ ...prev, confirmText: e.target.value }))}
-                      />
-                    </label>
-                    <label className={s.field} style={{ flex: "1 1 220px", margin: 0 }}>
-                      <span className={s.fieldLabel}>Email Footer Text</span>
-                      <input
-                        className={s.input}
-                        value={optOut.emailText}
-                        disabled={optOutBusy}
-                        maxLength={300}
-                        onChange={e => setOptOut(prev => ({ ...prev, emailText: e.target.value }))}
-                      />
-                    </label>
-                  </div>
-                  <div className={s.btnRow}>
-                    <button
-                      type="button"
-                      className={s.miniPrimaryBtn}
-                      disabled={optOutBusy}
-                      onClick={() => void saveOptOut()}
-                    >
-                      {optOutBusy ? "Saving…" : "Save STOP Footer"}
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
 
-            <div className={s.btnRow}>
+            <div className={s.btnRow} style={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
               <button
                 type="button"
                 className={s.btnPrimary}
@@ -2025,6 +2068,13 @@ export function OfferCampaignsPanel({
               >
                 {busy ? "Working…" : scheduleEnabled ? "Schedule Campaign" : "Send Now"}
               </button>
+              <span className={s.muted} style={{ margin: 0, fontSize: 12 }}>
+                {deliveryFilterMode === "only_new"
+                  ? frequencyEnabled
+                    ? `Protection ON (${maxPerOffer}/offer · ${minGapDays}d gap)`
+                    : "Duplicate skip ON (gap limit off)"
+                  : "Override ON: Sending to everyone in selected stage"}
+              </span>
             </div>
 
             <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid #e2e8f0" }}>
@@ -2149,6 +2199,8 @@ export function OfferCampaignsPanel({
                 )}
               </div>
             )}
+          </div>
+            </div>
           </div>
         </div>
       )}
@@ -2339,6 +2391,288 @@ export function OfferCampaignsPanel({
       )}
 
       {confirmDialog}
+      {autoPublishEditing && (
+        <div className={s.modalBackdrop} role="dialog" aria-modal="true" aria-label="Edit Auto-Send Settings" onClick={() => setAutoPublishEditing(false)}>
+          <div className={s.modalDialog} onClick={e => e.stopPropagation()}>
+            <div className={s.modalHead}>
+              <div>
+                <h3 className={s.cardTitle}>Auto-Send on Offer Publish</h3>
+                <p className={s.muted} style={{ margin: 0 }}>
+                  Automatically notify Offer Subscribers when a new offer is published.
+                </p>
+              </div>
+              <ModalCloseButton onClick={() => setAutoPublishEditing(false)} />
+            </div>
+            <div className={s.modalBody}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={autoPublish.enabled}
+                  disabled={autoPublishBusy}
+                  onChange={e => void saveAutoPublish({ ...autoPublish, enabled: e.target.checked })}
+                />
+                {autoPublish.enabled ? "Enabled" : "Disabled"}
+              </label>
+              <div className={s.field} style={{ margin: 0 }}>
+                <span className={s.fieldLabel}>Template Rule</span>
+                <CapsuleSelect
+                  ariaLabel="Auto-publish template rule"
+                  value={autoPublish.rule}
+                  disabled={autoPublishBusy || !autoPublish.enabled}
+                  onChange={value => void saveAutoPublish({ ...autoPublish, rule: value as AutoPublishSettings["rule"] })}
+                  options={[
+                    { value: "offer_or_universal", label: "Offer's recent template (fallback: Universal Default)" },
+                    { value: "force_universal", label: "Force Universal Default for all offers" },
+                  ]}
+                />
+              </div>
+              <div className={s.field} style={{ margin: 0 }}>
+                <span className={s.fieldLabel}>Delivery Channel</span>
+                <CapsuleSelect
+                  ariaLabel="Auto-publish delivery channel"
+                  value={autoPublish.channel}
+                  disabled={autoPublishBusy || !autoPublish.enabled}
+                  onChange={value => void saveAutoPublish({ ...autoPublish, channel: value as AutoPublishSettings["channel"] })}
+                  options={[
+                    { value: "both", label: "Both (Email + WhatsApp)" },
+                    { value: "whatsapp", label: "WhatsApp only" },
+                    { value: "email", label: "Email only" },
+                  ]}
+                />
+              </div>
+            </div>
+            <div className={s.btnRow} style={{ justifyContent: "flex-end" }}>
+              <button type="button" className={s.btnSecondary} onClick={() => setAutoPublishEditing(false)}>
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {optOutEditing && (
+        <div className={s.modalBackdrop} role="dialog" aria-modal="true" aria-label="Edit Opt-Out Footer" onClick={() => !optOutBusy && setOptOutEditing(false)}>
+          <div className={s.modalDialog} onClick={e => e.stopPropagation()}>
+            <div className={s.modalHead}>
+              <div>
+                <h3 className={s.cardTitle}>Opt-Out &amp; Unsubscribe Footer</h3>
+                <p className={s.muted} style={{ margin: 0 }}>
+                  Automatically appended to every Offer Campaign (WhatsApp &amp; Email).
+                </p>
+              </div>
+              <ModalCloseButton disabled={optOutBusy} onClick={() => setOptOutEditing(false)} />
+            </div>
+            <div className={s.modalBody}>
+              <label className={s.field} style={{ margin: 0 }}>
+                <span className={s.fieldLabel}>WhatsApp Stop Trigger</span>
+                <input
+                  className={s.input}
+                  value={optOut.trigger}
+                  disabled={optOutBusy}
+                  maxLength={40}
+                  placeholder="STOP"
+                  onChange={e => setOptOut(prev => ({ ...prev, trigger: e.target.value }))}
+                />
+              </label>
+              <label className={s.field} style={{ margin: 0 }}>
+                <span className={s.fieldLabel}>WhatsApp Footer (use {"{{trigger}}"})</span>
+                <input
+                  className={s.input}
+                  value={optOut.whatsappText}
+                  disabled={optOutBusy}
+                  maxLength={300}
+                  onChange={e => setOptOut(prev => ({ ...prev, whatsappText: e.target.value }))}
+                />
+              </label>
+              <label className={s.field} style={{ margin: 0 }}>
+                <span className={s.fieldLabel}>WhatsApp Confirmation Reply</span>
+                <input
+                  className={s.input}
+                  value={optOut.confirmText}
+                  disabled={optOutBusy}
+                  maxLength={300}
+                  onChange={e => setOptOut(prev => ({ ...prev, confirmText: e.target.value }))}
+                />
+              </label>
+              <label className={s.field} style={{ margin: 0 }}>
+                <span className={s.fieldLabel}>Email Footer Text (before Unsubscribe link)</span>
+                <input
+                  className={s.input}
+                  value={optOut.emailText}
+                  disabled={optOutBusy}
+                  maxLength={300}
+                  onChange={e => setOptOut(prev => ({ ...prev, emailText: e.target.value }))}
+                />
+              </label>
+            </div>
+            <div className={s.btnRow} style={{ justifyContent: "flex-end" }}>
+              <button type="button" className={s.btnSecondary} disabled={optOutBusy} onClick={() => setOptOutEditing(false)}>
+                Cancel
+              </button>
+              <button type="button" className={s.btnPrimary} disabled={optOutBusy} onClick={() => void saveOptOut()}>
+                {optOutBusy ? "Saving…" : "Save Opt-Out Footer"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {optInEditing && (
+        <div className={s.modalBackdrop} role="dialog" aria-modal="true" aria-label="Edit Subscribe Invite" onClick={() => !optInBusy && setOptInEditing(false)}>
+          <div className={s.modalDialog} onClick={e => e.stopPropagation()}>
+            <div className={s.modalHead}>
+              <div>
+                <h3 className={s.cardTitle}>Opt-In &amp; Subscribe Invite</h3>
+                <p className={s.muted} style={{ margin: 0 }}>
+                  WhatsApp keyword reply + 1-tap link invite settings.
+                </p>
+              </div>
+              <ModalCloseButton disabled={optInBusy} onClick={() => setOptInEditing(false)} />
+            </div>
+            <div className={s.modalBody}>
+              <label className={s.field} style={{ margin: 0 }}>
+                <span className={s.fieldLabel}>WhatsApp Subscribe Trigger</span>
+                <input
+                  className={s.input}
+                  value={optIn.trigger}
+                  disabled={optInBusy}
+                  maxLength={40}
+                  placeholder="OFFERS"
+                  onChange={e => setOptIn(prev => ({ ...prev, trigger: e.target.value }))}
+                />
+              </label>
+              <label className={s.field} style={{ margin: 0 }}>
+                <span className={s.fieldLabel}>Invite Text (use {"{{trigger}}"} &amp; {"{{url}}"})</span>
+                <input
+                  className={s.input}
+                  value={optIn.inviteText}
+                  disabled={optInBusy}
+                  maxLength={400}
+                  onChange={e => setOptIn(prev => ({ ...prev, inviteText: e.target.value }))}
+                />
+              </label>
+              <label className={s.field} style={{ margin: 0 }}>
+                <span className={s.fieldLabel}>WhatsApp Welcome Reply (use {"{{stopTrigger}}"})</span>
+                <input
+                  className={s.input}
+                  value={optIn.welcomeText}
+                  disabled={optInBusy}
+                  maxLength={400}
+                  onChange={e => setOptIn(prev => ({ ...prev, welcomeText: e.target.value }))}
+                />
+              </label>
+            </div>
+            <div className={s.btnRow} style={{ justifyContent: "flex-end" }}>
+              <button type="button" className={s.btnSecondary} disabled={optInBusy} onClick={() => setOptInEditing(false)}>
+                Cancel
+              </button>
+              <button type="button" className={s.btnPrimary} disabled={optInBusy} onClick={() => void saveOptIn()}>
+                {optInBusy ? "Saving…" : "Save Subscribe Invite"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {frequencyEditing && (
+        <div className={s.modalBackdrop} role="dialog" aria-modal="true" aria-label="Edit Frequency & Repeat Limits" onClick={() => setFrequencyEditing(false)}>
+          <div className={s.modalDialog} onClick={e => e.stopPropagation()}>
+            <div className={s.modalHead}>
+              <div>
+                <h3 className={s.cardTitle}>Frequency &amp; Repeat Limit Rules</h3>
+                <p className={s.muted} style={{ margin: 0 }}>
+                  Prevent duplicate sends to old recipients and control minimum gap between messages.
+                </p>
+              </div>
+              <ModalCloseButton onClick={() => setFrequencyEditing(false)} />
+            </div>
+            <div className={s.modalBody}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={frequencyEnabled}
+                  onChange={e => setFrequencyEnabled(e.target.checked)}
+                />
+                {frequencyEnabled ? "Protection Enabled" : "Protection Disabled"}
+              </label>
+
+              <div className={s.field} style={{ margin: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <span className={s.fieldLabel}>1. Same offer limit per person</span>
+                  <button
+                    type="button"
+                    aria-label="Info about same offer limit"
+                    title="How many times the same offer can go to one person"
+                    onClick={() => setFrequencyInfoKey(curr => curr === "offer" ? null : "offer")}
+                    style={{ width: 20, height: 20, borderRadius: "50%", border: "1px solid #cbd5e1", background: frequencyInfoKey === "offer" ? "#0f172a" : "#f8fafc", color: frequencyInfoKey === "offer" ? "#fff" : "#475569", fontSize: 11, fontWeight: 700, cursor: "pointer", lineHeight: "18px", textAlign: "center", padding: 0 }}
+                  >
+                    i
+                  </button>
+                </div>
+                <p className={s.muted} style={{ margin: "2px 0 6px", fontSize: 12 }}>
+                  Stops the same offer from going twice to old clients when you re-run a stage.
+                </p>
+                {frequencyInfoKey === "offer" && (
+                  <p style={{ margin: "0 0 6px", padding: "6px 10px", borderRadius: 8, background: "#eff6ff", border: "1px solid #bfdbfe", fontSize: 12, color: "#1e3a8a" }}>
+                    Example: If set to <strong>1</strong> and 50 people already received Diwali Offer, adding 10 new people and re-running will send only to the 10 new people.
+                  </p>
+                )}
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  className={s.input}
+                  disabled={!frequencyEnabled}
+                  value={maxPerOffer}
+                  onChange={e => setMaxPerOffer(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
+                />
+              </div>
+
+              <div className={s.field} style={{ margin: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <span className={s.fieldLabel}>2. Minimum gap between messages (days)</span>
+                  <button
+                    type="button"
+                    aria-label="Info about minimum gap between messages"
+                    title="Minimum wait days before sending another campaign to the same person"
+                    onClick={() => setFrequencyInfoKey(curr => curr === "gap" ? null : "gap")}
+                    style={{ width: 20, height: 20, borderRadius: "50%", border: "1px solid #cbd5e1", background: frequencyInfoKey === "gap" ? "#0f172a" : "#f8fafc", color: frequencyInfoKey === "gap" ? "#fff" : "#475569", fontSize: 11, fontWeight: 700, cursor: "pointer", lineHeight: "18px", textAlign: "center", padding: 0 }}
+                  >
+                    i
+                  </button>
+                </div>
+                <p className={s.muted} style={{ margin: "2px 0 6px", fontSize: 12 }}>
+                  Wait days before the same person can receive another campaign message.
+                </p>
+                {frequencyInfoKey === "gap" && (
+                  <p style={{ margin: "0 0 6px", padding: "6px 10px", borderRadius: 8, background: "#eff6ff", border: "1px solid #bfdbfe", fontSize: 12, color: "#1e3a8a" }}>
+                    Example: If set to <strong>7</strong> and someone received a campaign today, no other campaign will go to them for the next 7 days.
+                  </p>
+                )}
+                <input
+                  type="number"
+                  min={0}
+                  max={90}
+                  className={s.input}
+                  disabled={!frequencyEnabled}
+                  value={minGapDays}
+                  onChange={e => setMinGapDays(Math.max(0, Math.min(90, Number(e.target.value) || 0)))}
+                />
+              </div>
+            </div>
+            <div className={s.btnRow} style={{ justifyContent: "flex-end" }}>
+              <button type="button" className={s.btnSecondary} disabled={frequencyBusy} onClick={() => setFrequencyEditing(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={s.btnPrimary}
+                disabled={frequencyBusy}
+                onClick={() => void saveFrequencyRules({ enabled: frequencyEnabled, maxPerOffer, minGapDays }, true)}
+              >
+                {frequencyBusy ? "Saving…" : "Save Limit Rules"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <OfferTargetsModal
         offer={
           targetModalOpen && selectedOffer

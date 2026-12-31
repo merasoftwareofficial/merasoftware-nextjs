@@ -80,6 +80,24 @@ export type OptInSettings = {
   inviteText: string;
 };
 
+export type FrequencySettings = {
+  enabled: boolean;
+  maxPerOffer: number;
+  minGapDays: number;
+};
+
+export type EligibilityPreview = {
+  totalInAudience: number;
+  eligibleBeforeRules: number;
+  eligibleCount: number;
+  skippedAlreadySent: number;
+  skippedGap: number;
+  activeCycle: number;
+  effectiveCycle: number;
+  isExtendedOffer: boolean;
+  priorCycleSentCount: number;
+};
+
 export type BroadcastRun = {
   id: string;
   audience: string;

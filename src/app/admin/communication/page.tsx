@@ -38,18 +38,23 @@ export default async function CommunicationPage({ searchParams }: { searchParams
       if (base.protocol === 'https:' || base.protocol === 'http:') feedUrl = `${base.origin}/api/portal-updates`;
     } catch { /* current proxy error UI/fallback remains authoritative */ }
   }
-  let initialOffers: Array<{ slug: string; title: string; status: string; mainPrice: number; offerPrice: number; badge?: string; endsAt?: string }> = [];
+  let initialOffers: Array<{ slug: string; title: string; status: string; mainPrice: number; offerPrice: number; badge?: string; endsAt?: string; packageId?: string; packageIds?: string[] }> = [];
   try {
     const settings = await settingsRepo.get();
-    initialOffers = resolvedOffers(settings.offers).map(offer => ({
-      slug: offer.slug,
-      title: offer.title,
-      status: offer.status,
-      mainPrice: offer.mainPrice,
-      offerPrice: offer.offerPrice,
-      badge: offer.badge,
-      endsAt: offer.endsAt,
-    }));
+    const nowMs = Date.now();
+    initialOffers = resolvedOffers(settings.offers)
+      .filter(offer => offer.status === "published" && (!offer.endsAt || Date.parse(offer.endsAt) > nowMs))
+      .map(offer => ({
+        slug: offer.slug,
+        title: offer.title,
+        status: offer.status,
+        mainPrice: offer.mainPrice,
+        offerPrice: offer.offerPrice,
+        badge: offer.badge,
+        endsAt: offer.endsAt,
+        packageId: offer.packageId,
+        packageIds: offer.packageIds,
+      }));
   } catch { /* fallback sample offers in preview panel */ }
   return <main className="admin-main">
     <CommunicationLiveProvider url={feedUrl}><CommunicationHub portalAdmin={portalAdmin} initial={initial} portalUrl={(process.env.PORTAL_URL || "").replace(/\/$/, "")} initialOffers={initialOffers} /></CommunicationLiveProvider>

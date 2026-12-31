@@ -8,9 +8,9 @@ import { PortalApiError, portalApiRequest } from "@/lib/portal-api";
 
 type Context = { params: Promise<{ path?: string[] }> };
 const allowed = (method: string, path: string) => (
-  (method === "GET" && (["audiences", "templates", "history", "subscribers", "auto-publish-settings", "opt-out-settings", "opt-in-settings"].includes(path) || /^history\/[a-f\d]{24}\/recipients$/i.test(path))) ||
-  (method === "POST" && (["templates", "preview", "send", "test-send"].includes(path) || /^history\/[a-f\d]{24}\/(?:retry-email|cancel)$/i.test(path))) ||
-  (method === "PUT" && (["auto-publish-settings", "opt-out-settings", "opt-in-settings"].includes(path) || /^templates\/[a-f\d]{24}$/i.test(path))) ||
+  (method === "GET" && (["audiences", "templates", "history", "subscribers", "auto-publish-settings", "opt-out-settings", "opt-in-settings", "frequency-settings"].includes(path) || /^history\/[a-f\d]{24}\/recipients$/i.test(path))) ||
+  (method === "POST" && (["templates", "preview", "eligibility", "send", "test-send"].includes(path) || /^history\/[a-f\d]{24}\/(?:retry-email|cancel)$/i.test(path))) ||
+  (method === "PUT" && (["auto-publish-settings", "opt-out-settings", "opt-in-settings", "frequency-settings"].includes(path) || /^templates\/[a-f\d]{24}$/i.test(path))) ||
   (method === "DELETE" && /^templates\/[a-f\d]{24}$/i.test(path))
 );
 async function handle(request: Request, context: Context) {
