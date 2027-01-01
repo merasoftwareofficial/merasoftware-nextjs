@@ -54,7 +54,7 @@ export default async function Home() {
     <script type="application/ld+json" dangerouslySetInnerHTML={jsonLd(organisationLd(settings.organization))} />
     <SiteHeader />
     <main>
-      <section className="hero section-white">
+      <section className="hero section-white" data-visit-section="hero">
         <div className="hero-grid container">
           <div className="hero-copy">
             <p className="eyebrow"><i /> {content.hero.eyebrow}</p>
@@ -74,7 +74,7 @@ export default async function Home() {
         <div className="marquee"><div className="marquee-track" style={{ animationDuration: `${26 * MARQUEE_REPEAT}s` }}>{[false, true].map(copy => <div key={String(copy)} aria-hidden={copy || undefined}>{Array.from({ length: MARQUEE_REPEAT }, (_, round) => <span className="marquee-round" key={round}>{content.marquee.map((item, index) => <span key={index}><b>✦</b>{item}</span>)}</span>)}</div>)}</div></div>
       </section>
 
-      <section className="section section-soft"><div className="container">
+      <section className="section section-soft" data-visit-section="services"><div className="container">
         <div className="section-top">
           <p className="eyebrow"><i /> {content.services.eyebrow}</p>
           <p className="side-note">{content.services.sideNote}</p>
@@ -99,7 +99,7 @@ export default async function Home() {
         />
       ) : null}
 
-      <section className="statement section-navy visual-home-statement">
+      <section className="statement section-navy visual-home-statement" data-visit-section="pov">
         <div className="container">
           <div>
           <p className="eyebrow"><i /> {content.pointOfView.eyebrow}</p>
@@ -109,7 +109,7 @@ export default async function Home() {
         </div>
       </section>
 
-      {FEATURES.portfolio && featuredWork.length > 0 ? <section className="work-preview section section-white">
+      {FEATURES.portfolio && featuredWork.length > 0 ? <section className="work-preview section section-white" data-visit-section="work">
         <div className="container">
           <div className="section-top">
             <p className="eyebrow"><i /> {content.work.eyebrow}</p>
@@ -120,7 +120,7 @@ export default async function Home() {
         </div>
       </section> : null}
 
-      <section className="section section-soft">
+      <section className="section section-soft" data-visit-section="blog">
         <div className="container">
           <div className="section-top">
             <p className="eyebrow"><i /> {content.insights.eyebrow}</p>
@@ -134,7 +134,7 @@ export default async function Home() {
         </div>
       </section>
 
-      <section className="contact section-accent visual-home-contact">
+      <section className="contact section-accent visual-home-contact" data-visit-section="contact">
         <div className="container contact-inner">
           <div>
           <p className="eyebrow"><i /> {content.contact.eyebrow}</p>

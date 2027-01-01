@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Script from "next/script";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { NavigationProgress } from "@/components/loading/navigation";
+import { WebsiteVisitTracker } from "@/components/website-visit-tracker";
 import { BRAND_ICONS } from "@/lib/brand";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/structured-data";
 import "./globals.css";
@@ -36,6 +37,7 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
+  const visitBackendUrl = (process.env.NEXT_PUBLIC_PORTAL_API_URL || process.env.PORTAL_API_URL || "").replace(/\/$/, "");
   return (
     <html
       lang="en-IN"
@@ -61,6 +63,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         {/* One page loader for every page and panel tab; see src/components/loading. */}
         <NavigationProgress />
+        <WebsiteVisitTracker backendUrl={visitBackendUrl} />
         {children}
       </body>
     </html>

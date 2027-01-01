@@ -39,7 +39,7 @@ export function HomepageOffers({
     .slice(0, HOMEPAGE_CARD_LIMIT);
 
   return (
-    <section className="section section-white home-offers" id="offers">
+    <section className="section section-white home-offers" id="offers" data-visit-section="offers">
       <div className="container">
         {running.length > 0 ? (
           <>

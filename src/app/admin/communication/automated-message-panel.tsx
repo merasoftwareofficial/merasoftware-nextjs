@@ -40,7 +40,7 @@ type MessageStep = TimingSlot & { libraryId?: string; libraryName?: string; chan
 type TemplateItem = { id: string; name: string; channel: Channel; subject: string; text: string; isDefault: boolean };
 type SingleMsg = { channel: Channel; subject: string; text: string; templates: TemplateItem[] };
 
-type LibraryKind = "template" | "reminder";
+type LibraryKind = "template" | "reminder" | "manual_message";
 type LibraryAudience = "client" | "admin" | "both";
 type LibraryItem = {
   id: string;
@@ -6715,7 +6715,7 @@ function FormDialog({
   </div>;
 }
 
-type ListViewTab = "trails" | "templates" | "reminders" | "upcoming" | "followups";
+type ListViewTab = "trails" | "templates" | "reminders" | "manual" | "upcoming" | "followups";
 
 type DerivedTemplateRow = {
   rowKey: string;
@@ -7009,6 +7009,9 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
 
   // 5 View Tabs + Filters (derived SSOT from saved trails)
   const [viewTab, setViewTab] = useState<ListViewTab>("trails");
+  const [manualDraft, setManualDraft] = useState<{ id?: string; name: string; channel: Channel; subject: string; text: string } | null>(null);
+  const [manualBusy, setManualBusy] = useState(false);
+  const [manualError, setManualError] = useState("");
   const [mountedSchedTabs, setMountedSchedTabs] = useState<{ upcoming: boolean; followups: boolean }>({ upcoming: false, followups: false });
   useEffect(() => {
     if (viewTab === "upcoming" || viewTab === "followups") {
@@ -7288,6 +7291,52 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
     return true;
   }), [allReminderRows, filterTrigger, filterScope, filterAudience, filterChannel, filterStatus, normalizedQuery, matchesSearch]);
 
+  const filteredManualMessages = useMemo(() => {
+    const q = filterQuery.trim().toLowerCase();
+    return libraryItems.filter(item => {
+      if (item.kind !== "manual_message") return false;
+      if (filterChannel && item.channel !== filterChannel) return false;
+      if (filterAudience && item.audience !== filterAudience && item.audience !== "both") return false;
+      if (q) {
+        const hay = `${item.name} ${item.subject} ${item.text}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [libraryItems, filterChannel, filterAudience, filterQuery]);
+
+  const saveManualDraft = async () => {
+    if (!manualDraft || manualBusy) return;
+    const name = manualDraft.name.trim();
+    const text = manualDraft.text.trim();
+    if (!name) { setManualError("Enter a manual message name."); return; }
+    if (!text) { setManualError("Enter the message text."); return; }
+    setManualBusy(true);
+    setManualError("");
+    const res = await libraryCtx.upsertItem({
+      id: manualDraft.id || "",
+      kind: "manual_message",
+      audience: "client",
+      name,
+      channel: manualDraft.channel,
+      subject: manualDraft.subject,
+      text: manualDraft.text,
+    });
+    setManualBusy(false);
+    if (!res.ok) {
+      setManualError(res.error || "Could not save manual message.");
+      return;
+    }
+    setManualDraft(null);
+  };
+
+  const removeManualItem = async (id: string) => {
+    if (manualBusy) return;
+    setManualBusy(true);
+    await libraryCtx.deleteItem(id);
+    setManualBusy(false);
+  };
+
   const templateCards = useMemo(() => {
     const map = new Map<string, {
       cardKey: string;
@@ -7516,6 +7565,10 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
         <button type="button" role="tab" aria-selected={viewTab === "reminders"} className={s.viewTab} data-active={viewTab === "reminders"} onClick={() => setViewTab("reminders")}>
           <span>Reminders</span>
           <span className={s.tabCount}>{filteredReminders.length}</span>
+        </button>
+        <button type="button" role="tab" aria-selected={viewTab === "manual"} className={s.viewTab} data-active={viewTab === "manual"} onClick={() => setViewTab("manual")}>
+          <span>Manual Messages</span>
+          <span className={s.tabCount}>{filteredManualMessages.length}</span>
         </button>
         <button type="button" role="tab" aria-selected={viewTab === "upcoming"} className={s.viewTab} data-active={viewTab === "upcoming"} onClick={() => setViewTab("upcoming")}>
           <span>Upcoming Schedule</span>
@@ -7808,6 +7861,119 @@ export function AutomatedMessagesPanel({ active }: { active: boolean }) {
           })}
         </div>
       )
+    ) : viewTab === "manual" ? (
+      <div className={s.list}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 8 }}>
+          <p className={s.hint} style={{ margin: 0 }}>Saved manual messages used when sending messages directly on a lead.</p>
+          <button
+            type="button"
+            className={s.btnPrimary}
+            onClick={() => {
+              setManualError("");
+              setManualDraft({ name: "", channel: "whatsapp", subject: "", text: "" });
+            }}
+          >
+            + New Manual Message
+          </button>
+        </div>
+
+        {manualDraft ? (
+          <article className={s.card} style={{ marginBottom: 12 }}>
+            <div style={{ display: "grid", gap: 10 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 180px", gap: 10 }}>
+                <input
+                  type="text"
+                  className={s.textInput}
+                  maxLength={100}
+                  value={manualDraft.name}
+                  onChange={e => setManualDraft(curr => (curr ? { ...curr, name: e.target.value } : curr))}
+                  placeholder="Manual message name..."
+                />
+                <select
+                  className={s.textInput}
+                  value={manualDraft.channel}
+                  onChange={e => setManualDraft(curr => (curr ? { ...curr, channel: e.target.value as Channel } : curr))}
+                >
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="email">Email</option>
+                  <option value="both">Both</option>
+                </select>
+              </div>
+              {manualDraft.channel !== "whatsapp" ? (
+                <input
+                  type="text"
+                  className={s.textInput}
+                  maxLength={300}
+                  value={manualDraft.subject}
+                  onChange={e => setManualDraft(curr => (curr ? { ...curr, subject: e.target.value } : curr))}
+                  placeholder="Email subject (optional)"
+                />
+              ) : null}
+              <textarea
+                className={s.textInput}
+                rows={4}
+                value={manualDraft.text}
+                onChange={e => setManualDraft(curr => (curr ? { ...curr, text: e.target.value } : curr))}
+                placeholder="Write manual message text..."
+              />
+              {manualError ? <p className={s.errorText} style={{ margin: 0 }}>{manualError}</p> : null}
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                <button type="button" className={s.btnGhost} disabled={manualBusy} onClick={() => { setManualDraft(null); setManualError(""); }}>Cancel</button>
+                <button type="button" className={s.btnPrimary} disabled={manualBusy} onClick={() => void saveManualDraft()}>{manualBusy ? "Saving..." : "Save Manual Message"}</button>
+              </div>
+            </div>
+          </article>
+        ) : null}
+
+        {filteredManualMessages.length === 0 ? (
+          <div className={s.emptyState}>
+            <strong>No manual messages yet</strong>
+            <span>Create a manual message here or from any Lead&apos;s Send Message popup under Manual Messages.</span>
+          </div>
+        ) : (
+          filteredManualMessages.map(item => (
+            <article key={item.id} className={s.card}>
+              <div className={s.cardHead}>
+                <div className={s.cardIdentity}>
+                  <div className={s.cardBadges}>
+                    <span className={s.badge}>{channelLabel(item.channel)}</span>
+                  </div>
+                  <h3>{item.name}</h3>
+                </div>
+                <div className={s.cardActions}>
+                  <button
+                    type="button"
+                    className={s.btnGhost}
+                    onClick={() => {
+                      setManualError("");
+                      setManualDraft({
+                        id: item.id,
+                        name: item.name,
+                        channel: item.channel,
+                        subject: item.subject || "",
+                        text: item.text || "",
+                      });
+                    }}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className={s.btnDanger}
+                    disabled={manualBusy}
+                    onClick={() => void removeManualItem(item.id)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+              <p className={s.listSummary} style={{ whiteSpace: "pre-wrap" }}>
+                {item.subject ? `${item.subject} — ` : ""}{item.text}
+              </p>
+            </article>
+          ))
+        )}
+      </div>
     ) : null}
 
     {mountedSchedTabs.upcoming && (
