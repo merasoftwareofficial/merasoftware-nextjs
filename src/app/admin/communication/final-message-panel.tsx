@@ -20,10 +20,10 @@ async function api<T>(path: string, method = "GET", body?: unknown, signal?: Abo
   return result.data;
 }
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Request failed.";
-const COUNTS: [string[], string][] = [[["review", "queued"], "being sent"], [["waiting"], "waiting for a reply"], [["replied"], "replied"], [["dead"], "moved to Dead"], [["came-back"], "came back after closure"], [["not-sent"], "not sent"], [["email-only"], "by email only"]];
+const COUNTS: [string[], string][] = [[["review", "queued"], "being sent"], [["waiting"], "waiting for a reply"], [["replied"], "replied"], [["dead"], "moved to Not Interested"], [["came-back"], "came back after closure"], [["not-sent"], "not sent"], [["email-only"], "by email only"]];
 const CHOICES: { id: Choice; label: string; done: string }[] = [
-  { id: "interested", label: "Interested", done: "Moved to Neutral." },
-  { id: "dead", label: "Mark Dead", done: "Moved to Dead." },
+  { id: "interested", label: "Interested", done: "Moved to Ongoing." },
+  { id: "dead", label: "Mark Not Interested", done: "Moved to Not Interested." },
   { id: "keep", label: "Keep Negative", done: "Kept in Negative." },
 ];
 
@@ -123,7 +123,7 @@ export function FinalMessagePanel({ active = true }: { active?: boolean }) {
     <label className={s.field}>Time limit, in hours
       <input className={a.message} aria-label="Time limit, in hours" type="number" min={status?.minHours ?? 1} max={status?.maxHours ?? 720} step={1} value={hours} disabled={busy || !status} onChange={event => setDraft(event.target.value)} />
     </label>
-    <p className={s.note}>This setting fills the time limit in the message and sets how long the system waits. With no reply, a lead moves to Dead or a client&apos;s behaviour becomes Dead.</p>
+    <p className={s.note}>This setting fills the time limit in the message and sets how long the system waits. With no reply, a lead moves to Not Interested or a client&apos;s category becomes Not Interested.</p>
     <div className={s.actions}>
       <button type="button" disabled={busy || !status || draft === null || draft.trim() === String(status.hours)} onClick={() => void saveTime()}>{busy ? "Working…" : "Save time limit"}</button>
     </div>

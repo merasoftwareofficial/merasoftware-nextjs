@@ -304,7 +304,7 @@ export function OfferCampaignsPanel({
 
   const loadAudiences = useCallback(
     async (signal?: AbortSignal) => {
-      const query = `audiences?channel=${channel}${selectedKey ? `&selected=${encodeURIComponent(selectedKey)}` : ""}`;
+      const query = `audiences?channel=${channel}`;
       const next = await broadcastApi<BroadcastCatalog>(query, "GET", undefined, signal);
       if (signal?.aborted) return;
       if (!channelChosen.current && next.defaultChannel && ["whatsapp", "email", "both"].includes(next.defaultChannel)) {
@@ -317,9 +317,9 @@ export function OfferCampaignsPanel({
         if (offerSub) setGroups([offerSub.id]);
       }
       setCatalog(next);
-      setAdminCache(`comm:campaigns:audiences:${channel}:${selectedKey}`, next, { domain: "campaigns" });
+      setAdminCache(`comm:campaigns:audiences:${channel}`, next, { domain: "campaigns" });
     },
-    [channel, selectedKey]
+    [channel]
   );
 
   const loadSubscribers = useCallback(
@@ -405,10 +405,10 @@ export function OfferCampaignsPanel({
       }),
     liveActive,
     0,
-    `${channel}:${selectedKey}`,
+    channel,
     "",
     {
-      cacheKey: `comm:campaigns:audiences:${channel}:${selectedKey}`,
+      cacheKey: `comm:campaigns:audiences:${channel}`,
       domain: "campaigns",
       listenDomains: ["communication", "leads"],
       onCached: cached => setCatalog(cached),
@@ -516,8 +516,10 @@ export function OfferCampaignsPanel({
     () => groups.map(id => catalog?.groups.find(row => row.id === id)).filter((row): row is BroadcastGroup => Boolean(row)),
     [groups, catalog]
   );
-  const summary: AudienceSummary | null =
-    groups.length === 1 ? selectedGroupRows[0] || catalog?.selected || null : catalog?.selected || null;
+  const selectedTotalEstimate = useMemo(
+    () => selectedGroupRows.reduce((sum, row) => sum + (row.total || 0), 0),
+    [selectedGroupRows]
+  );
   const hasBlockedGroup = selectedGroupRows.some(row => row.blocked);
 
   const offerSubGroup = useMemo(
@@ -553,12 +555,12 @@ export function OfferCampaignsPanel({
   const canSaveTemplate = templateId ? isDirty : hasContent;
   const canSend =
     !busy &&
+    !eligibilityBusy &&
     !captionTooLong &&
     !usesOfferTokenWithoutOffer &&
     Boolean(catalog?.jobsEnabled) &&
     catalog?.channel === channel &&
     groups.length > 0 &&
-    Boolean(summary?.count) &&
     !hasBlockedGroup &&
     (channel === "whatsapp" || Boolean(subject.trim())) &&
     hasContent;
@@ -672,15 +674,21 @@ export function OfferCampaignsPanel({
     }
   }
 
-  function addGroup(id: string) {
-    if (!id || groups.includes(id)) return;
+  function toggleGroup(id: string) {
+    if (!id) return;
     const found = catalog?.groups.find(row => row.id === id);
     if (found?.blocked) return;
-    setGroups(prev => [...prev, id]);
+    setGroups(prev => (prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]));
   }
 
-  function removeGroup(id: string) {
-    setGroups(prev => prev.filter(item => item !== id));
+  function selectAllInKind(kind: "leads" | "clients") {
+    const ids = (kind === "leads" ? leadGroups : clientGroups).filter(row => !row.blocked).map(row => row.id);
+    setGroups(prev => [...new Set([...prev, ...ids])]);
+  }
+
+  function clearKind(kind: "leads" | "clients") {
+    const ids = new Set((kind === "leads" ? leadGroups : clientGroups).map(row => row.id));
+    setGroups(prev => prev.filter(id => !ids.has(id)));
   }
 
   function showVarTip(el: HTMLElement, ph: OfferPlaceholder) {
@@ -801,40 +809,38 @@ export function OfferCampaignsPanel({
   }
 
   useEffect(() => {
-    if (!createOpen || !selectedKey) {
-      setEligibility(null);
-      return;
-    }
-    const ctrl = new AbortController();
+    setEligibility(null);
+  }, [createOpen, selectedKey, channel, selectedOfferSlug, templateId, deliveryFilterMode, rebootCycle, messageText]);
+
+  async function checkEligibilityFinal() {
+    if (!selectedKey || eligibilityBusy) return;
     setEligibilityBusy(true);
-    void broadcastApi<EligibilityPreview>(
-      "eligibility",
-      "POST",
-      {
-        audience: selectedKey,
-        channel,
-        offerSlug: selectedOfferSlug || "",
-        packageId: selectedOffer?.packageId || "",
-        packageIds: selectedOffer?.packageIds || [],
-        offerEndsAt: selectedOffer?.endsAt || "",
-        templateId: templateId || undefined,
-        deliveryMode: deliveryFilterMode,
-        rebootCycle,
-        requireName: /\{\{\s*name\s*\}\}/.test(messageText),
-      },
-      ctrl.signal
-    )
-      .then(res => {
-        if (!ctrl.signal.aborted) setEligibility(res);
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setEligibility(null);
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setEligibilityBusy(false);
-      });
-    return () => ctrl.abort();
-  }, [createOpen, selectedKey, channel, selectedOfferSlug, selectedOffer?.packageId, selectedOffer?.packageIds, selectedOffer?.endsAt, templateId, deliveryFilterMode, rebootCycle, messageText, frequencyEnabled, maxPerOffer, minGapDays]);
+    setError("");
+    try {
+      const res = await broadcastApi<EligibilityPreview>(
+        "eligibility",
+        "POST",
+        {
+          audience: selectedKey,
+          channel,
+          offerSlug: selectedOfferSlug || "",
+          packageId: selectedOffer?.packageId || "",
+          packageIds: selectedOffer?.packageIds || [],
+          offerEndsAt: selectedOffer?.endsAt || "",
+          templateId: templateId || undefined,
+          deliveryMode: deliveryFilterMode,
+          rebootCycle,
+          requireName: /\{\{\s*name\s*\}\}/.test(messageText),
+        }
+      );
+      setEligibility(res);
+    } catch (err) {
+      setEligibility(null);
+      setError(broadcastErrorText(err));
+    } finally {
+      setEligibilityBusy(false);
+    }
+  }
 
   useEffect(() => {
     setRebootCycle(false);
@@ -1266,7 +1272,7 @@ export function OfferCampaignsPanel({
                       <td>{g.kind === "clients" ? "Clients" : "Leads"}</td>
                       <td>{g.total}</td>
                       <td><strong>{g.count}</strong></td>
-                      <td>{g.whatsappCount || 0} WA / {g.emailCount || 0} Email</td>
+                      <td>{g.whatsappCount || 0} WhatsApp / {g.emailCount || 0} Email</td>
                       <td>
                         <span className={`${s.badge} ${g.blocked ? s.badgeBad : s.badgeOk}`}>
                           {g.blocked ? "Blocked" : "Eligible"}
@@ -1295,7 +1301,7 @@ export function OfferCampaignsPanel({
                   setSubPage(1);
                   void loadSubscribers(nextGroup, subSearch, 1);
                 }}
-                options={(catalog?.groups || [{ id: "leads:OfferSubscription", label: "Offer Subscription" }]).map(g => ({
+                options={(catalog?.groups || [{ id: "leads:OfferSubscription", label: "Subscribed" }]).map(g => ({
                   value: g.id,
                   label: g.label,
                 }))}
@@ -1459,169 +1465,127 @@ export function OfferCampaignsPanel({
             </div>
 
             <div className={s.field}>
-              <span className={s.fieldLabel}>2. Target Audience (Multi-select)</span>
-              <CapsuleSelect
-                ariaLabel="Target Audience"
-                className={s.fullCapsule}
-                value=""
-                disabled={busy || !catalog}
-                onChange={val => addGroup(val)}
-                options={((): CapsuleOption<string>[] => {
-                  const opts: CapsuleOption<string>[] = [{
-                    value: "",
-                    label: !catalog ? "Loading groups…" : groups.length ? "Add another Lead or Client group…" : "Choose Target Audience…",
-                  }];
-                  if (selectedOffer) {
-                    const targetGroupId = `offer_targets:${selectedOffer.slug}`;
-                    opts.push({ value: "__hdr_offer_target", label: "── Selected Offer ──", disabled: true });
-                    opts.push({
-                      value: targetGroupId,
-                      label: `Target Audience: ${selectedOffer.title}${offerTargetCount !== null ? ` (${offerTargetCount})` : ""}${groups.includes(targetGroupId) ? " · selected" : ""}`,
-                      disabled: groups.includes(targetGroupId),
-                    });
-                  }
-                  if (leadGroups.length > 0) {
-                    opts.push({ value: "__hdr_leads", label: "── Leads ──", disabled: true });
-                    for (const row of leadGroups) {
-                      opts.push({
-                        value: row.id,
-                        label: `${row.label} (${row.total})${row.blocked ? " · blocked" : groups.includes(row.id) ? " · selected" : ""}`,
-                        disabled: row.blocked || groups.includes(row.id),
-                      });
-                    }
-                  }
-                  if (clientGroups.length > 0) {
-                    opts.push({ value: "__hdr_clients", label: "── Clients ──", disabled: true });
-                    for (const row of clientGroups) {
-                      opts.push({
-                        value: row.id,
-                        label: `${row.label} (${row.total})${row.blocked ? " · blocked" : groups.includes(row.id) ? " · selected" : ""}`,
-                        disabled: row.blocked || groups.includes(row.id),
-                      });
-                    }
-                  }
-                  return opts;
-                })()}
-              />
-              {groups.length > 0 && (
-                <div className={s.chips}>
-                  {groups.map(id => {
-                    const item = catalog?.groups.find(row => row.id === id);
-                    const chipLabel = id.startsWith("offer_targets:")
-                      ? (() => {
-                          const slug = id.slice("offer_targets:".length);
-                          const matchedOffer = offers.find(o => o.slug === slug);
-                          return `Target Audience: ${matchedOffer?.title || slug}`;
-                        })()
-                      : item
-                        ? `${item.kind === "clients" ? "Clients" : "Leads"}: ${item.label}`
-                        : id;
-                    return (
-                      <span key={id} className={s.chip}>
-                        {chipLabel}
-                        <button type="button" className={s.chipRemove} disabled={busy} onClick={() => removeGroup(id)}>
-                          ×
-                        </button>
-                      </span>
-                    );
-                  })}
-                  {groups.length > 1 && (
-                    <button type="button" className={s.btnSecondary} disabled={busy} onClick={() => setGroups([])}>
-                      Clear all
-                    </button>
+              <div className={s.cardHead}>
+                <span className={s.fieldLabel}>2. Target Audience (Select multiple stages)</span>
+                <span className={s.muted} style={{ fontSize: 12 }}>
+                  {groups.length} {groups.length === 1 ? "stage" : "stages"} selected
+                  {selectedTotalEstimate > 0 ? ` · about ${selectedTotalEstimate} records` : ""}
+                  {groups.length > 0 && (
+                    <>
+                      {" · "}
+                      <button type="button" className={s.inlineLinkBtn} disabled={busy} onClick={() => setGroups([])}>
+                        Clear all
+                      </button>
+                    </>
                   )}
-                </div>
-              )}
-              {summary && (
-                <>
-                  <p className={s.muted}>
-                    {summary.total} people · {summary.whatsappCount || 0} WhatsApp · {summary.emailCount || 0} Email
-                    {" · "}Excluded: {summary.excluded.invalidPhone} invalid phone, {summary.excluded.doNotDisturb || 0} blocked, {summary.excluded.noName} no name
-                    {channel !== "whatsapp" ? `, ${summary.excluded.invalidEmail || 0} invalid email` : ""}.
-                  </p>
-                  <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0", display: "grid", gap: 8 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                      <span style={{ fontSize: 12.5, fontWeight: 700, color: "#0f172a" }}>
-                        Duplicate &amp; Frequency Protection
-                      </span>
-                      <span style={{ fontSize: 12, color: "#475569" }}>
-                        {eligibilityBusy ? (
-                          "Checking live eligibility…"
-                        ) : eligibility ? (
-                          <>
-                            Total in stage: <strong>{eligibility.totalInAudience}</strong>
-                            {" · "}Will send: <strong>{eligibility.eligibleCount}</strong>
-                            {" · "}Skipped: <strong>{eligibility.skippedAlreadySent + eligibility.skippedGap}</strong>
-                            {(eligibility.skippedAlreadySent > 0 || eligibility.skippedGap > 0) && (
-                              <> ({eligibility.skippedAlreadySent} already sent · {eligibility.skippedGap} in gap)</>
-                            )}
-                          </>
-                        ) : (
-                          <>Total in stage: <strong>{summary.total}</strong> · Eligible: <strong>{summary.count}</strong></>
-                        )}
-                      </span>
-                    </div>
-                    {eligibility?.isExtendedOffer && eligibility.priorCycleSentCount > 0 && deliveryFilterMode === "only_new" && (
-                      <div style={{ padding: "8px 10px", borderRadius: 8, background: "#eff6ff", border: "1px solid #bfdbfe", display: "grid", gap: 6 }}>
-                        <span style={{ fontSize: 12, fontWeight: 700, color: "#1e3a8a" }}>
-                          Offer Extended — {eligibility.priorCycleSentCount} recipient{eligibility.priorCycleSentCount === 1 ? "" : "s"} already received this offer in the previous round
-                        </span>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
-                          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: "#1e3a8a", cursor: "pointer" }}>
+                </span>
+              </div>
+
+              {!catalog ? (
+                <p className={s.muted}>Loading stages…</p>
+              ) : (
+                <div className={s.stagePickerWrap}>
+                  {selectedOffer && (() => {
+                    const targetGroupId = `offer_targets:${selectedOffer.slug}`;
+                    const checked = groups.includes(targetGroupId);
+                    return (
+                      <div className={s.stageSection}>
+                        <div className={s.stageSectionHead}>
+                          <span className={s.stageSectionTitle}>Selected Offer</span>
+                        </div>
+                        <div className={s.stageCheckGrid}>
+                          <label className={`${s.stageCheckItem} ${checked ? s.stageCheckItemActive : ""}`}>
                             <input
-                              type="radio"
-                              name="offerRebootChoice"
-                              checked={!rebootCycle}
+                              type="checkbox"
+                              checked={checked}
                               disabled={busy}
-                              onChange={() => setRebootCycle(false)}
+                              onChange={() => toggleGroup(targetGroupId)}
                             />
-                            Keep previous excluded (send only to new leads)
-                          </label>
-                          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: "#1e3a8a", cursor: "pointer" }}>
-                            <input
-                              type="radio"
-                              name="offerRebootChoice"
-                              checked={rebootCycle}
-                              disabled={busy}
-                              onChange={() => setRebootCycle(true)}
-                            />
-                            Fresh reboot for extended offer (treat as new for everyone)
+                            <span>Target Audience: {selectedOffer.title}</span>
+                            {offerTargetCount !== null && <span className={s.stageCheckCount}>{offerTargetCount}</span>}
                           </label>
                         </div>
                       </div>
-                    )}
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
-                        <input
-                          type="radio"
-                          name="deliveryFilterMode"
-                          checked={deliveryFilterMode === "only_new"}
-                          disabled={busy}
-                          onChange={() => setDeliveryFilterMode("only_new")}
-                        />
-                        Exclude old clients (send to new / eligible only)
-                      </label>
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 500, cursor: "pointer", color: "#475569" }}>
-                        <input
-                          type="radio"
-                          name="deliveryFilterMode"
-                          checked={deliveryFilterMode === "ignore_limits"}
-                          disabled={busy}
-                          onChange={() => setDeliveryFilterMode("ignore_limits")}
-                        />
-                        Include old clients (send to everyone in stage)
-                      </label>
+                    );
+                  })()}
+
+                  {leadGroups.length > 0 && (
+                    <div className={s.stageSection}>
+                      <div className={s.stageSectionHead}>
+                        <span className={s.stageSectionTitle}>Leads</span>
+                        <div className={s.stageSectionActions}>
+                          <button type="button" className={s.inlineLinkBtn} disabled={busy} onClick={() => selectAllInKind("leads")}>
+                            Select all
+                          </button>
+                          <button type="button" className={s.inlineLinkBtn} disabled={busy} onClick={() => clearKind("leads")}>
+                            Clear
+                          </button>
+                        </div>
+                      </div>
+                      <div className={s.stageCheckGrid}>
+                        {leadGroups.map(row => {
+                          const checked = groups.includes(row.id);
+                          return (
+                            <label
+                              key={row.id}
+                              className={`${s.stageCheckItem} ${checked ? s.stageCheckItemActive : ""} ${row.blocked ? s.stageCheckItemBlocked : ""}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={busy || row.blocked}
+                                onChange={() => toggleGroup(row.id)}
+                              />
+                              <span>{row.label}{row.blocked ? " (Blocked)" : ""}</span>
+                              <span className={s.stageCheckCount}>{row.total}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <p className={s.muted} style={{ margin: 0, fontSize: 11.5 }}>
-                      {deliveryFilterMode === "only_new"
-                        ? frequencyEnabled
-                          ? `Active rules: Max ${maxPerOffer}x per Offer + Package · ${minGapDays}d minimum gap between messages.`
-                          : "Duplicate/gap protection is turned off; all eligible stage contacts will receive this."
-                        : "Override active: All eligible recipients in the selected stage will receive this campaign."}
-                    </p>
-                  </div>
-                </>
+                  )}
+
+                  {clientGroups.length > 0 && (
+                    <div className={s.stageSection}>
+                      <div className={s.stageSectionHead}>
+                        <span className={s.stageSectionTitle}>Clients</span>
+                        <div className={s.stageSectionActions}>
+                          <button type="button" className={s.inlineLinkBtn} disabled={busy} onClick={() => selectAllInKind("clients")}>
+                            Select all
+                          </button>
+                          <button type="button" className={s.inlineLinkBtn} disabled={busy} onClick={() => clearKind("clients")}>
+                            Clear
+                          </button>
+                        </div>
+                      </div>
+                      <div className={s.stageCheckGrid}>
+                        {clientGroups.map(row => {
+                          const checked = groups.includes(row.id);
+                          return (
+                            <label
+                              key={row.id}
+                              className={`${s.stageCheckItem} ${checked ? s.stageCheckItemActive : ""} ${row.blocked ? s.stageCheckItemBlocked : ""}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={busy || row.blocked}
+                                onChange={() => toggleGroup(row.id)}
+                              />
+                              <span>{row.label}{row.blocked ? " (Blocked)" : ""}</span>
+                              <span className={s.stageCheckCount}>{row.total}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
+
+              <p className={s.muted} style={{ margin: 0, fontSize: 12 }}>
+                Only Unsubscribed contacts are blocked. All other selected stages will be processed together at the final step.
+              </p>
             </div>
 
             <div className={s.tplEditorBody}>
@@ -2059,6 +2023,90 @@ export function OfferCampaignsPanel({
               </div>
             </div>
 
+            <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0", display: "grid", gap: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: "#0f172a" }}>
+                  6. Final Audience Check &amp; Frequency Protection
+                </span>
+                <button
+                  type="button"
+                  className={s.btnSecondary}
+                  disabled={busy || eligibilityBusy || !groups.length}
+                  onClick={() => void checkEligibilityFinal()}
+                >
+                  {eligibilityBusy ? "Processing…" : "Check Final Recipients"}
+                </button>
+              </div>
+              {eligibility && (
+                <span style={{ fontSize: 12.5, color: "#334155" }}>
+                  Total in selected stages: <strong>{eligibility.totalInAudience}</strong>
+                  {" · "}Will send: <strong>{eligibility.eligibleCount}</strong>
+                  {" · "}Skipped: <strong>{eligibility.skippedAlreadySent + eligibility.skippedGap}</strong>
+                  {(eligibility.skippedAlreadySent > 0 || eligibility.skippedGap > 0) && (
+                    <> ({eligibility.skippedAlreadySent} already sent · {eligibility.skippedGap} within minimum gap)</>
+                  )}
+                </span>
+              )}
+              {eligibility?.isExtendedOffer && eligibility.priorCycleSentCount > 0 && deliveryFilterMode === "only_new" && (
+                <div style={{ padding: "8px 10px", borderRadius: 8, background: "#eff6ff", border: "1px solid #bfdbfe", display: "grid", gap: 6 }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "#1e3a8a" }}>
+                    Offer Extended — {eligibility.priorCycleSentCount} {eligibility.priorCycleSentCount === 1 ? "recipient" : "recipients"} already received this offer in the previous round
+                  </span>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: "#1e3a8a", cursor: "pointer" }}>
+                      <input
+                        type="radio"
+                        name="offerRebootChoice"
+                        checked={!rebootCycle}
+                        disabled={busy}
+                        onChange={() => setRebootCycle(false)}
+                      />
+                      Keep previous excluded (send only to new leads)
+                    </label>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: "#1e3a8a", cursor: "pointer" }}>
+                      <input
+                        type="radio"
+                        name="offerRebootChoice"
+                        checked={rebootCycle}
+                        disabled={busy}
+                        onChange={() => setRebootCycle(true)}
+                      />
+                      Fresh reboot for extended offer (treat as new for everyone)
+                    </label>
+                  </div>
+                </div>
+              )}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
+                  <input
+                    type="radio"
+                    name="deliveryFilterMode"
+                    checked={deliveryFilterMode === "only_new"}
+                    disabled={busy}
+                    onChange={() => setDeliveryFilterMode("only_new")}
+                  />
+                  Exclude old clients (send to new or eligible only)
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 500, cursor: "pointer", color: "#475569" }}>
+                  <input
+                    type="radio"
+                    name="deliveryFilterMode"
+                    checked={deliveryFilterMode === "ignore_limits"}
+                    disabled={busy}
+                    onChange={() => setDeliveryFilterMode("ignore_limits")}
+                  />
+                  Include old clients (send to everyone in selected stages)
+                </label>
+              </div>
+              <p className={s.muted} style={{ margin: 0, fontSize: 11.5 }}>
+                {deliveryFilterMode === "only_new"
+                  ? frequencyEnabled
+                    ? `Active rules: Maximum ${maxPerOffer} ${maxPerOffer === 1 ? "time" : "times"} per Offer and Package · ${minGapDays} ${minGapDays === 1 ? "day" : "days"} minimum gap between messages.`
+                    : "Duplicate and gap protection is turned off; all eligible contacts in selected stages will receive this."
+                  : "Override active: All eligible recipients in the selected stages will receive this campaign."}
+              </p>
+            </div>
+
             <div className={s.btnRow} style={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
               <button
                 type="button"
@@ -2071,9 +2119,9 @@ export function OfferCampaignsPanel({
               <span className={s.muted} style={{ margin: 0, fontSize: 12 }}>
                 {deliveryFilterMode === "only_new"
                   ? frequencyEnabled
-                    ? `Protection ON (${maxPerOffer}/offer · ${minGapDays}d gap)`
+                    ? `Protection ON (Maximum ${maxPerOffer} per offer · ${minGapDays} ${minGapDays === 1 ? "day" : "days"} gap)`
                     : "Duplicate skip ON (gap limit off)"
-                  : "Override ON: Sending to everyone in selected stage"}
+                  : "Override ON: Sending to everyone in selected stages"}
               </span>
             </div>
 

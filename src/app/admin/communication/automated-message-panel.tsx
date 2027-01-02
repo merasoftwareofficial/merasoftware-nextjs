@@ -3351,7 +3351,7 @@ function InstantAutoMsgBlock({
                 System Action (Optional)
                 <InfoTip text="Runs automatically when this trigger fires (no Follow-up Reminder needed). Uses the same System Actions engine and respects this Template's conditions." />
               </strong>
-              <span className={s.stackHint}>Runs automatically on trigger (e.g. Add Client / Lead to Offer Subscription)</span>
+              <span className={s.stackHint}>Runs automatically on trigger (for example, Add Client or Lead to Subscribed)</span>
             </div>
             <SystemActionsEditor
               actions={state.systemActions || []}

@@ -728,3 +728,91 @@
 .modalDialogWide {
   max-width: 1120px;
 }
+
+.stagePickerWrap {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.stageSection {
+  display: grid;
+  gap: 8px;
+}
+
+.stageSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stageSectionTitle {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #475569;
+}
+
+.stageSectionActions {
+  display: inline-flex;
+  gap: 10px;
+}
+
+.inlineLinkBtn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #0f172a;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.inlineLinkBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.stageCheckGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stageCheckItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+
+.stageCheckItemActive {
+  border-color: #0f172a;
+  background: #eff6ff;
+  font-weight: 600;
+}
+
+.stageCheckItemBlocked {
+  opacity: 0.55;
+  background: #f1f5f9;
+  cursor: not-allowed;
+}
+
+.stageCheckCount {
+  font-size: 0.74rem;
+  color: #64748b;
+}
