@@ -1,5 +1,5 @@
 "use client";
-import { setAdminCache } from "@/lib/admin-cache";
+import { invalidateAdminCacheDomain, setAdminCache } from "@/lib/admin-cache";
 import { useCommunicationRefresh } from "@/lib/communication-live";
 
 import { useCallback, useState } from "react";
@@ -41,10 +41,16 @@ const OUTCOME: Record<string, string> = {
 };
 const REPLY: Record<string, string> = { pending: "Reply waiting", sending: "Reply sending", sent: "Reply sent", failed: "Reply not sent", expired: "Reply expired", cancelled: "Reply cancelled", skipped: "Reply skipped" };
 
-export function AutoReplyPanel({ active = true, onOpenActions }: { active?: boolean; onOpenActions?: () => void }) {
+type ManualTriggerResult = { outcome: string; phone: string; replyQueued: boolean; managedByTrail: boolean };
+
+export function AutoReplyPanel({ active = true, onOpenActions, onBackToQueue }: { active?: boolean; onOpenActions?: () => void; onBackToQueue?: () => void }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [draft, setDraft] = useState<string | null>(null); // null = not being edited
   const [replyDraft, setReplyDraft] = useState<JSONContent | null>(null);
+  const [manualPhone, setManualPhone] = useState("");
+  const [manualName, setManualName] = useState("");
+  const [manualNote, setManualNote] = useState("");
+  const [manualBusy, setManualBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -79,13 +85,106 @@ export function AutoReplyPanel({ active = true, onOpenActions }: { active?: bool
       setNotice(`${title} is ${on ? "On" : "Off"}.${cancelled ? ` ${cancelled} waiting ${cancelled === 1 ? "reply was" : "replies were"} cancelled.` : ""}`);
     });
   }
+  async function runManualTrigger(event: React.FormEvent) {
+    event.preventDefault();
+    if (!manualPhone.trim() || manualBusy) return;
+    setManualBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await api<ManualTriggerResult>("manual-trigger", "POST", {
+        phone: manualPhone.trim(),
+        name: manualName.trim(),
+        note: manualNote.trim(),
+      });
+      invalidateAdminCacheDomain("whatsapp-queue");
+      setManualPhone("");
+      setManualName("");
+      setManualNote("");
+      await refresh();
+      const leadSummary = result.outcome.startsWith("lead")
+        ? "New lead added"
+        : result.outcome.startsWith("updated")
+          ? "Existing lead/client updated"
+          : "Processed";
+      const replySummary = result.managedByTrail
+        ? "Automated Trail triggered."
+        : result.replyQueued
+          ? "Auto Reply queued in Message Queue."
+          : "Reply was already waiting in queue.";
+      setNotice(`${leadSummary} for ${result.phone}. ${replySummary}`);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setManualBusy(false);
+    }
+  }
   const message = draft ?? status?.message ?? "";
   const reply = replyDraft ?? status?.reply;
   const recognise = !!status?.switches.recognise;
   const counts = status?.detected;
   return <section className={s.panel} aria-label="Auto Reply">
+    {onBackToQueue && (
+      <div style={{ marginBottom: 8 }}>
+        <button type="button" className="admin-action" onClick={onBackToQueue}>
+          ← Back to Message Queue
+        </button>
+      </div>
+    )}
     {(error || loadError) && <p role="alert" className={s.error}>{error || loadError}</p>}
     {notice && <p role="status" className={s.notice}>{notice}</p>}
+
+    <form
+      onSubmit={event => void runManualTrigger(event)}
+      style={{
+        display: "grid",
+        gap: 10,
+        padding: 14,
+        borderRadius: 12,
+        border: "1px solid var(--pn-line, #ccdce8)",
+        background: "var(--pn-surface, #f8fbfe)",
+      }}
+    >
+      <div>
+        <strong>Manual Auto-Reply Trigger</strong>
+        <p className={s.note} style={{ marginTop: 4 }}>
+          Use for unique WhatsApp inquiries (such as Instagram/video DMs) that didn&apos;t match the automatic phrase. Creates/updates the Lead and sends the Auto Reply message below.
+        </p>
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <input
+          type="tel"
+          value={manualPhone}
+          disabled={manualBusy}
+          onChange={e => setManualPhone(e.target.value)}
+          placeholder="WhatsApp number * (e.g. 9876543210)"
+          aria-label="WhatsApp number for manual auto-reply"
+          required
+          style={{ flex: "1 1 190px", padding: "7px 11px", borderRadius: 9, border: "1px solid var(--pn-line, #ccdce8)", background: "var(--pn-paper, #fff)" }}
+        />
+        <input
+          type="text"
+          value={manualName}
+          disabled={manualBusy}
+          onChange={e => setManualName(e.target.value)}
+          placeholder="Name (optional)"
+          aria-label="Lead name (optional)"
+          style={{ flex: "1 1 150px", padding: "7px 11px", borderRadius: 9, border: "1px solid var(--pn-line, #ccdce8)", background: "var(--pn-paper, #fff)" }}
+        />
+        <input
+          type="text"
+          value={manualNote}
+          disabled={manualBusy}
+          onChange={e => setManualNote(e.target.value)}
+          placeholder="Their message / source (optional, e.g. Instagram post)"
+          aria-label="Message or source note (optional)"
+          style={{ flex: "2 1 220px", padding: "7px 11px", borderRadius: 9, border: "1px solid var(--pn-line, #ccdce8)", background: "var(--pn-paper, #fff)" }}
+        />
+        <button type="submit" className="admin-action" disabled={manualBusy || !manualPhone.trim()}>
+          {manualBusy ? "Triggering…" : "Trigger Auto Reply"}
+        </button>
+      </div>
+    </form>
     <p className={s.note}>
       Replies and automatic lead updates for WhatsApp ad messages can now be managed as a trail (<strong>WhatsApp ad message received</strong>) in Automated message system.{" "}
       {onOpenActions && <button type="button" className={s.link} onClick={onOpenActions}>Open Automated message system</button>}

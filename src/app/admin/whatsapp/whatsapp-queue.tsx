@@ -36,11 +36,12 @@ export function timeLeft(ms: number) {
 const WHATSAPP_QUEUE_CACHE_KEY = "comm:whatsapp-queue";
 
 /** `active` = the Queue tab is on screen; uses SSOT cache + manual Refresh queue (0 background calls). */
-export function WhatsappQueueView({ active = true }: { active?: boolean }) {
+export function WhatsappQueueView({ active = true, onOpenAutoReply }: { active?: boolean; onOpenAutoReply?: () => void }) {
   const [data, setData] = useState<{ reply: WhatsappUpcoming; offset: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(() => Date.now());
   const [retry, setRetry] = useState(0);
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
@@ -85,8 +86,29 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
     ["Next message", !reply ? undefined : next?.eta ? `in ~${timeLeft(new Date(next.eta).getTime() - now)}` : reply.rows.some(row => row.status === "sending") ? "Sending now" : "—"]];
 
   const rows = reply?.rows || [];
-  const selectedList = rows.map(r => r._id).filter(id => Boolean(selectedIds[id]));
-  const allSelected = rows.length > 0 && selectedList.length === rows.length;
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const queryDigits = normalizedQuery.replace(/\D/g, "");
+  const filteredRows = normalizedQuery
+    ? rows.filter(row => {
+        const hay = [
+          row.recipientName,
+          row.businessName,
+          row.to,
+          phoneLabel(row.to),
+          row.email,
+          row.subject,
+          row.text,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (hay.includes(normalizedQuery)) return true;
+        if (queryDigits && String(row.to || "").includes(queryDigits)) return true;
+        return false;
+      })
+    : rows;
+  const selectedList = filteredRows.map(r => r._id).filter(id => Boolean(selectedIds[id]));
+  const allSelected = filteredRows.length > 0 && selectedList.length === filteredRows.length;
   const isPaused = Boolean(reply?.paused || reply?.stopped === "paused");
 
   async function runQueueAction(path: string, body?: unknown, confirmOpts?: { title: string; message: string; confirmLabel: string }) {
@@ -118,6 +140,15 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
       <div className={styles.toolbar} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <h2 id="queue-title">Waiting messages</h2>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {onOpenAutoReply && (
+            <button
+              type="button"
+              className="admin-action"
+              onClick={onOpenAutoReply}
+            >
+              Manual Auto-Reply
+            </button>
+          )}
           <button
             type="button"
             className="admin-action"
@@ -156,7 +187,7 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
               </button>
             </>
           )}
-          {rows.length > 0 && (
+          {rows.length > 0 && !normalizedQuery && (
             <button
               type="button"
               className="admin-action"
@@ -172,13 +203,42 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
           )}
         </div>
       </div>
+      {rows.length > 0 && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            placeholder="Search by client name, business name, or number…"
+            aria-label="Search waiting messages by client name, business name, or number"
+            style={{
+              flex: "1 1 260px",
+              maxWidth: 420,
+              padding: "7px 12px",
+              borderRadius: 10,
+              border: "1px solid var(--pn-line, #ccdce8)",
+              background: "var(--pn-paper, #ffffff)",
+              color: "inherit",
+              fontSize: "0.9rem",
+            }}
+          />
+          {normalizedQuery && (
+            <>
+              <span className={styles.muted}>
+                Showing {filteredRows.length.toLocaleString("en-IN")} of {rows.length.toLocaleString("en-IN")}
+              </span>
+              <button type="button" className="admin-action" onClick={() => setSearchQuery("")}>Clear</button>
+            </>
+          )}
+        </div>
+      )}
       <p className={styles.muted}>WhatsApp &amp; Email messages waiting to leave. Paused messages stay on hold while the rest continue in order. Stopping a message deletes it permanently.</p>
-      {!reply ? !error && <Loader label="Loading the queue…" /> : !rows.length ? <p>The queue is empty. A new message leaves within about 10 seconds.</p> : <div className={styles.tableWrap}><table className={`${styles.table} ${own.queueTable}`}>
+      {!reply ? !error && <Loader label="Loading the queue…" /> : !rows.length ? <p>The queue is empty. A new message leaves within about 10 seconds.</p> : !filteredRows.length ? <p>No waiting messages match &ldquo;{searchQuery.trim()}&rdquo;.</p> : <div className={styles.tableWrap}><table className={`${styles.table} ${own.queueTable}`}>
         <colgroup>
           <col style={{ width: 36 }} />
           <col style={{ width: 44 }} />
           <col style={{ width: 88 }} />
-          <col style={{ width: 170 }} />
+          <col style={{ width: 195 }} />
           <col />
           <col style={{ width: 110 }} />
           <col style={{ width: 145 }} />
@@ -195,18 +255,24 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
               disabled={busy}
               onChange={e => {
                 const next: Record<string, boolean> = {};
-                if (e.target.checked) for (const r of rows) next[r._id] = true;
+                if (e.target.checked) for (const r of filteredRows) next[r._id] = true;
                 setSelectedIds(next);
               }}
             />
           </th>
           <th>#</th><th>Channel</th><th>To</th><th>Message</th><th>Status</th><th>Initiated (IST)</th><th>Leaves (IST)</th><th>Time left</th><th>Control</th>
         </tr></thead>
-        <tbody>{rows.map(row => {
+        <tbody>{filteredRows.map(row => {
           const isEmail = row.channel === "email";
           const isRowPaused = row.status === "paused";
           const isExpanded = Boolean(expandedIds[row._id]);
           const titleLine = (isEmail && row.subject ? row.subject : (row.media ? `${row.media.kind === "video" ? "Video" : "Image"}${row.text ? ": " : ""}` : "") + row.text.split("\n")[0].replace(/\*/g, "")) || "Message";
+          const primaryTo = row.recipientName || (isEmail ? (row.email || "Email") : phoneLabel(row.to));
+          const contactSub = [
+            row.businessName,
+            row.recipientName ? (isEmail ? row.email : phoneLabel(row.to)) : null,
+            row.event === "auto-reply" ? "Auto reply" : (!isEmail && row.email ? row.email : null),
+          ].filter(Boolean).join(" · ");
           return <tr key={row._id} className={isExpanded ? own.queueRowOpen : undefined}>
             <td style={{ textAlign: "center" }}>
               <input
@@ -222,7 +288,7 @@ export function WhatsappQueueView({ active = true }: { active?: boolean }) {
             </td>
             <td>{row.position}</td>
             <td><strong>{isEmail ? "Email" : "WhatsApp"}</strong></td>
-            <td><strong>{isEmail ? (row.email || "Email") : phoneLabel(row.to)}</strong><small>{row.event === "auto-reply" ? "Auto reply" : row.email || "—"}</small></td>
+            <td><strong>{primaryTo}</strong><small>{contactSub || "—"}</small></td>
             <td>
               <details
                 className={own.queueDetails}

@@ -51,7 +51,7 @@ const SUMMARY: [string, (status: WhatsappStatus) => string | number][] = [
  * `active` = this part is on screen; while hidden it stops refreshing (Communication keeps it ready).
  * `show` = which History group to show; when it changes (a "not sent" link), the list follows it.
  */
-export function WhatsappPanel({ view = "all", active = true, show = "sent" }: { view?: WhatsappView; active?: boolean; show?: HistoryGroup }) {
+export function WhatsappPanel({ view = "all", active = true, show = "sent", onOpenAutoReply }: { view?: WhatsappView; active?: boolean; show?: HistoryGroup; onOpenAutoReply?: () => void }) {
   const { status, statusError, refreshing, refresh, loadStatus } = useWhatsappStatus({
     active: active && view !== "rules" && view !== "queue",
     allowQrFastPoll: true,
@@ -113,7 +113,7 @@ export function WhatsappPanel({ view = "all", active = true, show = "sent" }: { 
   }
 
   if (view === "rules") return <div className={styles.panel}><WhatsappSettingsSection onSaved={() => undefined} /></div>;
-  if (view === "queue") return <div className={styles.panel}><WhatsappQueueView active={active} /></div>;
+  if (view === "queue") return <div className={styles.panel}><WhatsappQueueView active={active} onOpenAutoReply={onOpenAutoReply} /></div>;
   const notSentCount = status ? status.counts.failed + status.counts.skipped + status.counts.expired + status.counts.cancelled : null;
   const connection = view !== "messages";
   return <div className={styles.panel}>
@@ -196,7 +196,7 @@ export function WhatsappPanel({ view = "all", active = true, show = "sent" }: { 
           const summaryText = (isEmail && row.subject ? row.subject : (row.media ? `${row.media.kind === "video" ? "Video" : "Image"}${row.text ? ": " : ""}` : "") + row.text.split("\n")[0].replace(/\*/g, "")) || "Message";
           return <tr key={row._id}>
             <td><strong>{isEmail ? "Email" : "WhatsApp"}</strong></td>
-            <td><strong>{isEmail ? (row.email || "Email") : phoneLabel(row.to)}</strong><small>{row.event === "auto-reply" ? "Auto reply" : row.email || "—"}</small></td>
+            <td><strong>{row.recipientName || (isEmail ? (row.email || "Email") : phoneLabel(row.to))}</strong><small>{[row.businessName, row.recipientName ? (isEmail ? row.email : phoneLabel(row.to)) : null, row.event === "auto-reply" ? "Auto reply" : (!isEmail && row.email ? row.email : null)].filter(Boolean).join(" · ") || "—"}</small></td>
             <td><details><summary>{summaryText}</summary><WhatsappText text={row.text} media={row.media} /></details></td>
             <td><strong>{STATUS_LABEL[row.status]}</strong>{row.lastError && <small>{row.lastError}</small>}</td>
             <td>{row.sentAt ? <>Sent {formatIndiaDateTime(row.sentAt)}</> : <>Queued {formatIndiaDateTime(row.createdAt)}</>}</td>

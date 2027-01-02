@@ -98,6 +98,7 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initial
   const [view, setView] = useState(() => normalize(initial, portalAdmin));
   const [mounted, setMounted] = useState(() => new Set(view.panel ? [partOf(view)] : []));
   const [historyShow, setHistoryShow] = useState<HistoryGroup>(view.show ?? "sent");
+  const [autoReplyFromQueue, setAutoReplyFromQueue] = useState(false);
   const { status, statusError, refreshing, refresh } = useWhatsappStatus({
     active: portalAdmin && !view.panel,
     allowQrFastPoll: false,
@@ -110,6 +111,7 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initial
 
   const go = useCallback((next: HubState, push = true) => {
     const value = normalize(next, portalAdmin);
+    if (value.panel !== "auto-reply") setAutoReplyFromQueue(false);
     setView(value);
     if (value.panel) setMounted(current => current.has(partOf(value)) ? current : new Set(current).add(partOf(value)));
     if (value.panel === "whatsapp-queue" && value.tab === "history") setHistoryShow(value.show ?? "sent");
@@ -221,7 +223,7 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initial
 
   function body() {
     const whatsappParts: [string, React.ReactNode][] = [
-      ["auto-reply", <AutoReplyPanel key="a" active={part("auto-reply").shown} onOpenActions={() => go({ panel: "automated-messages", tab: null, app: null })} />],
+      ["auto-reply", <AutoReplyPanel key="a" active={part("auto-reply").shown} onOpenActions={() => go({ panel: "automated-messages", tab: null, app: null })} onBackToQueue={autoReplyFromQueue ? () => { setAutoReplyFromQueue(false); go({ panel: "whatsapp-queue", tab: "queue", app: null }); } : undefined} />],
       ["final-message", <FinalMessagePanel key="f" active={part("final-message").shown} />],
       ["reservation", <ReservationPanel key="v" active={part("reservation").shown} portalUrl={portalUrl} openAction={() => go({ panel: "automated-messages", tab: null, app: null })} />],
       ["reminder-history", <ReminderHistory key="rh" active={part("reminder-history").shown} />],
@@ -229,7 +231,7 @@ export function CommunicationHub({ portalAdmin, initial, portalUrl = "", initial
         <WhatsappPanel view="connection" active={part("whatsapp-connection").shown} />
         <WhatsappPanel view="rules" />
       </div>],
-      ["whatsapp-queue:queue", <WhatsappPanel key="q" view="queue" active={part("whatsapp-queue:queue").shown} />],
+      ["whatsapp-queue:queue", <WhatsappPanel key="q" view="queue" active={part("whatsapp-queue:queue").shown} onOpenAutoReply={() => { setAutoReplyFromQueue(true); go({ panel: "auto-reply", tab: null, app: null }); }} />],
       ["whatsapp-queue:history", <WhatsappPanel key="h" view="messages" show={historyShow} active={part("whatsapp-queue:history").shown} />],
     ];
     const emailParts: [string, React.ReactNode][] = [[

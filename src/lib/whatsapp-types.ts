@@ -28,6 +28,8 @@ export type WhatsappMessage = {
   channel?: "whatsapp" | "email";
   to?: string;
   email?: string;
+  recipientName?: string | null;
+  businessName?: string | null;
   event?: string;
   application?: "website" | "portal";
   subject?: string;
