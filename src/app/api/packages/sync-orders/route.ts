@@ -8,6 +8,7 @@ const packageIdSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(80);
 const syncSchema = z.object({
   packageId: packageIdSchema,
   orderIds: z.array(z.string().min(1)).max(500),
+  fields: z.array(z.enum(["preDueReminderDays", "graceReminderDays"])).min(1).optional(),
 }).strict();
 
 export async function GET(request: Request) {

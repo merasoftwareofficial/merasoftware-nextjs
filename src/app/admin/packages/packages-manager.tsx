@@ -410,10 +410,28 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
   const [syncModal, setSyncModal] = useState<{
     packageId: string;
     packageName: string;
-    packageGraceDays: number;
-    changes: string[];
-    orders: Array<{ orderId: string; clientName: string; clientEmail: string; orderTitle: string; status: string; servicePlanStatus: string | null; isMonthly: boolean; currentGraceDays: number }>;
+    changes: Array<{
+      key: "preDueReminderDays" | "graceReminderDays";
+      label: string;
+      oldValue: number;
+      newValue: number;
+      changedAt: string;
+    }>;
+    selectedChangeKeys: Array<"preDueReminderDays" | "graceReminderDays">;
+    orders: Array<{
+      orderId: string;
+      clientName: string;
+      clientEmail: string;
+      orderTitle: string;
+      status: string;
+      servicePlanStatus: string | null;
+      isMonthly: boolean;
+      currentPreDueReminderDays: number | null;
+      currentGraceReminderDays: number | null;
+      createdAt?: string;
+    }>;
     selectedIds: string[];
+    fromPurchaseAt: string;
     busy: boolean;
     error: string;
   } | null>(null);
@@ -793,57 +811,59 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
     } catch (cause) { setError(cause instanceof Error ? cause.message : "The draft was not saved. Please try again."); return false; }
     finally { setBusy(false); }
   }
-  const syncableChanges = (prevPkg: SalesPackage | undefined, nextPkg: SalesPackage): string[] => {
-    if (!prevPkg) return [];
-    const changes: string[] = [];
-    if (Number(prevPkg.paymentDueDays ?? 0) !== Number(nextPkg.paymentDueDays ?? 0)) {
-      changes.push(`Renewal grace days: ${prevPkg.paymentDueDays ?? 0} → ${nextPkg.paymentDueDays ?? 0}`);
+  // Only non-commercial monthly reminder timing preferences are syncable. Price, offers, scope,
+  // terms, upload limits, renewal grace days, grace rules, and deactivation rules stay locked at purchase.
+  const syncableChanges = (prevPkg: SalesPackage | undefined, nextPkg: SalesPackage) => {
+    if (!prevPkg || nextPkg.billing !== "monthly") return [];
+    const changedAt = formatIndiaDateTime(new Date().toISOString());
+    const changes: Array<{
+      key: "preDueReminderDays" | "graceReminderDays";
+      label: string;
+      oldValue: number;
+      newValue: number;
+      changedAt: string;
+    }> = [];
+    const prevPreDue = prevPkg.monthly?.preDueReminderDays ?? 5;
+    const nextPreDue = nextPkg.monthly?.preDueReminderDays ?? 5;
+    if (prevPreDue !== nextPreDue) {
+      changes.push({
+        key: "preDueReminderDays",
+        label: "Pre-due reminder days",
+        oldValue: prevPreDue,
+        newValue: nextPreDue,
+        changedAt,
+      });
     }
-    if ((prevPkg.graceEndAction || "keep_open") !== (nextPkg.graceEndAction || "keep_open")) {
-      changes.push("Grace end action updated");
-    }
-    if (Number(prevPkg.inactivityDeactivateDays ?? 0) !== Number(nextPkg.inactivityDeactivateDays ?? 0)) {
-      changes.push(`Inactivity deactivation days: ${prevPkg.inactivityDeactivateDays ?? 0} → ${nextPkg.inactivityDeactivateDays ?? 0}`);
-    }
-    if ((prevPkg.inactivityCondition || "upload_pending") !== (nextPkg.inactivityCondition || "upload_pending")) {
-      changes.push("Inactivity condition updated");
-    }
-    if (Number(prevPkg.inactivityCountdownDays ?? 3) !== Number(nextPkg.inactivityCountdownDays ?? 3)) {
-      changes.push(`Inactivity countdown days: ${prevPkg.inactivityCountdownDays ?? 3} → ${nextPkg.inactivityCountdownDays ?? 3}`);
-    }
-    if (prevPkg.monthly?.graceUploadRule !== nextPkg.monthly?.graceUploadRule || (prevPkg.monthly?.graceUploadLimit ?? null) !== (nextPkg.monthly?.graceUploadLimit ?? null)) {
-      changes.push("Uploads during grace period updated");
-    }
-    if ((prevPkg.monthly?.preDueReminderDays ?? null) !== (nextPkg.monthly?.preDueReminderDays ?? null)
-      || (prevPkg.monthly?.graceReminderDays ?? null) !== (nextPkg.monthly?.graceReminderDays ?? null)) {
-      changes.push("Monthly reminder timing updated");
-    }
-    if ((prevPkg.monthly?.graceEndAction || "pause_and_expire") !== (nextPkg.monthly?.graceEndAction || "pause_and_expire")) {
-      changes.push("Monthly grace end action updated");
-    }
-    if (Number(prevPkg.paymentRule?.overdueDeactivateDays ?? 0) !== Number(nextPkg.paymentRule?.overdueDeactivateDays ?? 0)) {
-      changes.push(`Advance balance overdue deactivation: ${prevPkg.paymentRule?.overdueDeactivateDays ?? 0} → ${nextPkg.paymentRule?.overdueDeactivateDays ?? 0} days`);
-    }
-    if (JSON.stringify(prevPkg.terms || []) !== JSON.stringify(nextPkg.terms || [])) changes.push("Terms updated");
-    if ((prevPkg.name || "") !== (nextPkg.name || "") || (prevPkg.description || "") !== (nextPkg.description || "")
-      || JSON.stringify(prevPkg.inclusions || []) !== JSON.stringify(nextPkg.inclusions || [])) {
-      changes.push("Package details updated");
+    const prevGrace = prevPkg.monthly?.graceReminderDays ?? 1;
+    const nextGrace = nextPkg.monthly?.graceReminderDays ?? 1;
+    if (prevGrace !== nextGrace) {
+      changes.push({
+        key: "graceReminderDays",
+        label: "Grace reminder days",
+        oldValue: prevGrace,
+        newValue: nextGrace,
+        changedAt,
+      });
     }
     return changes;
   };
   async function applySyncToOrders() {
-    if (!syncModal || !syncModal.selectedIds.length) return;
+    if (!syncModal || !syncModal.selectedIds.length || !syncModal.selectedChangeKeys.length) return;
     setSyncModal(curr => (curr ? { ...curr, busy: true, error: "" } : null));
     try {
       const response = await fetch("/api/packages/sync-orders", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ packageId: syncModal.packageId, orderIds: syncModal.selectedIds }),
+        body: JSON.stringify({
+          packageId: syncModal.packageId,
+          orderIds: syncModal.selectedIds,
+          fields: syncModal.selectedChangeKeys,
+        }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not sync active orders.");
       const count = Number(result.updatedCount ?? syncModal.selectedIds.length);
-      setMessage(`Package published and policy synced to ${count} active order${count === 1 ? "" : "s"}.`);
+      setMessage(`Package published and selected reminder timing synced to ${count} active order${count === 1 ? "" : "s"}.`);
       setSyncModal(null);
     } catch (cause) {
       setSyncModal(curr => (curr ? { ...curr, busy: false, error: cause instanceof Error ? cause.message : "Could not sync active orders." } : null));
@@ -899,10 +919,11 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
             setSyncModal({
               packageId: saved.id,
               packageName: saved.name,
-              packageGraceDays: Number(previewData.packageGraceDays ?? saved.paymentDueDays ?? 0),
               changes: policyChanges,
+              selectedChangeKeys: policyChanges.map(c => c.key),
               orders: activeOrders,
               selectedIds: activeOrders.map((o: { orderId: string }) => o.orderId),
+              fromPurchaseAt: "",
               busy: false,
               error: "",
             });
@@ -1529,27 +1550,80 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
           pkg={{ id, name: item.name || "Package name", live: showOffer, back: { href: "#", label: "Packages" }, packageTerms, customize: item.billing ? "#" : undefined }} />
       </div>
     </AdminModal>
-    <AdminModal open={!!syncModal} title="Sync policy updates to active orders?" size="md" onClose={() => { if (!syncModal?.busy) setSyncModal(null); }}>
-      {syncModal && (
+    <AdminModal open={!!syncModal} title="Sync reminder timing updates to active orders?" size="md" onClose={() => { if (!syncModal?.busy) setSyncModal(null); }}>
+      {syncModal && (() => {
+        const filterMs = syncModal.fromPurchaseAt ? Date.parse(indiaInputToUtc(syncModal.fromPurchaseAt) || "") : Number.NaN;
+        const visibleOrders = Number.isFinite(filterMs)
+          ? syncModal.orders.filter(o => o.createdAt && Date.parse(o.createdAt) >= filterMs)
+          : syncModal.orders;
+        return (
         <div className={s.stack}>
           <p className={s.note}>
-            <strong>{syncModal.packageName}</strong> has {syncModal.orders.length} active order{syncModal.orders.length === 1 ? "" : "s"}. Select which ones should receive these updates:
+            <strong>{syncModal.packageName}</strong> has {syncModal.orders.length} active order{syncModal.orders.length === 1 ? "" : "s"}. Select which reminder timing changes to apply:
           </p>
-          <ul className={s.note} style={{ margin: 0, paddingLeft: 18 }}>
-            {syncModal.changes.map(c => <li key={c}>{c}</li>)}
-          </ul>
+          <div style={{ display: "grid", gap: 6, border: "1px solid var(--admin-border, #e2e8f0)", borderRadius: 8, padding: 8 }}>
+            {syncModal.changes.map(change => {
+              const checked = syncModal.selectedChangeKeys.includes(change.key);
+              return (
+                <label key={change.key} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "4px 6px", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={syncModal.busy}
+                    onChange={() => setSyncModal(curr => {
+                      if (!curr) return null;
+                      const nextKeys = checked
+                        ? curr.selectedChangeKeys.filter(k => k !== change.key)
+                        : [...curr.selectedChangeKeys, change.key];
+                      return { ...curr, selectedChangeKeys: nextKeys };
+                    })}
+                  />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 600, fontSize: 13 }}>
+                      {change.label}: {change.oldValue} → {change.newValue} days
+                    </div>
+                    <div style={{ fontSize: 12, opacity: 0.75 }}>Changed on {change.changedAt}</div>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
           <p className={s.note}>
-            Locked price, offer, discount, billing cycle, and purchased limits are never changed.
+            Locked at purchase: Price, offer price, billing cycle, package name, scope, terms, upload limits, renewal grace days, grace rules, and data-upload deactivation rules never change for existing orders.
           </p>
+          <div style={{ display: "grid", gap: 6 }}>
+            <label style={{ fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span>Filter orders purchased from (date &amp; time):</span>
+              <input
+                type="datetime-local"
+                className="admin-input"
+                value={syncModal.fromPurchaseAt}
+                disabled={syncModal.busy}
+                onChange={event => {
+                  const val = event.target.value;
+                  const nextMs = val ? Date.parse(indiaInputToUtc(val) || "") : Number.NaN;
+                  setSyncModal(curr => {
+                    if (!curr) return null;
+                    const matchingIds = Number.isFinite(nextMs)
+                      ? curr.orders.filter(o => o.createdAt && Date.parse(o.createdAt) >= nextMs).map(o => o.orderId)
+                      : curr.orders.map(o => o.orderId);
+                    return { ...curr, fromPurchaseAt: val, selectedIds: matchingIds };
+                  });
+                }}
+              />
+            </label>
+          </div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-            <span className={s.note}>{syncModal.selectedIds.length} of {syncModal.orders.length} selected</span>
+            <span className={s.note}>{syncModal.selectedIds.length} of {visibleOrders.length} shown orders selected</span>
             <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="admin-action" disabled={syncModal.busy} onClick={() => setSyncModal(curr => curr ? { ...curr, selectedIds: curr.orders.map(o => o.orderId) } : null)}>Select all</button>
+              <button type="button" className="admin-action" disabled={syncModal.busy} onClick={() => setSyncModal(curr => curr ? { ...curr, selectedIds: visibleOrders.map(o => o.orderId) } : null)}>Select all</button>
               <button type="button" className="admin-action" disabled={syncModal.busy} onClick={() => setSyncModal(curr => curr ? { ...curr, selectedIds: [] } : null)}>Clear all</button>
             </div>
           </div>
           <div style={{ maxHeight: 260, overflowY: "auto", border: "1px solid var(--admin-border, #e2e8f0)", borderRadius: 8, padding: 8, display: "grid", gap: 6 }}>
-            {syncModal.orders.map(order => {
+            {visibleOrders.length === 0 ? (
+              <p className={s.note} style={{ margin: 0 }}>No active orders match the selected purchase date and time.</p>
+            ) : visibleOrders.map(order => {
               const checked = syncModal.selectedIds.includes(order.orderId);
               return (
                 <label key={order.orderId} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 8px", borderRadius: 6, cursor: "pointer", background: checked ? "rgba(15, 23, 42, 0.04)" : "transparent" }}>
@@ -1565,7 +1639,14 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
                   />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 600, fontSize: 13 }}>{order.clientName} <span style={{ fontWeight: 400, opacity: 0.7 }}>({order.isMonthly ? "Monthly" : "One-time"})</span></div>
-                    <div style={{ fontSize: 12, opacity: 0.8 }}>{order.orderTitle} · Current grace: {order.currentGraceDays}d · Status: {order.servicePlanStatus || order.status}</div>
+                    <div style={{ fontSize: 12, opacity: 0.8 }}>
+                      {order.orderTitle}
+                      {order.createdAt ? ` · Purchased: ${formatIndiaDateTime(order.createdAt)}` : ""}
+                      {` · Status: ${order.servicePlanStatus || order.status}`}
+                    </div>
+                    <div style={{ fontSize: 12, opacity: 0.75 }}>
+                      Current reminder timing: Pre-due {order.currentPreDueReminderDays ?? "default"} days · Grace {order.currentGraceReminderDays ?? "default"} days
+                    </div>
                   </div>
                 </label>
               );
@@ -1574,12 +1655,13 @@ export function PackagesManager({ initial, initialPages, initialOffers, universa
           {syncModal.error && <p className="form-error" role="alert">{syncModal.error}</p>}
           <div className={s.row} style={{ justifyContent: "flex-end" }}>
             <button type="button" className="admin-action" disabled={syncModal.busy} onClick={() => setSyncModal(null)}>Only new orders</button>
-            <button type="button" className="admin-button" disabled={syncModal.busy || !syncModal.selectedIds.length} onClick={() => void applySyncToOrders()}>
+            <button type="button" className="admin-button" disabled={syncModal.busy || !syncModal.selectedIds.length || !syncModal.selectedChangeKeys.length} onClick={() => void applySyncToOrders()}>
               {syncModal.busy ? "Syncing…" : `Apply to selected (${syncModal.selectedIds.length})`}
             </button>
           </div>
         </div>
-      )}
+        );
+      })()}
     </AdminModal>
     {unsavedDialog}
     {confirmDialog}
